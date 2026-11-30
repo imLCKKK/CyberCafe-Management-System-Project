@@ -18,6 +18,7 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             t.HasCheckConstraint("CK_Payments_ZaloPayIntent", "([ZaloPayIntentId] IS NULL AND [GatewayReservationExpiresAtUtc] IS NULL) OR ([ZaloPayIntentId] IS NOT NULL AND [GatewayReservationExpiresAtUtc] IS NOT NULL AND [Method] = 'ZaloPay' AND [Type] = 'Payment' AND [OrderId] IS NOT NULL AND [SessionChargeId] IS NULL)");
         });
         builder.HasKey(x => x.PaymentId);
+        builder.HasOne<Employee>().WithMany().HasForeignKey(x => x.ApprovedByEmployeeId).OnDelete(DeleteBehavior.NoAction);
         builder.Property(x => x.Amount).HasPrecision(18, 0);
         builder.Property(x => x.Type).HasMaxLength(10).IsRequired();
         builder.Property(x => x.Method).HasMaxLength(10).IsRequired();

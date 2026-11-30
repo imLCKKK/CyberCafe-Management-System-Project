@@ -31,6 +31,36 @@ if (args.Contains("--zalopay-integration-host") || args.Contains("--zalopay-inte
     return;
 }
 
+if (args.Contains("--order-zalopay-only"))
+{
+    Console.WriteLine($"{await OrderZaloPayChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} order ZaloPay SQL/API checks passed (fixture gateway; no provider call).");
+    return;
+}
+
+if (args.Contains("--orders-only"))
+{
+    Console.WriteLine($"{await OrderChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} order SQL/API checks passed.");
+    return;
+}
+
+if (args.Contains("--sessions-only"))
+{
+    Console.WriteLine($"{await SessionBillingChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} session SQL/API checks passed.");
+    return;
+}
+
+if (args.Contains("--session-schema"))
+{
+    SessionSchemaChecks.RunModel();
+    return;
+}
+
+if (args.Contains("--menu-seed-only"))
+{
+    await NexoraMenuSeedChecks.RunAsync();
+    return;
+}
+
 if (args.Contains("--zalopay-live-checks"))
 {
     await ZaloPayLiveChecks.RunAsync();
@@ -54,6 +84,31 @@ if (args.Contains("--invoice-only") || args.Contains("--invoice-browser-host"))
     Console.WriteLine($"{await InvoiceChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"), args.Contains("--invoice-browser-host"))} invoice SQL/API checks passed.");
     return;
 }
+
+if (args.Contains("--revenue-api-checks") || args.Contains("--revenue-api-di-checks"))
+{
+    await RevenueApiChecks.RunAsync(validateOnly: args.Contains("--revenue-api-di-checks"));
+    return;
+}
+
+if (args.Contains("--revenue-sql-checks"))
+{
+    await RevenueSqlChecks.RunAsync();
+    return;
+}
+
+if (args.Contains("--revenue-service-checks"))
+{
+    await RevenueServiceChecks.RunAsync();
+    return;
+}
+
+if (args.Contains("--revenue-query-checks"))
+{
+    await RevenueQueryChecks.RunAsync();
+    return;
+}
+
 if (args.Contains("--counter-demo-seed"))
 {
     await CounterDemoSeed.RunAsync();
@@ -131,14 +186,24 @@ builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     ["SeedAccounts:Waiter:Password"] = "Waiter-check-password-2026!",
     ["SeedAccounts:Technician:Password"] = "Technician-check-password-2026!"
 });
+var opggLive = args.Contains("--opgg-live");
+var opggChecks = opggLive || args.Contains("--opgg-checks");
+if (opggLive && databaseFixture.Provider != "SQL Server")
+    throw new ArgumentException("--opgg-live requires AUTH_CHECKS_SQL_CONNECTION for an isolated SQL database.");
 var realtimeSaveFailure = new RealtimeSaveFailure();
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
+builder.Services.AddScoped<SessionCommitEvents>();
+builder.Services.AddScoped<ISessionRepository, SessionRepository>();
+builder.Services.AddDbContext<ApplicationDbContext>((provider, options) =>
 {
     databaseFixture.Configure(options);
     options.AddInterceptors(realtimeSaveFailure);
+    options.AddInterceptors(provider.GetRequiredService<SessionCommitEvents>());
 });
 builder.Services.AddApplicationServices();
 builder.Services.AddApiServices(builder.Configuration);
+var opggTransport = new OpggCheckTransport();
+if (opggChecks)
+    builder.Services.AddHttpClient<IOpggCollector, OpggCollector>().AddHttpMessageHandler(() => opggTransport);
 builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();
 builder.Services.AddScoped<ICustomerIdentityRepository, CustomerIdentityRepository>();
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
@@ -148,6 +213,8 @@ builder.Services.AddScoped<IWalletLedgerWriter, WalletLedgerWriter>();
 builder.Services.AddScoped<ISessionSettlement, SessionSettlement>();
 builder.Services.AddScoped<IComputerRepository, ComputerRepository>();
 builder.Services.AddScoped<ICatalogRepository, CatalogRepository>();
+builder.Services.AddScoped<IRevenueQueries, RevenueQueries>();
+builder.Services.AddScoped<IOrderRepository, OrderRepository>();
 builder.Services.AddScoped<IInventoryQueries, InventoryQueries>();
 builder.Services.AddScoped<IVoucherRepository, VoucherRepository>();
 builder.Services.AddScoped<IPromotionUsageRepository, PromotionUsageRepository>();
@@ -309,10 +376,20 @@ try
             await SendWithToken(HttpMethod.Get, "/api/admin/roles", login.AccessToken));
     }
 
+    if (opggChecks)
+    {
+        await OpggChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken, opggTransport, opggLive);
+        return;
+    }
+
     if (!catalogOnly && !customerOnly && !walletOnly && !gatewayOnly && !settlementOnly)
     {
         checks += await ComputerChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
         checks += await RealtimeChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
+        checks += await ComputerManagementChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
+        checks += SessionSchemaChecks.RunModel();
+        await using var sessionSchemaScope = app.Services.CreateAsyncScope();
+        checks += await SessionSchemaChecks.RunSqlAsync(sessionSchemaScope.ServiceProvider.GetRequiredService<ApplicationDbContext>());
         checks += await TournamentChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
     }
     if (!customerOnly && !walletOnly && !gatewayOnly && !settlementOnly)

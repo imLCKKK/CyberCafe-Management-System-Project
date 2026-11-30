@@ -14,7 +14,7 @@ namespace CyberManagement.Infrastructure.Repositories;
 
 public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZaloPayIntentRepository
 {
-    private static readonly string[] ManualReasons = ["AmountMismatch", "GatewayTransactionConflict", "ConflictingReceipt", "CallbackReceiptMismatch"];
+    private static readonly string[] ManualReasons = ["AmountMismatch", "GatewayTransactionConflict", "ConflictingReceipt"];
     private DbSet<ZaloPayIntent> Intents => database.Set<ZaloPayIntent>();
 
     public async Task<GatewayIntentCreation> CreateAsync(int customerId, string purpose, int? orderId,
@@ -34,29 +34,27 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
             if (prior.CustomerId != customerId || prior.Purpose != purpose || prior.OrderId != orderId
                 || (purpose == "TopUp" && prior.ExpectedAmountVnd != topUpAmount))
                 throw new BusinessRuleException("Khóa yêu cầu đã được dùng cho nội dung thanh toán khác.");
-            if (purpose == "Order" && prior.Status == "Pending" && prior.AppliedAtUtc is null)
-            {
-                var source = await LockOrderAsync(orderId!.Value, cancellationToken);
-                if (source.CustomerId != customerId || source.Status != "AwaitingPayment")
-                    throw new BusinessRuleException("Đơn hàng không còn chờ thanh toán gateway.");
-            }
             await transaction.CommitAsync(cancellationToken);
             return new(prior, false);
         }
         var amount = topUpAmount ?? 0;
         var expiresAt = now.AddMinutes(15);
+        string? orderMerchant = null;
+        var createdAt = now;
         if (purpose == "Order")
         {
             var order = await LockOrderAsync(orderId!.Value, cancellationToken);
             if (order.CustomerId != customerId) throw new EntityNotFoundException("Không tìm thấy đơn hàng của tài khoản.");
+            if (order.PaymentMethod is "Cash" or "Wallet")
+                throw new BusinessRuleException("Đơn đã chọn tiền mặt hoặc ví, không được đổi sang ZaloPay.");
             if (await Intents.AnyAsync(row => row.OrderId == orderId, cancellationToken))
                 throw new BusinessRuleException("Đơn hàng đã có ý định thanh toán. Hãy kiểm tra giao dịch đã lưu.");
-            if (order.Status != "AwaitingPayment") throw new BusinessRuleException("Đơn hàng không còn chờ thanh toán.");
+            if (order.Status is not ("Pending" or "AwaitingPayment")) throw new BusinessRuleException("Đơn hàng không còn chờ thanh toán.");
             var orderCreatedAt = new DateTimeOffset(DateTime.SpecifyKind(order.OrderTime, DateTimeKind.Utc));
             if (orderCreatedAt > now.AddMinutes(5))
                 throw new BusinessRuleException("Mốc thời gian đơn hàng không hợp lệ.");
-            var orderDeadline = orderCreatedAt.AddMinutes(15);
-            expiresAt = orderDeadline < expiresAt ? orderDeadline : expiresAt;
+            var orderDeadline = order.ReservedUntilUtc ?? orderCreatedAt.AddMinutes(15);
+            expiresAt = orderDeadline;
             if (expiresAt - now < TimeSpan.FromSeconds(300))
                 throw new BusinessRuleException("Đơn hàng không còn đủ thời hạn để mở thanh toán gateway.");
             amount = order.TotalAmount;
@@ -64,13 +62,21 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
             if (await database.Payments.AnyAsync(row => row.OrderId == orderId && row.Type == "Payment"
                     && row.Status == "Succeeded", cancellationToken))
                 throw new BusinessRuleException("Đơn hàng đã có khoản thanh toán thành công.");
+            if (order.ReservedUntilUtc is not null)
+            {
+                createdAt = orderCreatedAt;
+                var payment = await database.Payments.SingleAsync(p => p.OrderId == orderId && p.Type == "Payment", cancellationToken);
+                if (payment.Method != "ZaloPay" || payment.Status != "Pending" || payment.Amount != amount)
+                    throw new BusinessRuleException("Khoản chờ thu không khớp đơn ZaloPay.");
+                orderMerchant = payment.MerchantTransactionId;
+            }
         }
         var intent = new ZaloPayIntent
         {
             CustomerId = customerId, Customer = customer, OrderId = orderId, Purpose = purpose,
             OperationKey = operationKey, ExpectedAmountVnd = amount, ProviderAppId = appId,
-            MerchantTransactionId = now.ToOffset(TimeSpan.FromHours(7)).ToString("yyMMdd", CultureInfo.InvariantCulture) + "_" + Guid.NewGuid().ToString("N"),
-            CreatedAtUtc = now, ExpiresAtUtc = expiresAt, NextQueryAtUtc = now.AddSeconds(20)
+            MerchantTransactionId = orderMerchant ?? now.ToOffset(TimeSpan.FromHours(7)).ToString("yyMMdd", CultureInfo.InvariantCulture) + "_" + Guid.NewGuid().ToString("N"),
+            CreatedAtUtc = createdAt, ExpiresAtUtc = expiresAt, NextQueryAtUtc = now.AddSeconds(20)
         };
         Intents.Add(intent);
         await database.SaveChangesAsync(cancellationToken);
@@ -89,21 +95,6 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
 
     public Task<ZaloPayIntent?> FindByMerchantAsync(string merchantId, CancellationToken cancellationToken) =>
         Intents.AsNoTracking().SingleOrDefaultAsync(row => row.MerchantTransactionId == merchantId, cancellationToken);
-
-    public async Task<(IReadOnlyList<ZaloPayIntent> Items, int TotalCount)> GetOwnPageAsync(int customerId,
-        int page, int pageSize, string? purpose, CancellationToken cancellationToken)
-    {
-        var customer = await database.Customers.AsNoTracking().SingleOrDefaultAsync(row => row.CustomerId == customerId, cancellationToken)
-            ?? throw new EntityNotFoundException("Không tìm thấy khách hàng.");
-        RequireActive(customer);
-        var query = Intents.AsNoTracking().Where(row => row.CustomerId == customerId
-            && (row.Purpose != "Order" || database.Payments.Any(payment => payment.ZaloPayIntentId == row.IntentId)));
-        if (purpose is not null) query = query.Where(row => row.Purpose == purpose);
-        var total = await query.CountAsync(cancellationToken);
-        var rows = await query.OrderByDescending(row => row.CreatedAtUtc).ThenByDescending(row => row.IntentId)
-            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
-        return (rows, total);
-    }
 
     public async Task<GatewayCreateLease> AcquireCreateAsync(int intentId, DateTimeOffset now, Guid? queryToken,
         CancellationToken cancellationToken)
@@ -128,7 +119,8 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
             if (reason is null && row.OrderId is int orderId)
             {
                 var order = await LockOrderAsync(orderId, cancellationToken);
-                if (order.CustomerId != row.CustomerId || order.Status != "AwaitingPayment"
+                if (order.CustomerId != row.CustomerId || order.Status is not ("Pending" or "AwaitingPayment")
+                    || order.PaymentMethod is "Cash" or "Wallet"
                     || order.TotalAmount != row.ExpectedAmountVnd
                     || new DateTimeOffset(DateTime.SpecifyKind(order.OrderTime, DateTimeKind.Utc)).AddMinutes(15) < row.ExpiresAtUtc
                     || await database.Payments.AnyAsync(payment => payment.OrderId == orderId
@@ -215,8 +207,7 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
     {
         await using var transaction = await BeginWriteAsync(cancellationToken);
         var (_, row) = await LockIntentAsync(intentId, cancellationToken);
-        var acquired = row.Status != "Succeeded" && row.FailureReason != "CallbackReceiptMismatch"
-            && (row.QueryLeaseUntilUtc is null || row.QueryLeaseUntilUtc <= now);
+        var acquired = row.Status != "Succeeded" && (row.QueryLeaseUntilUtc is null || row.QueryLeaseUntilUtc <= now);
         if (acquired)
         {
             row.QueryLeaseToken = Guid.NewGuid();
@@ -225,28 +216,6 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
         }
         await transaction.CommitAsync(cancellationToken);
         return new(row, acquired ? row.QueryLeaseToken : null, acquired);
-    }
-
-    public async Task<ZaloPayIntent> RecordCallbackMismatchAsync(int intentId, Guid? queryToken,
-        DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        await using var transaction = await BeginWriteAsync(cancellationToken);
-        var (_, row) = await LockIntentAsync(intentId, cancellationToken);
-        var ownsObservation = queryToken is Guid token ? row.QueryLeaseToken == token : row.Status == "Succeeded";
-        // A stale callback must not poison a newer observation or an already committed credit/payment.
-        if (ownsObservation && row.AppliedAtUtc is null && row.FailureReason != "CallbackReceiptMismatch")
-        {
-            row.RequiresReconciliation = true;
-            row.FailureReason = "CallbackReceiptMismatch";
-            row.QueryLeaseToken = null;
-            row.QueryLeaseUntilUtc = null;
-            row.NextQueryAtUtc = null;
-            if (queryToken is not null) row.LastQueryAtUtc = now;
-            if (row.Status == "Succeeded") row.SettlementFailureReason = "CallbackReceiptMismatch";
-            await database.SaveChangesAsync(cancellationToken);
-        }
-        await transaction.CommitAsync(cancellationToken);
-        return row;
     }
 
     public async Task<ZaloPayIntent> SaveQueryResultAsync(int intentId, Guid token, GatewayQueryResult result,
@@ -316,11 +285,6 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
         await using var transaction = await BeginWriteAsync(cancellationToken);
         var (customer, row) = await LockIntentAsync(intentId, cancellationToken);
         if (receipt.AppId != row.ProviderAppId) throw new BusinessRuleException("Ứng dụng thanh toán không khớp ý định đã lưu.");
-        if (row.FailureReason == "CallbackReceiptMismatch")
-        {
-            await transaction.CommitAsync(cancellationToken);
-            return new(row, false);
-        }
         if (row.ProviderTransactionId is not null)
         {
             var changed = false;
@@ -378,7 +342,7 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
             if (row.OrderId is int orderId)
             {
                 var order = await database.Orders.AsNoTracking().SingleAsync(item => item.OrderId == orderId, cancellationToken);
-                if (order.Status != "AwaitingPayment") row.FailureReason ??= "OrderClosed";
+                if (order.Status is not ("Pending" or "AwaitingPayment")) row.FailureReason ??= "OrderClosed";
                 else if (order.TotalAmount != row.ExpectedAmountVnd) row.FailureReason ??= "OrderAmountChanged";
                 if (await database.Payments.AnyAsync(payment => payment.OrderId == orderId && payment.Type == "Payment"
                         && payment.Status == "Succeeded" && (payment.Method != "ZaloPay"
@@ -395,7 +359,10 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
     public async Task<IReadOnlyList<int>> GetDueIdsAsync(DateTimeOffset now, int take, CancellationToken cancellationToken)
     {
         if (take <= 0) return [];
-        return await Intents.AsNoTracking().Where(row => row.Status == "Pending" && row.ProviderTransactionId == null
+        return await Intents.AsNoTracking().Where(row => (row.Status == "Pending"
+                || ((row.Status == "Failed" || row.Status == "Expired") && row.Purpose == "Order"
+                    && database.Orders.Any(o => o.OrderId == row.OrderId && o.ReservedUntilUtc != null)))
+                && row.ProviderTransactionId == null
                 && (row.NextQueryAtUtc == null || row.NextQueryAtUtc <= now)
                 && (row.QueryLeaseUntilUtc == null || row.QueryLeaseUntilUtc <= now)
                 && (row.FailureReason == null || !ManualReasons.Contains(row.FailureReason)))

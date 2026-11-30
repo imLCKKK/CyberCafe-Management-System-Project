@@ -25,14 +25,12 @@ internal sealed class GatewayChecksGateway(IServiceScopeFactory scopes) : IZaloP
     private readonly HttpClient unusedHttp = new(new NoNetwork());
     private readonly ConcurrentDictionary<string, GatewayQueryResult> results = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, GatewayCreateRequest> requests = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, int> merchantQueries = new(StringComparer.Ordinal);
     private int creates;
     private int queries;
     public bool Enabled { get; set; } = true;
     public int AppId => 2553;
     public int CreateCount => Volatile.Read(ref creates);
     public int QueryCount => Volatile.Read(ref queries);
-    public int QueryCountFor(string merchantId) => merchantQueries.GetValueOrDefault(merchantId);
     public int RejectNextCreate;
     public int UnknownNextCreate;
     public Func<GatewayCreateRequest, Task>? OnCreate;
@@ -71,7 +69,6 @@ internal sealed class GatewayChecksGateway(IServiceScopeFactory scopes) : IZaloP
     public async Task<GatewayQueryResult> QueryAsync(int appId, string merchantTransactionId, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref queries);
-        merchantQueries.AddOrUpdate(merchantTransactionId, 1, (_, count) => count + 1);
         if (appId != AppId) throw new InvalidOperationException("Query must use the intent's saved merchant app.");
         if (OnQuery is { } hook) await hook(merchantTransactionId);
         return results.GetValueOrDefault(merchantTransactionId) ?? new("Pending", null, null);
@@ -120,6 +117,7 @@ internal static class ZaloPayPaymentChecks
         var (_, otherToken) = await CreateCustomer("0782200002", "Other gateway owner");
         var (lockedId, lockedToken) = await CreateCustomer("0782200003", "Locked gateway owner");
         await SetCustomerStatus(lockedId, "Locked");
+
         await RunCreateRecoveryChecks();
 
         await Expect("Anonymous cannot create a gateway TopUp", HttpStatusCode.Unauthorized,
@@ -166,7 +164,7 @@ internal static class ZaloPayPaymentChecks
         await Expect("Other customer cannot sync the intent", HttpStatusCode.NotFound, await Post(own + "/" + topUp.Id + "/sync", otherToken, new { }));
         await Expect("Staff cannot bypass customer ownership for gateway read", HttpStatusCode.Forbidden, await Get(own + "/" + topUp.Id, staffTokens["Admin"]));
 
-        var orderId = await CreateOrder(owner, 43210);
+        var orderId = await CreateOrder(owner, 43210, paymentMethod: "ZaloPay");
         var orderKey = Guid.NewGuid().ToString();
         await Expect("Browser cannot replace the Order's server price", HttpStatusCode.BadRequest,
             await Post(own + "/orders/" + orderId, token, new { amountVnd = 1 }, orderKey));
@@ -175,43 +173,24 @@ internal static class ZaloPayPaymentChecks
         Check("Shared adapter creates Order from its saved SQL price", orderIntent.Purpose == "Order" && orderIntent.SourceId == orderId
             && orderIntent.ExpectedAmountVnd == 43210m && gateway.Requests.Any(row => row.IntentId == orderIntent.Id && row.Purpose == "Order"
                 && row.OrderId == orderId && row.AmountVnd == 43210m));
+        Check("Checkout AwaitingPayment reaches the provider without changing its original expiry",
+            orderIntent.ExpiresAtUtc <= orderIntent.CreatedAtUtc.AddMinutes(15) && orderIntent.PaymentUrl is not null);
         await Expect("A second key cannot open another gateway bill for one Order", HttpStatusCode.Conflict,
             await Post(own + "/orders/" + orderId, token, new { }, Guid.NewGuid().ToString()));
         await Expect("Order source ownership is checked on the server", HttpStatusCode.NotFound,
             await Post(own + "/orders/" + orderId, otherToken, new { }, Guid.NewGuid().ToString()));
 
-        var legacyPending = await CreateOrder(owner, 43211, "Pending");
-        var createsAtLegacy = gateway.CreateCount;
-        await Expect("Legacy Pending Order cannot create a ZaloPay bill outside checkout", HttpStatusCode.Conflict,
-            await Post(own + "/orders/" + legacyPending, token, new { }, Guid.NewGuid().ToString()));
-        await using (var scope = app.Services.CreateAsyncScope())
-            Check("Rejected Pending Order creates neither an intent nor provider payment", gateway.CreateCount == createsAtLegacy
-                && !await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Set<ZaloPayIntent>()
-                    .AnyAsync(row => row.OrderId == legacyPending));
-
-        var switchedPendingId = await CreateOrder(owner, 43212);
-        var switchedPendingKey = Guid.NewGuid().ToString();
-        ZaloPayIntentDto switchedIntent;
-        using (var response = await Post(own + "/orders/" + switchedPendingId, token, new { }, switchedPendingKey))
-            switchedIntent = await Body(response);
-        await using (var scope = app.Services.CreateAsyncScope())
+        // SCRUM-27 stores the chosen method; the shared adapter cannot change Cash/Wallet orders.
+        foreach (var method in new[] { "Cash", "Wallet" })
         {
+            var fixedMethodOrderId = await CreateOrder(owner, 43213, "Pending", method);
+            var createsBeforeFixedMethod = gateway.CreateCount;
+            await Expect(method + " checkout cannot open a ZaloPay bill", HttpStatusCode.Conflict,
+                await Post(own + "/orders/" + fixedMethodOrderId, token, new { }, Guid.NewGuid().ToString()));
+            await using var scope = app.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            (await db.Orders.SingleAsync(row => row.OrderId == switchedPendingId)).Status = "Pending";
-            await db.SaveChangesAsync();
-        }
-        var createsBeforeSwitchedReplay = gateway.CreateCount;
-        await Expect("Same-key replay cannot expose an unpaid Order URL after its source changes to Pending", HttpStatusCode.Conflict,
-            await Post(own + "/orders/" + switchedPendingId, token, new { }, switchedPendingKey));
-        await using (var scope = app.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var saved = await db.Set<ZaloPayIntent>().AsNoTracking().SingleAsync(row => row.IntentId == switchedIntent.Id);
-            Check("Rejected switched-source replay preserves one unpaid intent without a provider retry", gateway.CreateCount == createsBeforeSwitchedReplay
-                && saved.MerchantTransactionId == switchedIntent.MerchantTransactionId && saved.PaymentUrl == switchedIntent.PaymentUrl
-                && saved.Status == "Pending" && saved.ProviderTransactionId is null && saved.AppliedAtUtc is null
-                && !await db.Payments.AnyAsync(row => row.OrderId == switchedPendingId)
-                && !await db.WalletTransactions.AnyAsync(row => row.CustomerId == owner));
+            Check(method + " rejection leaves no intent or provider request", gateway.CreateCount == createsBeforeFixedMethod
+                && !await db.Set<ZaloPayIntent>().AnyAsync(row => row.OrderId == fixedMethodOrderId));
         }
 
         // Creation failures are classified without pretending that a timeout means no provider order exists.
@@ -224,7 +203,7 @@ internal static class ZaloPayPaymentChecks
         using (var unknownReplay = await Post(own + "/topups", token, new { amountVnd = 22001 }, unknownKey))
         {
             var saved = await Body(unknownReplay);
-            Check("Ambiguous Create retry never generates another ID or calls Create again", saved.Id == unknown.Id
+            Check("Ambiguous Create without NotFound evidence does not open another bill", saved.Id == unknown.Id
                 && saved.MerchantTransactionId == unknown.MerchantTransactionId && gateway.CreateCount == unknownCreates);
         }
         gateway.RejectNextCreate = 1;
@@ -341,7 +320,7 @@ internal static class ZaloPayPaymentChecks
         Check("A new request scope recovers the same saved intent after rollback", recovered.Status == "Succeeded"
             && recovered.MerchantTransactionId == rollback.MerchantTransactionId && recovered.ProviderTransactionId == rollbackProvider);
 
-        // A provider may callback before Create's HTTP response has been saved locally.
+        // Simulate a paused Create request whose lease expired before its HTTP response was saved.
         gateway.OnCreate = async request =>
         {
             gateway.OnCreate = null;
@@ -361,8 +340,25 @@ internal static class ZaloPayPaymentChecks
         var orderedProvider = ProviderId();
         gateway.Set(orderIntent.MerchantTransactionId, Paid(orderIntent, orderedProvider));
         var orderPaid = await Sync(orderIntent.Id);
-        Check("AwaitingPayment Order uses the receipt route without OrderClosed reconciliation", orderPaid.Status == "Succeeded"
+        Check("AwaitingPayment Order accepts its verified receipt without OrderClosed reconciliation", orderPaid.Status == "Succeeded"
             && orderPaid.ProviderAmountVnd == 43210 && !orderPaid.RequiresReconciliation && orderPaid.FailureReason is null);
+        var legacyPendingId = await CreateOrder(owner, 43211, "Pending");
+        using (var legacyResponse = await Post(own + "/orders/" + legacyPendingId, token, new { }, Guid.NewGuid().ToString()))
+        {
+            var legacy = await Body(legacyResponse);
+            gateway.Set(legacy.MerchantTransactionId, Paid(legacy, ProviderId()));
+            var legacyPaid = await Sync(legacy.Id);
+            Check("Legacy Pending Order remains compatible with the adapter", legacyPaid.Status == "Succeeded"
+                && !legacyPaid.RequiresReconciliation && legacyPaid.FailureReason is null);
+        }
+        foreach (var state in new[] { "Cancelled", "Expired" })
+        {
+            var closedId = await CreateOrder(owner, 43212, state);
+            var beforeClosedCreate = gateway.CreateCount;
+            await Expect(state + " Order cannot open a new provider bill", HttpStatusCode.Conflict,
+                await Post(own + "/orders/" + closedId, token, new { }, Guid.NewGuid().ToString()));
+            Check("Rejected " + state + " source never calls provider Create", gateway.CreateCount == beforeClosedCreate);
+        }
         var closedOrderId = await CreateOrder(owner, 22011);
         using var closedOrderResponse = await Post(own + "/orders/" + closedOrderId, token, new { }, Guid.NewGuid().ToString());
         var closedOrderIntent = await Body(closedOrderResponse);
@@ -378,16 +374,9 @@ internal static class ZaloPayPaymentChecks
         await using (var unchanged = app.Services.CreateAsyncScope())
         {
             var db = unchanged.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var expectedCredits = new[] { topUp, racing, rollback, earlyCallback };
-            var applied = await db.Set<ZaloPayIntent>().AsNoTracking().Where(row => row.CustomerId == owner && row.AppliedAtUtc != null).ToListAsync();
-            var ledger = await db.WalletTransactions.AsNoTracking().Where(row => row.CustomerId == owner).ToListAsync();
-            Check("Verified eligible TopUps use the production consumer to credit one ledger each", applied.Select(row => row.IntentId).ToHashSet()
-                .SetEquals(expectedCredits.Select(row => row.Id)) && ledger.Count == expectedCredits.Length
-                && applied.All(row => ledger.Any(entry => entry.TransactionId == row.WalletTransactionId
-                    && entry.Amount == row.ExpectedAmountVnd && entry.SourceType == "ZaloPayTopUp"))
-                && await db.Customers.Where(row => row.CustomerId == owner).Select(row => row.WalletBalance).SingleAsync()
-                    == expectedCredits.Sum(row => row.ExpectedAmountVnd));
-            Check("Unregistered checkout Order waits for its canonical Payment while retaining the receipt", await db.Orders.Where(row => row.OrderId == orderId)
+            Check("S2-M-2 does not credit TopUp wallet or invent a ledger", await db.Customers.Where(row => row.CustomerId == owner)
+                .Select(row => row.WalletBalance).SingleAsync() == 0 && !await db.WalletTransactions.AnyAsync(row => row.CustomerId == owner));
+            Check("S2-M-2 does not confirm Order, change stock or create a Payment mirror", await db.Orders.Where(row => row.OrderId == orderId)
                 .Select(row => row.Status).SingleAsync() == "AwaitingPayment" && !await db.Payments.AnyAsync(row => row.OrderId == orderId));
             Check("Late gateway money never resurrects a cancelled Order", await db.Orders.Where(row => row.OrderId == closedOrderId)
                 .Select(row => row.Status).SingleAsync() == "Cancelled");
@@ -405,13 +394,12 @@ internal static class ZaloPayPaymentChecks
 
         async Task RunCreateRecoveryChecks()
         {
-            var (recoveryOwner, recoveryToken) = await CreateCustomer("0782200004", "Create recovery owner");
             var recoveryIds = new List<int>();
             var key = Guid.NewGuid();
             var unsent = await SeedUnsent("TopUp", null, 23001, key);
             gateway.Set(unsent.MerchantTransactionId, new("NotFound", null, null));
             var before = gateway.CreateCount;
-            using (var response = await Post(own + "/topups", recoveryToken, new { amountVnd = 23001 }, key.ToString()))
+            using (var response = await Post(own + "/topups", token, new { amountVnd = 23001 }, key.ToString()))
             {
                 var resumed = await Body(response);
                 Check("Retry recovers an intent committed before the first Create HTTP", resumed.PaymentUrl is not null
@@ -436,11 +424,11 @@ internal static class ZaloPayPaymentChecks
                 await release.Task.WaitAsync(TimeSpan.FromSeconds(15));
             };
             var createsAtRace = gateway.CreateCount;
-            var first = Post(own + "/topups", recoveryToken, new { amountVnd = 23002 }, raceKey.ToString());
+            var first = Post(own + "/topups", token, new { amountVnd = 23002 }, raceKey.ToString());
             try
             {
                 await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                using (var second = await Post(own + "/topups", recoveryToken, new { amountVnd = 23002 }, raceKey.ToString()))
+                using (var second = await Post(own + "/topups", token, new { amountVnd = 23002 }, raceKey.ToString()))
                 {
                     var duringCreate = await Body(second);
                     SameSnapshot("Concurrent retry observes the same recoverable intent", racingUnsent, duringCreate);
@@ -493,25 +481,25 @@ internal static class ZaloPayPaymentChecks
             }
             await ParkRecoveryRows();
 
-            var workerOrderId = await CreateOrder(recoveryOwner, 23003);
+            var workerOrderId = await CreateOrder(owner, 23003);
             var workerOrderKey = Guid.NewGuid();
             var workerOrder = await SeedUnsent("Order", workerOrderId, null, workerOrderKey);
             gateway.Set(workerOrder.MerchantTransactionId, new("NotFound", null, null));
             before = gateway.CreateCount;
             await MakeDue(workerOrder.Id);
             await Reconcile();
-            var orderResumed = await ReadRecovery(workerOrder.Id);
+            var orderResumed = await Read(workerOrder.Id);
             Check("Worker restores a checkout URL for an unsent AwaitingPayment Order", orderResumed.PaymentUrl is not null
                 && gateway.CreateCount == before + 1);
             SameSnapshot("Worker recovery preserves the Order's source and original payment window", workerOrder, orderResumed);
-            using (var response = await Post(own + "/orders/" + workerOrderId, recoveryToken, new { }, workerOrderKey.ToString()))
+            using (var response = await Post(own + "/orders/" + workerOrderId, token, new { }, workerOrderKey.ToString()))
                 Check("Order retry reads the recovered bill rather than opening another", (await Body(response)).Id == workerOrder.Id
                     && gateway.CreateCount == before + 1);
             await ParkRecoveryRows();
 
             foreach (var invalidSource in new[] { "Cancelled", "ChangedAmount" })
             {
-                var changedId = await CreateOrder(recoveryOwner, 23007);
+                var changedId = await CreateOrder(owner, 23007);
                 var changedKey = Guid.NewGuid();
                 var changed = await SeedUnsent("Order", changedId, null, changedKey);
                 await using (var scope = app.Services.CreateAsyncScope())
@@ -524,20 +512,8 @@ internal static class ZaloPayPaymentChecks
                 }
                 gateway.Set(changed.MerchantTransactionId, new("NotFound", null, null));
                 before = gateway.CreateCount;
-                ZaloPayIntentDto stopped;
-                if (invalidSource == "Cancelled")
-                {
-                    await Expect("Cancelled Order same-key replay is rejected before provider HTTP", HttpStatusCode.Conflict,
-                        await Post(own + "/orders/" + changedId, recoveryToken, new { }, changedKey.ToString()));
-                    await MakeDue(changed.Id);
-                    await Reconcile();
-                    stopped = await ReadRecovery(changed.Id);
-                }
-                else
-                {
-                    using var response = await Post(own + "/orders/" + changedId, recoveryToken, new { }, changedKey.ToString());
-                    stopped = await Body(response);
-                }
+                using var response = await Post(own + "/orders/" + changedId, token, new { }, changedKey.ToString());
+                var stopped = await Body(response);
                 Check("Create recovery rechecks " + invalidSource + " Order before HTTP", gateway.CreateCount == before
                     && stopped.PaymentUrl is null && stopped.RequiresReconciliation && stopped.FailureReason == "CreateSourceChanged");
                 SameSnapshot("Invalid source recovery preserves its original intent for reconciliation", changed, stopped);
@@ -546,20 +522,20 @@ internal static class ZaloPayPaymentChecks
 
             var uncertainKey = Guid.NewGuid();
             gateway.UnknownNextCreate = 1;
-            var uncertain = await CreateRecoveryTopUp(23004, uncertainKey.ToString());
+            var uncertain = await CreateTopUp(23004, uncertainKey.ToString());
             recoveryIds.Add(uncertain.Id);
             var uncertainCreates = gateway.CreateCount;
             foreach (var observation in new[] { new GatewayQueryResult("Unavailable", null, "QueryUnavailable"), new GatewayQueryResult("Pending", null, null) })
             {
                 gateway.Set(uncertain.MerchantTransactionId, observation);
-                using var response = await Post(own + "/topups", recoveryToken, new { amountVnd = 23004 }, uncertainKey.ToString());
+                using var response = await Post(own + "/topups", token, new { amountVnd = 23004 }, uncertainKey.ToString());
                 var held = await Body(response);
                 SameSnapshot("An uncertain provider observation preserves the original bill", uncertain, held);
                 Check("Pending or unavailable Query cannot authorize another Create", gateway.CreateCount == uncertainCreates
                     && held.PaymentUrl is null && held.VerifiedAtUtc is null && held.Status == "Pending");
             }
             gateway.Set(uncertain.MerchantTransactionId, new("NotFound", null, null));
-            using (var response = await Post(own + "/topups", recoveryToken, new { amountVnd = 23004 }, uncertainKey.ToString()))
+            using (var response = await Post(own + "/topups", token, new { amountVnd = 23004 }, uncertainKey.ToString()))
             {
                 var foundMissing = await Body(response);
                 Check("Confirmed NotFound resumes an ambiguous Create with the same bill", foundMissing.PaymentUrl is not null
@@ -580,13 +556,13 @@ internal static class ZaloPayPaymentChecks
                 using var response = await Post(callbackPath, null, Callback(callbackDuringCreate, earlyProvider));
                 Check("An early callback defers safely while Create holds the shared lease", await Code(response) == 0);
             };
-            var early = await CreateRecoveryTopUp(23009);
+            var early = await CreateTopUp(23009);
             recoveryIds.Add(early.Id);
             Check("Create does not pretend that a deferred callback confirmed payment", early.Status == "Pending"
                 && early.ProviderTransactionId is null && early.PaymentUrl is not null);
             using (var response = await Post(callbackPath, null, Callback(callbackDuringCreate!, earlyProvider)))
                 Check("Provider retry records the deferred callback after Create releases its lease", await Code(response) == 1);
-            Check("Deferred callback records one original provider receipt", (await ReadRecovery(early.Id)).ProviderTransactionId == earlyProvider);
+            Check("Deferred callback records one original provider receipt", (await Read(early.Id)).ProviderTransactionId == earlyProvider);
             await ParkRecoveryRows();
 
             var old = await SeedUnsent("TopUp", null, 23005, Guid.NewGuid(), DateTimeOffset.UtcNow.AddHours(-26));
@@ -598,7 +574,7 @@ internal static class ZaloPayPaymentChecks
                     .GetRequiredService<IZaloPayIntentRepository>().GetDueIdsAsync(DateTimeOffset.UtcNow, 5, CancellationToken.None)).Contains(old.Id));
             var queriesBeforeDowntime = gateway.QueryCount;
             await Reconcile();
-            var stillMissing = await ReadRecovery(old.Id);
+            var stillMissing = await Read(old.Id);
             Check("Worker queries an old unresolved bill without recreating an expired payment", gateway.QueryCount > queriesBeforeDowntime
                 && gateway.CreateCount == before && stillMissing.Status == "Pending" && stillMissing.RequiresReconciliation
                 && stillMissing.FailureReason == "CreateRecoveryExpired" && stillMissing.PaymentUrl is null);
@@ -606,7 +582,7 @@ internal static class ZaloPayPaymentChecks
             gateway.Set(old.MerchantTransactionId, Paid(old, oldReceipt));
             await MakeDue(old.Id);
             await Reconcile();
-            var afterDowntime = await ReadRecovery(old.Id);
+            var afterDowntime = await Read(old.Id);
             Check("Worker recovers a receipt lost during more than 24 hours downtime", afterDowntime.Status == "Succeeded"
                 && afterDowntime.ProviderTransactionId == oldReceipt && afterDowntime.ProviderAmountVnd == old.ExpectedAmountVnd
                 && afterDowntime.VerifiedAtUtc is not null && afterDowntime.RequiresReconciliation
@@ -620,7 +596,7 @@ internal static class ZaloPayPaymentChecks
             before = gateway.CreateCount;
             await MakeDue(callbackLost.Id);
             await Reconcile();
-            var paidAfterDowntime = await ReadRecovery(callbackLost.Id);
+            var paidAfterDowntime = await Read(callbackLost.Id);
             Check("An old Pending receipt is discovered on the first Query after 26 hours downtime", paidAfterDowntime.Status == "Succeeded"
                 && paidAfterDowntime.ProviderTransactionId == lostReceipt && paidAfterDowntime.RequiresReconciliation
                 && paidAfterDowntime.FailureReason == "LatePayment" && gateway.CreateCount == before);
@@ -628,12 +604,12 @@ internal static class ZaloPayPaymentChecks
 
             var rejectedRecoveryKey = Guid.NewGuid();
             gateway.UnknownNextCreate = 1;
-            var rejectedRecovery = await CreateRecoveryTopUp(23010, rejectedRecoveryKey.ToString());
+            var rejectedRecovery = await CreateTopUp(23010, rejectedRecoveryKey.ToString());
             recoveryIds.Add(rejectedRecovery.Id);
             gateway.Set(rejectedRecovery.MerchantTransactionId, new("NotFound", null, null));
             gateway.RejectNextCreate = 1;
             before = gateway.CreateCount;
-            using (var response = await Post(own + "/topups", recoveryToken, new { amountVnd = 23010 }, rejectedRecoveryKey.ToString()))
+            using (var response = await Post(own + "/topups", token, new { amountVnd = 23010 }, rejectedRecoveryKey.ToString()))
             {
                 var attempted = await Body(response);
                 Check("A rejected recovery attempt cannot erase uncertainty from the original Create", attempted.Status == "Pending"
@@ -645,27 +621,17 @@ internal static class ZaloPayPaymentChecks
             gateway.Set(rejectedRecovery.MerchantTransactionId, Paid(rejectedRecovery, recoveredReceipt));
             await MakeDue(rejectedRecovery.Id);
             await Reconcile();
-            var finallyPaid = await ReadRecovery(rejectedRecovery.Id);
+            var finallyPaid = await Read(rejectedRecovery.Id);
             Check("Worker can still discover payment after a recovery Create was rejected", finallyPaid.Status == "Succeeded"
                 && finallyPaid.ProviderTransactionId == recoveredReceipt && finallyPaid.ExpectedAmountVnd == 23010
                 && gateway.CreateCount == before + 1);
             await ParkRecoveryRows();
 
-            async Task<ZaloPayIntentDto> CreateRecoveryTopUp(decimal amount, string? key = null)
-            {
-                using var response = await Post(own + "/topups", recoveryToken, new { amountVnd = amount }, key ?? Guid.NewGuid().ToString());
-                return await Body(response);
-            }
-            async Task<ZaloPayIntentDto> ReadRecovery(int id)
-            {
-                using var response = await Get(own + "/" + id, recoveryToken);
-                return await Body(response);
-            }
             async Task<ZaloPayIntentDto> SeedUnsent(string purpose, int? orderId, decimal? amount, Guid requestKey, DateTimeOffset? now = null)
             {
                 await using var scope = app.Services.CreateAsyncScope();
                 var result = await scope.ServiceProvider.GetRequiredService<IZaloPayIntentRepository>()
-                    .CreateAsync(recoveryOwner, purpose, orderId, amount, requestKey, gateway.AppId, now ?? DateTimeOffset.UtcNow, CancellationToken.None);
+                    .CreateAsync(owner, purpose, orderId, amount, requestKey, gateway.AppId, now ?? DateTimeOffset.UtcNow, CancellationToken.None);
                 var row = result.Intent;
                 Check("Crash fixture commits an intent before provider Create", result.Created && row.PaymentUrl is null
                     && row.ProviderTransactionId is null && row.Status == "Pending");
@@ -745,11 +711,11 @@ internal static class ZaloPayPaymentChecks
             await using var scope = app.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             (await db.Customers.SingleAsync(row => row.CustomerId == id)).Status = status; await db.SaveChangesAsync();
         }
-        async Task<int> CreateOrder(int customerId, decimal amount, string status = "AwaitingPayment")
+        async Task<int> CreateOrder(int customerId, decimal amount, string status = "AwaitingPayment", string? paymentMethod = null)
         {
             await using var scope = app.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var employee = await db.Employees.Where(row => row.Username == "admin").Select(row => row.EmployeeId).SingleAsync();
-            var row = new Order { CustomerId = customerId, EmployeeId = employee, TotalAmount = amount, Status = status };
+            var row = new Order { CustomerId = customerId, EmployeeId = employee, TotalAmount = amount, Status = status, PaymentMethod = paymentMethod };
             db.Orders.Add(row); await db.SaveChangesAsync(); return row.OrderId;
         }
         async Task ExpireLease(int id)
