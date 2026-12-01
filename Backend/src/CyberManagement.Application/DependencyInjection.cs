@@ -23,6 +23,7 @@ namespace CyberManagement.Application
             services.AddScoped<ITeamBalancingService, TeamBalancingService>();
             services.AddScoped<CounterTopUpService>();
             services.AddScoped<OrderService>();
+            services.AddScoped<OrderWalletRefunds>();
             services.AddSingleton(TimeProvider.System);
             services.AddScoped<IOrderZaloPaySettlement, OrderZaloPaySettlement>();
             services.AddScoped<IVoucherService, VoucherService>();

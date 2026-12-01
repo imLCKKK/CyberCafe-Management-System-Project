@@ -229,7 +229,14 @@ export function AuthProvider({ children }) {
   }
 
   const accessToken = !loading && principal ? getAccessToken() : null;
-  return <AuthContext.Provider value={{ principal, loading, accessToken, signIn, signOut }}>{children}</AuthContext.Provider>;
+  function syncCustomerProfile(profile, requestToken) {
+    setPrincipal((current) => requestToken && requestToken === getAccessToken()
+      && current?.type === 'customer' && Number(current.customerId) === profile.customerId
+      ? { ...current, fullName: profile.fullName, email: profile.email }
+      : current);
+  }
+
+  return <AuthContext.Provider value={{ principal, loading, accessToken, signIn, signOut, syncCustomerProfile }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

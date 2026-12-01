@@ -10,8 +10,12 @@ using CyberManagement.Application.DTOs.Identity;
 using CyberManagement.Application.DTOs.Invoices;
 using CyberManagement.Application.DTOs.Orders;
 using CyberManagement.Application.DTOs.Realtime;
+using CyberManagement.Application.Exceptions;
+using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.Security;
+using CyberManagement.Application.Services;
+using CyberManagement.Application.Wallets;
 using CyberManagement.Domain.Entities;
 using CyberManagement.Infrastructure;
 using CyberManagement.Infrastructure.Persistance;
@@ -254,6 +258,7 @@ internal static class OrderChecks
                 await Status("Own paginated list", HttpStatusCode.OK, own);
                 Check("List contains only own orders", (await own.Content.ReadFromJsonAsync<OrderPageDto>())!.Items.All(x => x.CustomerId == customerB));
             }
+            await CheckWalletRefund();
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var db = Db(scope); var employee = await db.Employees.SingleAsync(x => x.Username == "admin"); employee.IsActive = false; await db.SaveChangesAsync();
@@ -263,6 +268,93 @@ internal static class OrderChecks
             await VerifyHistoricalUpgradeAsync(connection);
             Check("Upgrade preserves historical order, actor and line snapshots", true);
             return checks;
+
+            async Task CheckWalletRefund()
+            {
+                var paid = await CreateStaff(Staff(customerB, "Wallet", "ORDER25") with
+                {
+                    Items = [new(productId, 1), new(secondId, 1)]
+                }, "scrum37-refund");
+                var line = paid.Items.Single(item => item.ProductId == productId);
+                var before = await Snapshot();
+                var balanceBefore = await Balance();
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var staffDb = Db(scope);
+                    var adminId = await staffDb.Employees.Where(row => row.Username == "admin").Select(row => row.EmployeeId).SingleAsync();
+                    var waiterId = await staffDb.Employees.Where(row => row.Username == "waiter01").Select(row => row.EmployeeId).SingleAsync();
+                    var repo = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
+                    var refunds = scope.ServiceProvider.GetRequiredService<OrderWalletRefunds>();
+                    try
+                    {
+                        await repo.ExecuteAsync(() => refunds.RecordCancelledLinesAsync(paid.Id, [line.Id], waiterId, "Kiểm tra quyền", default), default);
+                        throw new Exception("Waiter unexpectedly used the refund integration.");
+                    }
+                    catch (UnauthorizedAccessException) { Check("Wallet refund requires cancellation and wallet.refund permissions", true); }
+                    try
+                    {
+                        await repo.ExecuteAsync(() => refunds.RecordCancelledLinesAsync(paid.Id, [line.Id], adminId, "Chưa hủy", default), default);
+                        throw new Exception("An uncancelled line was refunded.");
+                    }
+                    catch (BusinessRuleException) { Check("Uncancelled order line cannot be refunded", true); }
+                }
+
+                try { await Refund(cancel: true, rollback: true); }
+                catch (InvalidOperationException error) when (error.Message == "SCRUM-37 refund rollback") { }
+                await using (var scope = app.Services.CreateAsyncScope())
+                    Check("Rollback discards the cancellation, Payment and ledger together", before == await Snapshot()
+                        && await Db(scope).OrderDetails.Where(row => row.OrderDetailId == line.Id).Select(row => row.Status).SingleAsync() == "Pending");
+
+                var applied = await Refund(cancel: true);
+                var refundAmount = line.UnitPrice * line.Quantity - line.DiscountAmount;
+                Check("Refund credits the cancelled line net of its voucher exactly once", applied.Count == 1
+                    && applied[0].Amount == refundAmount && await Balance() == balanceBefore + refundAmount);
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var payment = await db.Payments.SingleAsync(row => row.OrderId == paid.Id && row.Type == "Payment");
+                    var refund = await db.Payments.Include(row => row.WalletTransaction)
+                        .SingleAsync(row => row.OrderId == paid.Id && row.Type == "Refund");
+                    Check("Refund Payment and ledger link to the exact original debit and cancelled line",
+                        refund.RefundOfPaymentId == payment.PaymentId && refund.OrderDetailId == line.Id
+                        && refund.Status == "Succeeded" && refund.WalletTransaction!.OriginalDebitId == payment.WalletTransactionId
+                        && refund.WalletTransaction.SourceType == "OrderDetail" && refund.WalletTransaction.Amount == refundAmount);
+                }
+                var committed = await Snapshot();
+                var results = await Task.WhenAll(Refund(cancel: false), Refund(cancel: false));
+                Check("Concurrent cancellation replays preserve the original refund and balance",
+                    results.All(result => result.Count == 0) && committed == await Snapshot());
+
+                async Task<decimal> Balance()
+                {
+                    await using var scope = app.Services.CreateAsyncScope();
+                    return await Db(scope).Customers.Where(row => row.CustomerId == customerB).Select(row => row.WalletBalance).SingleAsync();
+                }
+
+                async Task<IReadOnlyList<Payment>> Refund(bool cancel, bool rollback = false)
+                {
+                    await using var scope = app.Services.CreateAsyncScope();
+                    var db = Db(scope);
+                    var employeeId = await db.Employees.Where(row => row.Username == "admin").Select(row => row.EmployeeId).SingleAsync();
+                    var repo = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
+                    var wallet = scope.ServiceProvider.GetRequiredService<IWalletLedgerWriter>();
+                    return await repo.ExecuteAsync(async () =>
+                    {
+                        await wallet.LockCustomerAsync(customerB, default);
+                        var locked = (await repo.LockAsync(paid.Id, default))!;
+                        if (cancel)
+                        {
+                            // The cancellation module owns validation, stock and voucher changes.
+                            locked.Details.Single(row => row.OrderDetailId == line.Id).Status = "Cancelled";
+                            await repo.SaveAsync(default);
+                        }
+                        var recorded = await scope.ServiceProvider.GetRequiredService<OrderWalletRefunds>()
+                            .RecordCancelledLinesAsync(paid.Id, [line.Id], employeeId, "Hủy món thử", default);
+                        if (rollback) throw new InvalidOperationException("SCRUM-37 refund rollback");
+                        return recorded;
+                    }, default);
+                }
+            }
 
             StaffCreateOrderRequest Staff(int id, string method = "Cash", string? code = null) => new(id, null, [new(productId, 1)], method, code);
             string CashRoute(OrderDto value) => $"/api/admin/orders/{value.Id}/cash-collections";

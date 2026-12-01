@@ -253,6 +253,12 @@
 .account-avatar > span { position: absolute; bottom: 0; right: 0; display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; border: 3px solid var(--line); background: var(--accent); color: var(--on-accent, #05151b); }
 .account-profile h2 { font-size: 19px; font-weight: 500; margin: 0; }
 .account-profile > p { font-size: 12px; color: var(--muted); margin: 6px 0 12px; }
+.account-edit { display: grid; gap: 12px; max-width: 380px; margin: 18px auto; text-align: left; }
+.account-edit label { display: grid; gap: 6px; }
+.account-edit input, .wallet-history-filter select {
+  font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--line);
+  padding: 8px 10px; border-radius: 6px;
+}
 .account-id { display: inline-block; color: var(--muted); background: rgba(var(--accent-rgb), 0.047); border: 1px solid var(--line); border-radius: 5px; font-size: 12px; padding: 4px 9px; margin-bottom: 24px; }
 .account-summary-line { display: flex; align-items: center; gap: 9px; color: var(--muted); border-top: 1px solid var(--line); padding: 14px 0; font-size: 12px; text-align: left; }
 .account-summary-line > svg:first-child { color: var(--muted); }
