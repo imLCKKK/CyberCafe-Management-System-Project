@@ -1,9 +1,12 @@
 # SCRUM-23 — ZaloPay: nạp ví và điểm xác nhận Order
 
-Task `S2-M-3`, base `432973f` (SCRUM-22 đã ghép dev `490303a`). Đối chiếu 18/11/2026.
-Minh thực hiện; **Trưởng nhóm** duyệt cuối.
-Lượt sửa review ngày **23–24/11/2026** dựa trên commit SCRUM-23 `662ca24`;
-kết quả kiểm tra mới và giới hạn Sandbox thật được phân biệt bên dưới.
+Task `S2-M-3`. Bản hiện tại đã rebase lên `origin/dev` (cb3c373) trên nhánh
+`fix/SCRUM-23-rebase-dev`; cơ chế **giữ dev**: dùng `IOrderZaloPaySettlement` của dev,
+bỏ `IZaloPayOrderPaymentBridge` của bản S23 cũ. Minh thực hiện; **Trưởng nhóm** duyệt cuối.
+
+Lượt sửa review ngày 23–24/11/2026 trên base 662ca24 là của bản S23 cũ (còn bridge);
+kết quả kiểm tra mới của bản rebase nằm ở mục "Migration và kiểm tra" bên dưới.
+Bằng chứng Sandbox thật của bản cũ chỉ áp dụng cho phần TopUp đã nạp 50.000đ.
 
 ## Phạm vi
 
@@ -14,6 +17,12 @@ Redirect và trạng thái Succeeded của receipt chưa đủ để UI báo đ�
 Theo phạm vi người dùng đã xác nhận ngày 18/11, cung cấp `IZaloPayOrderPaymentBridge` trước khi Khang có S2-K-2;
 không tự xây checkout, giữ/trả tồn, giữ/trả voucher hoặc nhận làm món.
 Order trong demo là **fixture nguồn theo contract**, không phải bằng chứng checkout hoàn chỉnh.
+
+> **Cập nhật bản rebase:** S2-K-2 của Khang đã có trong dev (`IOrderZaloPaySettlement`),
+> nên bridge `IZaloPayOrderPaymentBridge` của bản S23 cũ **không còn dùng** và đã bị gỡ.
+> Điểm nối Order dùng chính `IOrderZaloPaySettlement` của dev; phần S23 giữ lại là
+> đóng dấu intent (AppliedAtUtc/PaymentId/WalletTransactionId), quarantine callback lệch
+> và ràng buộc "chỉ áp dụng một lần".
 
 ## Transaction và ghi nhận tiền
 
@@ -48,17 +57,18 @@ Hoàn gateway/hủy checkout hoàn chỉnh phụ thuộc Khang và các task đ�
 
 ## Điểm nối cho Khang
 
-Interface Application `IZaloPayOrderPaymentBridge`:
+> **Bản rebase dùng `IOrderZaloPaySettlement` của dev (S2-K-2), không dùng bridge.**
+> Interface bridge của bản S23 cũ đã bị gỡ cùng file triển khai.
+> Checkout gọi `IZaloPayPaymentService.CreateOrderAsync`; khi receipt được xác minh,
+> `ZaloPayPaymentService` tự gọi `IOrderZaloPaySettlement.ApplyAsync(orderId)`,
+> và settlement ghi đóng dấu intent trong cùng transaction của checkout.
+
+Interface Application `IOrderZaloPaySettlement` (của dev):
 
 ```csharp
-Task<Payment> RegisterAsync(int customerId, int orderId, int intentId,
-    DateTimeOffset reservationExpiresAtUtc, CancellationToken cancellationToken);
-Task<ZaloPaySettlementResult> ConfirmAsync(int intentId, DateTimeOffset now,
-    CancellationToken cancellationToken);
+Task ApplyAsync(int orderId, CancellationToken cancellationToken);
 ```
 
-Cả hai yêu cầu transaction SQL của caller; không gọi HTTP, SaveChanges hoặc commit thay caller.
-Register tạo Payment Pending chuẩn. Confirm chỉ nhận receipt đã được adapter xác minh.
 Consumer thông thường gọi `IZaloPaySettlementService.ApplyAsync`, tự sở hữu transaction và phát event sau commit.
 
 Caller checkout cần:
@@ -131,9 +141,11 @@ kết luận không bị loại vì đã quá 24 giờ: worker vẫn Query theo 
 
 ## Migration và kiểm tra
 
-Migration mới `20261117121536_ZaloPayReceiptSettlement` thêm FK/index unique/check, liên kết nghiệp vụ,
-thời điểm áp dụng, hạn giữ chỗ Payment. Không sửa migration đã áp dụng của task cũ.
-Schema **41 bảng, 16 migrations**, không thêm bảng mới; legacy dùng cột nullable.
+Migration mới `20261130095249_ZaloPayReceiptSettlement` thêm FK/index unique/check, liên kết nghiệp vụ,
+thời điểm áp dụng, hạn giữ chỗ Payment. Timestamp đặt **sau** migration cuối của dev
+(`20261120081752_AddZaloPayOrderReservations`) để toàn bộ migration của dev chạy trước,
+rồi migration này mới thêm cột/khoá/check. Không sửa migration đã áp dụng của task cũ.
+Schema **43 bảng, 22 migrations**, không thêm bảng mới; legacy dùng cột nullable.
 Down từ chối xóa liên kết nếu đã áp dụng/đăng ký/đối soát, không được bỏ guard để hạ schema có tiền.
 
 Từ đúng root checkout S23, cài đủ cả dependency phát triển trước khi kiểm tra QR:
@@ -163,7 +175,34 @@ Build vào artifacts mới và tắt shared compiler/build servers cho lượt g
 không dừng hàng loạt tiến trình dotnet/MSBuild của workspace khác.
 
 SQL runner tạo/dọn DB thử riêng. Provider của ca SQL là **fixture nội bộ có nhãn**;
-SQL repositories, shared writer, bridge, transactions, constraints và SignalR dùng implementation thật.
+SQL repositories, shared writer, settlement, transactions, constraints và SignalR dùng implementation thật.
+
+### Kết quả kiểm tra của bản rebase (30/11–01/12/2026)
+
+Lệnh đã chạy trên `fix/SCRUM-23-rebase-dev`, SQL Server `localhost\SQLEXPRESS`
+(DB thử `CyberManagement_Checks`, runner tự tạo DB cô lập `CyberManagement_AuthChecks_*`):
+
+| Kiểm tra | Kết quả đã chạy |
+| --- | --- |
+| Build solution .NET (`Backend/CyberManagement.slnx`) | 0 warning, 0 error |
+| `--order-zalopay-only` | 35 checks pass (fixture gateway; không gọi provider thật) |
+| `--settlement-only` | 374 checks pass |
+| `--gateway-only` | 369 checks pass |
+| Full suite API (không chế độ tập trung) | 1.331 checks pass |
+| Frontend `npm run test:zalopay-payments` | 12/12 pass |
+| Frontend `npm run build` | Pass |
+
+Ghi chú:
+- `--settlement-only` và `--gateway-only` có phần trùng nhau, không cộng các con số thành số ca độc lập.
+- Bản rebase giữ nguyên policy "tiền muộn khi đơn đóng" của dev: ghi khoản thực thu và
+  nghĩa vụ hoàn Pending chưa duyệt, tồn/lượt đã trả, ví không cộng. Đối soát đơn hết hạn/hủy
+  thuộc S3-M-3.
+- Ca kiểm tra "Integrated schema includes all 42 business tables" trong `SessionSchemaChecks`
+  đã lỗi sẵn trên `origin/dev` (model thực tế có 43 bảng); bản rebase sửa hẳn số 43 để
+  full suite chạy hết. Việc này nằm ngoài phạm vi SCRUM-23 nhưng là lỗi của dev, cần
+  Trưởng nhóm quyết định gộp hay giữ riêng.
+- `Backend/database/CyberManagement.sql` và `Backend/database/schema.dbml` đã sinh lại từ
+  model đã merge (EF `migrations script --idempotent`), khớp 43 bảng/22 migrations.
 
 **Mốc kiểm tra 18/11/2026:** full SQL 1.054 ca trước khi thêm ca Down guard; focused cuối 318 ca gồm Down guard,
 rollback, replay đồng thời, khôi phục, phân quyền event và giữ tồn/voucher; invoice 145, voucher 143, inventory 104;
@@ -226,7 +265,7 @@ Log SQL, event và replay cục bộ trong `.tools/integration-sandbox/review-20
 MAC, JWT hoặc URL checkout trong phần bằng chứng đối chiếu.
 
 Order intent #4, nguồn Order #2, 30.000đ đã Expired và Payment #2 vẫn Pending; **chưa có lượt Order
-Sandbox thanh toán thành công trên bản sửa**. Bridge/settlement Order đã pass SQL fixture nhưng
+Sandbox thanh toán thành công trên bản sửa**. Settlement Order đã pass SQL fixture nhưng
 chưa thay bằng chứng trả tiền thật hoặc checkout S2-K-2 hoàn chỉnh của Khang. Chưa xác minh trực tiếp
 trên máy Trưởng nhóm. Giữ các giới hạn này khi review, không tự đánh dấu toàn task Done.
 Sau khi xác nhận nạp ví, người dùng yêu cầu commit/push bản sửa; Trưởng nhóm quyết định duyệt cuối.

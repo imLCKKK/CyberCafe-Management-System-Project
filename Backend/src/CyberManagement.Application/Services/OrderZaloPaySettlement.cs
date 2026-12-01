@@ -23,9 +23,16 @@ public sealed class OrderZaloPaySettlement(IOrderRepository orders, IInventoryRe
             var order = await orders.LockAsync(orderId, ct) ?? throw new EntityNotFoundException("Không tìm thấy đơn.");
             if (order.PaymentMethod != "ZaloPay" || order.TotalAmount == 0 || order.ReservedUntilUtc is null) return false;
             var payment = await orders.LockZaloPayPaymentAsync(orderId, ct);
-            var receipt = await orders.GatewayIntentAsync(orderId, ct);
+            // The intent is locked in this transaction so the applied marker, the canonical
+            // Payment and the receipt stamp commit together or not at all.
+            var receipt = await orders.LockGatewayIntentAsync(orderId, ct);
             // Replay precedes the deadline check: an already paid order never expires on callback retry.
             if (payment.Status == "Succeeded") return false;
+            if (receipt is { FailureReason: "CallbackReceiptMismatch" })
+            {
+                // A quarantined provider receipt stays reviewable; no money is confirmed automatically.
+                return false;
+            }
             var now = clock.GetUtcNow();
             var expired = order.Status == "AwaitingPayment" && order.ReservedUntilUtc <= now;
             if (expired)
@@ -59,30 +66,71 @@ public sealed class OrderZaloPaySettlement(IOrderRepository orders, IInventoryRe
             else
             {
                 var old = payment.Status;
+                var settled = receipt!;
+                if (order.Status is "Expired" or "Cancelled")
+                {
+                    // A closed order keeps the provider proof: the real money and an unapproved
+                    // refund obligation are recorded, but stock/voucher stay released and the
+                    // wallet is never credited. Reconciliation of closed orders belongs to S3-M-3.
+                    payment.Status = "Succeeded";
+                    payment.GatewayTransactionId = settled.ProviderTransactionId;
+                    payment.ProviderOccurredAt = settled.ProviderOccurredAtUtc;
+                    payment.ConfirmedAt = now;
+                    payment.PaymentTime = now;
+                    payment.PaymentTimeBasis = "Confirmation";
+                    settled.AppliedAtUtc = now;
+                    settled.PaymentId = payment.PaymentId;
+                    settled.SettlementFailureReason = null;
+                    orders.AddPayment(new Payment { OrderId = orderId, RefundOfPaymentId = payment.PaymentId,
+                        Type = "Refund", Method = "ZaloPay", Status = "Pending", Amount = payment.Amount,
+                        OperationKey = $"OrderLateRefund:{orderId}:{payment.PaymentId}",
+                        Reason = "LateVerifiedZaloPay: closed order", CreatedAt = now });
+                    order.LastChangedAtUtc = now.UtcDateTime;
+                    orders.AddAudit(new AuditLog { EntityType = "Payment", EntityId = payment.PaymentId,
+                        Action = $"{old}->Succeeded;LateVerifiedZaloPay;Query:{payment.GatewayTransactionId}",
+                        CreatedAt = now.UtcDateTime });
+                    await orders.SaveAsync(ct);
+                    await invoices.ApplyFinancialChangeAsync(orderId, null, ct);
+                    return true;
+                }
+                if (await orders.HasOtherSucceededPaymentAsync(orderId, payment.PaymentId, ct))
+                {
+                    // Another method already collected this order; the receipt waits for reconciliation.
+                    settled.RequiresReconciliation = true;
+                    settled.SettlementFailureReason ??= "OrderAlreadyPaid";
+                    order.LastChangedAtUtc = now.UtcDateTime;
+                    await orders.SaveAsync(ct);
+                    return false;
+                }
+                if (payment.GatewayReservationExpiresAtUtc is not null && payment.GatewayReservationExpiresAtUtc <= now)
+                {
+                    // The held reservation expired; the receipt keeps its proof for reconciliation.
+                    settled.RequiresReconciliation = true;
+                    settled.SettlementFailureReason ??= "ReservationExpired";
+                    order.LastChangedAtUtc = now.UtcDateTime;
+                    await orders.SaveAsync(ct);
+                    return false;
+                }
                 payment.Status = "Succeeded";
-                payment.GatewayTransactionId = receipt!.ProviderTransactionId;
-                payment.ProviderOccurredAt = receipt.ProviderOccurredAtUtc;
+                payment.GatewayTransactionId = settled.ProviderTransactionId;
+                payment.ProviderOccurredAt = settled.ProviderOccurredAtUtc;
                 payment.ConfirmedAt = now;
                 payment.PaymentTime = now;
                 payment.PaymentTimeBasis = "Confirmation";
+                // The intent becomes "applied" only together with the canonical Payment it settles.
+                settled.AppliedAtUtc = now;
+                settled.PaymentId = payment.PaymentId;
+                settled.SettlementFailureReason = null;
                 if (order.Status == "AwaitingPayment" && order.ReservedUntilUtc > now)
                 {
                     order.Status = "Pending";
                     order.StatusHistory.Add(new OrderStatusHistory { OldStatus = "AwaitingPayment", NewStatus = "Pending",
                         ActorType = "System", ChangedAt = now.UtcDateTime, Reason = "VerifiedZaloPay" });
                 }
-                else if (order.Status is "Expired" or "Cancelled")
-                {
-                    // Record the real money and an unapproved obligation; never resurrect stock or credit the wallet.
-                    orders.AddPayment(new Payment { OrderId = orderId, RefundOfPaymentId = payment.PaymentId,
-                        Type = "Refund", Method = "ZaloPay", Status = "Pending", Amount = payment.Amount,
-                        OperationKey = $"OrderLateRefund:{orderId}:{payment.PaymentId}",
-                        Reason = "LateVerifiedZaloPay: closed order", CreatedAt = now });
-                }
                 else throw new BusinessRuleException("Trạng thái đơn không khớp khoản thu gateway.");
-                if (old == "Failed" || order.Status is "Expired" or "Cancelled")
+                if (old == "Failed")
                     orders.AddAudit(new AuditLog { EntityType = "Payment", EntityId = payment.PaymentId,
-                        Action = $"{old}->Succeeded;{(order.Status is "Expired" or "Cancelled" ? "LateVerifiedZaloPay;" : "")}Query:{payment.GatewayTransactionId}",
+                        Action = $"{old}->Succeeded;Query:{payment.GatewayTransactionId}",
                         CreatedAt = now.UtcDateTime });
             }
             order.LastChangedAtUtc = now.UtcDateTime;

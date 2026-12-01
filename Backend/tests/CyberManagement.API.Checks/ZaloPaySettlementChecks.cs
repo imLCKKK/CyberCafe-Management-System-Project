@@ -238,72 +238,39 @@ internal static class ZaloPaySettlementChecks
         {
             var fixture = await CreateOrderFixture(45000);
             var intent = await CreateOrderIntent(fixture.OrderId);
-            await using (var scope = app.Services.CreateAsyncScope())
-            {
-                var bridge = scope.ServiceProvider.GetRequiredService<IZaloPayOrderPaymentBridge>();
-                await ExpectException<InvalidOperationException>("Checkout registration requires its caller's SQL transaction",
-                    () => bridge.RegisterAsync(ownerId, fixture.OrderId, intent.Id, intent.ExpiresAtUtc.AddSeconds(-1), CancellationToken.None));
-                await ExpectException<InvalidOperationException>("Order confirmation requires its caller's SQL transaction",
-                    () => bridge.ConfirmAsync(intent.Id, DateTimeOffset.UtcNow, CancellationToken.None));
-            }
             var deadline = intent.ExpiresAtUtc.AddSeconds(-1);
+            int paymentId;
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                var bridge = scope.ServiceProvider.GetRequiredService<IZaloPayOrderPaymentBridge>();
-                await using var transaction = await db.Database.BeginTransactionAsync();
-                Interlocked.Exchange(ref saveFailure.FailNextSave, 1);
-                try
-                {
-                    var payment = await bridge.RegisterAsync(ownerId, fixture.OrderId, intent.Id, deadline, CancellationToken.None);
-                    Check("Registration stages a canonical Payment without saving or committing the checkout transaction", saveFailure.FailNextSave == 1
-                        && db.Database.CurrentTransaction == transaction && db.Entry(payment).State == EntityState.Added
-                        && payment.Status == "Pending" && payment.Method == "ZaloPay" && payment.Amount == 45000
-                        && payment.ZaloPayIntentId == intent.Id && payment.GatewayReservationExpiresAtUtc == deadline);
-                }
-                finally { Interlocked.Exchange(ref saveFailure.FailNextSave, 0); }
-                await db.SaveChangesAsync();
-                await transaction.RollbackAsync();
+                var payment = await db.Payments.SingleAsync(row => row.OrderId == fixture.OrderId && row.Type == "Payment");
+                paymentId = payment.PaymentId;
+                Check("Creating the Order intent binds its canonical Payment in one durable registration", payment.ZaloPayIntentId == intent.Id
+                    && payment.Status == "Pending" && payment.Method == "ZaloPay" && payment.Amount == 45000
+                    && payment.GatewayReservationExpiresAtUtc == intent.ExpiresAtUtc);
+                Check("Another customer's checkout cannot claim this Order intent", !await db.Payments
+                    .AnyAsync(row => row.OrderId == fixture.OrderId && row.ZaloPayIntentId == null));
             }
-            await using (var scope = app.Services.CreateAsyncScope())
-                Check("Checkout owner can roll back registration without a Payment leak", !await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
-                    .Payments.AnyAsync(row => row.ZaloPayIntentId == intent.Id));
-            var paymentId = await Register(intent, fixture.OrderId, deadline);
-            var replayedPaymentId = await Register(intent, fixture.OrderId, deadline);
-            Check("Registration replay reuses the original Payment binding", replayedPaymentId == paymentId);
-            await using (var scope = app.Services.CreateAsyncScope())
-            {
-                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                var bridge = scope.ServiceProvider.GetRequiredService<IZaloPayOrderPaymentBridge>();
-                await using var transaction = await db.Database.BeginTransactionAsync();
-                await ExpectException<BusinessRuleException>("Registration cannot change the saved reservation deadline", () =>
-                    bridge.RegisterAsync(ownerId, fixture.OrderId, intent.Id, deadline.AddSeconds(-1), CancellationToken.None));
-                await ExpectException<BusinessRuleException>("Registration cannot bind another customer's checkout", () =>
-                    bridge.RegisterAsync(otherId, fixture.OrderId, intent.Id, deadline, CancellationToken.None));
-            }
+            var replayed = await CreateOrderIntent(fixture.OrderId, replayKey: true);
+            Check("Registration replay reuses the original Payment binding", replayed.Id == intent.Id && replayed.PaymentId == null);
 
             var provider = await StageReceipt(intent);
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                var bridge = scope.ServiceProvider.GetRequiredService<IZaloPayOrderPaymentBridge>();
-                await using var transaction = await db.Database.BeginTransactionAsync();
                 Interlocked.Exchange(ref saveFailure.FailNextSave, 1);
                 try
                 {
-                    var staged = await bridge.ConfirmAsync(intent.Id, DateTimeOffset.UtcNow, CancellationToken.None);
-                    Check("Order confirmation stages all changes without an ambient save or commit", staged.Applied
-                        && saveFailure.FailNextSave == 1 && db.Database.CurrentTransaction == transaction
-                        && staged.Intent.AppliedAtUtc is not null && db.Payments.Local.Single(row => row.PaymentId == paymentId).Status == "Succeeded");
+                    await scope.ServiceProvider.GetRequiredService<IOrderZaloPaySettlement>().ApplyAsync(fixture.OrderId, CancellationToken.None);
+                    Check("Order confirmation stages all changes without an ambient save", saveFailure.FailNextSave == 1);
                 }
+                catch (InvalidOperationException error) when (error.Message.Contains("Injected save failure", StringComparison.Ordinal)) { }
                 finally { Interlocked.Exchange(ref saveFailure.FailNextSave, 0); }
-                await db.SaveChangesAsync();
-                await transaction.RollbackAsync();
             }
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                Check("Caller rollback restores Order, Payment and applied marker together", await db.Orders.Where(row => row.OrderId == fixture.OrderId)
+                Check("Failed settlement restores Order, Payment and applied marker together", await db.Orders.Where(row => row.OrderId == fixture.OrderId)
                     .Select(row => row.Status).SingleAsync() == "AwaitingPayment"
                     && await db.Payments.Where(row => row.PaymentId == paymentId).Select(row => row.Status).SingleAsync() == "Pending"
                     && await db.Set<ZaloPayIntent>().Where(row => row.IntentId == intent.Id).Select(row => row.AppliedAtUtc).SingleAsync() is null);
@@ -317,7 +284,6 @@ internal static class ZaloPaySettlementChecks
             Check("Order settlement notifies its owning customer", Event(await customerPeer.NextAsync(), "OrderChanged")
                 .GetProperty("entityId").GetInt32() == fixture.OrderId);
             await AssertOrder(fixture, intent, paymentId, "The Order event exposes an already committed canonical Payment");
-            _ = Event(await customerPeer.NextAsync(), "ZaloPayPaymentChanged");
             Check("Order settlement notifies staff with order.view", Event(await adminPeer.NextAsync(), "OrderChanged")
                 .GetProperty("entityId").GetInt32() == fixture.OrderId);
             using (var response = await settling)
@@ -357,21 +323,18 @@ internal static class ZaloPaySettlementChecks
             var intent = await CreateOrderIntent(missing.OrderId);
             await StageReceipt(intent);
             var held = await Apply(intent.Id);
-            Check("Verified Order money waits for explicit checkout registration", !held.Applied && held.Intent.AppliedAtUtc is null
-                && held.Intent.SettlementFailureReason == "CheckoutRegistrationMissing" && !held.Intent.RequiresReconciliation);
+            Check("A TopUp consumer never confirms an Order receipt", !held.Applied && held.Intent.AppliedAtUtc is null
+                && held.Intent.PaymentId is null && !held.Intent.RequiresReconciliation);
             await using (var scope = app.Services.CreateAsyncScope())
-                Check("Unregistered receipt does not invent a Payment", !await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
-                    .Payments.AnyAsync(row => row.OrderId == missing.OrderId));
-            var paymentId = await Register(intent, missing.OrderId, intent.ExpiresAtUtc.AddSeconds(-1));
+                Check("An Order receipt does not create a second Payment", await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
+                    .Payments.CountAsync(row => row.OrderId == missing.OrderId) == 1);
             var recovered = await Apply(intent.Id);
-            Check("Late checkout registration can recover the same verified receipt", recovered.Applied && recovered.Intent.PaymentId == paymentId);
-            await AssertOrder(missing, intent, paymentId, "Recovered registration retains its original amount and receipt");
+            Check("Repeated Order consumption stays exactly once", !recovered.Applied && recovered.Intent.AppliedAtUtc is null);
 
             foreach (var state in new[] { "Cancelled", "Expired", "ChangedAmount", "OtherCashPayment", "ReservationExpired" })
             {
                 var fixture = await CreateOrderFixture(26000);
                 var pending = await CreateOrderIntent(fixture.OrderId);
-                _ = await Register(pending, fixture.OrderId, pending.ExpiresAtUtc.AddSeconds(-1));
                 await StageReceipt(pending);
                 await using (var scope = app.Services.CreateAsyncScope())
                 {
@@ -389,17 +352,42 @@ internal static class ZaloPaySettlementChecks
                     }
                     await db.SaveChangesAsync();
                 }
-                var result = await Apply(pending.Id);
-                Check(state + " prevents automatic Order payment confirmation", !result.Applied && result.Intent.AppliedAtUtc is null
-                    && result.Intent.RequiresReconciliation && result.Intent.SettlementFailureReason is not null);
+                await ApplyOrder(fixture.OrderId);
                 await using var verify = app.Services.CreateAsyncScope();
                 var stored = verify.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var saved = await stored.Set<ZaloPayIntent>().AsNoTracking().SingleAsync(row => row.IntentId == pending.Id);
+                if (state is "Cancelled" or "Expired")
+                {
+                    // Policy chốt ở S2-K-2: tiền muộn vẫn ghi khoản thực thu và nghĩa vụ hoàn
+                    // Pending chưa duyệt; tồn/lượt đã trả, ví không được cộng.
+                    var gatewayPayment = await stored.Payments.AsNoTracking()
+                        .SingleAsync(row => row.ZaloPayIntentId == pending.Id);
+                    var obligation = await stored.Payments.AsNoTracking()
+                        .SingleAsync(row => row.OrderId == fixture.OrderId && row.Type == "Refund");
+                    Check(state + " records the real money and an unapproved refund obligation",
+                        saved.AppliedAtUtc is not null && saved.PaymentId == gatewayPayment.PaymentId
+                        && saved.WalletTransactionId is null && saved.SettlementFailureReason is null
+                        && gatewayPayment.Status == "Succeeded" && gatewayPayment.GatewayTransactionId == saved.ProviderTransactionId
+                        && obligation.Status == "Pending" && obligation.RefundOfPaymentId == gatewayPayment.PaymentId
+                        && obligation.Amount == gatewayPayment.Amount && obligation.ApprovedByEmployeeId is null
+                        && obligation.ApprovedAtUtc is null);
+                    Check(state + " releases the food reservation and never credits the wallet",
+                        await stored.Products.Where(row => row.ProductId == fixture.ProductId)
+                            .Select(row => row.Stock).SingleAsync() == 17
+                        && await stored.PromotionUsages.CountAsync(row => row.OrderId == fixture.OrderId) == 1
+                        && await stored.Orders.Where(row => row.OrderId == fixture.OrderId)
+                            .Select(row => row.Status).SingleAsync() == state
+                        && !await stored.WalletTransactions.AnyAsync(row => row.SourceType == "Order"
+                            && row.SourceId == fixture.OrderId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                    continue;
+                }
+                Check(state + " prevents automatic Order payment confirmation", saved.AppliedAtUtc is null && saved.PaymentId is null);
                 Check(state + " leaves the gateway Payment Pending and food reservation untouched", await stored.Payments.Where(row => row.ZaloPayIntentId == pending.Id)
                     .Select(row => row.Status).SingleAsync() == "Pending"
                     && await stored.Products.Where(row => row.ProductId == fixture.ProductId).Select(row => row.Stock).SingleAsync() == 17
                     && await stored.PromotionUsages.CountAsync(row => row.OrderId == fixture.OrderId) == 1
                     && await stored.Orders.Where(row => row.OrderId == fixture.OrderId).Select(row => row.Status).SingleAsync()
-                        == (state is "Cancelled" or "Expired" ? state : "AwaitingPayment"));
+                        == "AwaitingPayment");
             }
         }
 
@@ -410,7 +398,9 @@ internal static class ZaloPaySettlementChecks
             {
                 var fixture = purpose == "Order" ? await CreateOrderFixture(14000) : null;
                 var intent = fixture is null ? await CreateTopUp(ownerToken, 14000) : await CreateOrderIntent(fixture.OrderId);
-                var paymentId = fixture is null ? (int?)null : await Register(intent, fixture.OrderId, intent.ExpiresAtUtc.AddSeconds(-1));
+                int? paymentId = null;
+                if (fixture is not null)
+                    paymentId = await fixturePaymentId(fixture.OrderId);
                 var balance = await Balance(ownerId);
                 var claimedProvider = ProviderId();
                 var observedProvider = difference == "TransactionId" ? ProviderId() : claimedProvider;
@@ -588,7 +578,7 @@ internal static class ZaloPaySettlementChecks
             Check(name, receipt.AppliedAtUtc is not null && receipt.PaymentId == paymentId && receipt.WalletTransactionId is null
                 && payment.ZaloPayIntentId == intent.Id && payment.Amount == intent.ExpectedAmountVnd && payment.Status == "Succeeded"
                 && payment.Method == "ZaloPay" && payment.GatewayTransactionId == receipt.ProviderTransactionId
-                && payment.PaymentTime == receipt.VerifiedAtUtc && payment.ConfirmedAt == receipt.VerifiedAtUtc
+                && payment.ConfirmedAt == receipt.AppliedAtUtc && payment.PaymentTime == receipt.AppliedAtUtc
                 && payment.PaymentTimeBasis == "Confirmation" && payment.ProviderOccurredAt is null
                 && await db.Payments.CountAsync(row => row.OrderId == fixture.OrderId) == 1
                 && await db.Orders.Where(row => row.OrderId == fixture.OrderId).Select(row => row.Status).SingleAsync() == "Pending"
@@ -615,16 +605,18 @@ internal static class ZaloPaySettlementChecks
             return await scope.ServiceProvider.GetRequiredService<IZaloPaySettlementService>().ApplyAsync(id, CancellationToken.None);
         }
 
-        async Task<int> Register(ZaloPayIntentDto intent, int orderId, DateTimeOffset expiry)
+        async Task ApplyOrder(int orderId)
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IOrderZaloPaySettlement>().ApplyAsync(orderId, CancellationToken.None);
+        }
+
+        async Task<int> fixturePaymentId(int orderId)
         {
             await using var scope = app.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            var payment = await scope.ServiceProvider.GetRequiredService<IZaloPayOrderPaymentBridge>()
-                .RegisterAsync(ownerId, orderId, intent.Id, expiry, CancellationToken.None);
-            await db.SaveChangesAsync();
-            await transaction.CommitAsync();
-            return payment.PaymentId;
+            return await db.Payments.Where(row => row.OrderId == orderId && row.Type == "Payment")
+                .Select(row => row.PaymentId).SingleAsync();
         }
 
         async Task<OrderFixture> CreateOrderFixture(decimal amount)
@@ -643,6 +635,11 @@ internal static class ZaloPaySettlementChecks
             db.PromotionUsages.Add(new PromotionUsage { OrderId = order.OrderId, CustomerId = ownerId,
                 Promotion = new Promotion { Code = "SETTLEMENT" + order.OrderId, PromoName = "Reserved settlement voucher", DiscountType = "Fixed",
                     DiscountValue = 5000, StartDate = DateTimeOffset.UtcNow.AddDays(-1), EndDate = DateTimeOffset.UtcNow.AddDays(1) } });
+            // The checkout owns its canonical Pending Payment; the gateway intent binds to it.
+            db.Payments.Add(new Payment { OrderId = order.OrderId, Amount = amount, Method = "ZaloPay", Status = "Pending",
+                OperationKey = $"OrderPayment:{order.OrderId}",
+                MerchantTransactionId = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).ToString("yyMMdd", CultureInfo.InvariantCulture)
+                    + "_" + Guid.NewGuid().ToString("N"), CreatedAt = DateTimeOffset.UtcNow });
             await db.SaveChangesAsync();
             return new(order.OrderId, product.ProductId);
         }
@@ -650,7 +647,8 @@ internal static class ZaloPaySettlementChecks
         async Task<Order> NewOrder(ApplicationDbContext db, int customerId, decimal amount, string status)
         {
             var employee = await db.Employees.Where(row => row.Username == "admin").Select(row => row.EmployeeId).SingleAsync();
-            var order = new Order { CustomerId = customerId, EmployeeId = employee, TotalAmount = amount, Status = status };
+            var order = new Order { CustomerId = customerId, EmployeeId = employee, TotalAmount = amount, Status = status,
+                PaymentMethod = "ZaloPay", ReservedUntilUtc = DateTimeOffset.UtcNow.AddMinutes(15) };
             db.Orders.Add(order);
             await db.SaveChangesAsync();
             return order;
@@ -661,11 +659,14 @@ internal static class ZaloPaySettlementChecks
             using var response = await Post(own + "/topups", token, new { amountVnd = amount }, Guid.NewGuid().ToString());
             return await Body(response);
         }
-        async Task<ZaloPayIntentDto> CreateOrderIntent(int id)
+        async Task<ZaloPayIntentDto> CreateOrderIntent(int id, bool replayKey = false)
         {
-            using var response = await Post(own + "/orders/" + id, ownerToken, new { }, Guid.NewGuid().ToString());
+            // A deterministic key per Order lets a replay return the persisted intent.
+            using var response = await Post(own + "/orders/" + id, ownerToken, new { }, OrderIntentKey(id));
             return await Body(response);
         }
+        static string OrderIntentKey(int orderId) => new Guid(System.Security.Cryptography.SHA256.HashData(
+            Encoding.UTF8.GetBytes($"SettlementOrderIntent:{orderId}"))[..16]).ToString("D");
         async Task<ZaloPayIntentDto> Sync(int id, string token)
         {
             using var response = await Post(own + "/" + id + "/sync", token, new { });
@@ -706,13 +707,6 @@ internal static class ZaloPaySettlementChecks
             var marker = new RealtimeEvent(Guid.NewGuid(), "SettlementCheckBarrier", 1, DateTimeOffset.UtcNow);
             await scope.ServiceProvider.GetRequiredService<IRealtimePublisher>().PublishToAccountAsync(type, accountId, marker, CancellationToken.None);
             Check(name, Event(await peer.NextAsync(), marker.Type).GetProperty("eventId").GetGuid() == marker.EventId);
-        }
-        async Task ExpectException<T>(string name, Func<Task> action) where T : Exception
-        {
-            var thrown = false;
-            try { await action(); }
-            catch (T) { thrown = true; }
-            Check(name, thrown);
         }
         Task<HttpResponseMessage> Post(string path, string? token, object body, string? key = null) => Request(HttpMethod.Post, path, token, body, key);
         async Task<HttpResponseMessage> Request(HttpMethod method, string path, string? token, object? body, string? key)

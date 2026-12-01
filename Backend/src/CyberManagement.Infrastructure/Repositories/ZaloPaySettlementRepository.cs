@@ -2,18 +2,19 @@ using System.Globalization;
 using CyberManagement.Application.DTOs.Payments;
 using CyberManagement.Application.Exceptions;
 using CyberManagement.Application.Interfaces.Repositories;
-using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.Wallets;
 using CyberManagement.Domain.Entities;
-using CyberManagement.Infrastructure.Payments;
 using CyberManagement.Infrastructure.Persistance;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CyberManagement.Infrastructure.Repositories;
 
-public sealed class ZaloPaySettlementRepository(ApplicationDbContext database, IWalletLedgerWriter wallet,
-    IZaloPayOrderPaymentBridge orders) : IZaloPaySettlementRepository
+// S2-M-3 consumer of a verified gateway receipt. TopUp credits the wallet ledger in one
+// SQL Server transaction; Order is settled by IOrderZaloPaySettlement (S2-K-2) because the
+// checkout source owns its own transaction, stock, voucher and invoice rules.
+public sealed class ZaloPaySettlementRepository(ApplicationDbContext database, IWalletLedgerWriter wallet)
+    : IZaloPaySettlementRepository
 {
     public async Task<ZaloPaySettlementResult> ApplyAsync(int intentId, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -22,7 +23,7 @@ public sealed class ZaloPaySettlementRepository(ApplicationDbContext database, I
         try
         {
             await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-            var (customer, _, intent) = await ZaloPaySettlementLocks.LoadAsync(database, wallet, intentId, cancellationToken);
+            var (customer, intent) = await ZaloPaySettlementLocks.LoadTopUpAsync(database, wallet, intentId, cancellationToken);
             ZaloPaySettlementResult result;
             if (intent.AppliedAtUtc is not null) result = new(intent, false);
             else if (!ZaloPaySettlementLocks.VerifiedReceipt(intent)) result = new(intent, false);
@@ -32,9 +33,12 @@ public sealed class ZaloPaySettlementRepository(ApplicationDbContext database, I
                 intent.SettlementFailureReason ??= intent.FailureReason ?? "ManualReconciliationRequired";
                 result = new(intent, false);
             }
-            else if (intent.Purpose == "Order") result = await orders.ConfirmAsync(intentId, now, cancellationToken);
             else if (intent.Purpose != "TopUp" || intent.OrderId is not null)
-                result = ZaloPaySettlementLocks.Review(intent, "SourceMismatch");
+            {
+                // Order receipts are settled by IOrderZaloPaySettlement, which owns the checkout
+                // transaction. This TopUp consumer never flags an Order receipt for review.
+                result = new(intent, false);
+            }
             else result = await ApplyTopUpAsync(customer, intent, now, cancellationToken);
             if (database.ChangeTracker.HasChanges()) await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -45,7 +49,7 @@ public sealed class ZaloPaySettlementRepository(ApplicationDbContext database, I
             // The failed unit of work has rolled back completely. Re-read before flagging review.
             database.ChangeTracker.Clear();
             await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-            var (_, _, intent) = await ZaloPaySettlementLocks.LoadAsync(database, wallet, intentId, cancellationToken);
+            var (_, intent) = await ZaloPaySettlementLocks.LoadTopUpAsync(database, wallet, intentId, cancellationToken);
             var result = intent.AppliedAtUtc is null
                 ? ZaloPaySettlementLocks.Review(intent, "SettlementConflict") : new ZaloPaySettlementResult(intent, false);
             if (database.ChangeTracker.HasChanges()) await database.SaveChangesAsync(cancellationToken);
@@ -85,9 +89,9 @@ public sealed class ZaloPaySettlementRepository(ApplicationDbContext database, I
     {
         if (take <= 0) return [];
         return await database.Set<ZaloPayIntent>().AsNoTracking()
-            .Where(row => row.Status == "Succeeded" && row.AppliedAtUtc == null && !row.RequiresReconciliation)
-            .OrderBy(row => row.SettlementFailureReason == "CheckoutRegistrationMissing" ? 1 : 0)
-            .ThenBy(row => row.VerifiedAtUtc).ThenBy(row => row.IntentId)
+            .Where(row => row.Purpose == "TopUp" && row.Status == "Succeeded" && row.AppliedAtUtc == null
+                && !row.RequiresReconciliation)
+            .OrderBy(row => row.VerifiedAtUtc).ThenBy(row => row.IntentId)
             .Take(Math.Min(take, 5)).Select(row => row.IntentId).ToListAsync(cancellationToken);
     }
 
@@ -98,5 +102,69 @@ public sealed class ZaloPaySettlementRepository(ApplicationDbContext database, I
         if (database.ChangeTracker.HasChanges())
             throw new InvalidOperationException("Save or discard caller changes before applying a gateway receipt.");
         database.ChangeTracker.Clear();
+    }
+}
+
+internal static class ZaloPaySettlementLocks
+{
+    internal static void RequireTransaction(ApplicationDbContext database)
+    {
+        if (!database.Database.IsSqlServer() || database.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Gateway settlement requires a caller-owned SQL Server transaction.");
+    }
+
+    internal static async Task<(Customer Customer, ZaloPayIntent Intent)> LoadTopUpAsync(
+        ApplicationDbContext database, IWalletLedgerWriter wallet, int intentId, CancellationToken cancellationToken)
+    {
+        RequireTransaction(database);
+        var source = await database.Set<ZaloPayIntent>().AsNoTracking().Where(row => row.IntentId == intentId)
+            .Select(row => new { row.CustomerId }).SingleOrDefaultAsync(cancellationToken)
+            ?? throw new EntityNotFoundException("Không tìm thấy ý định thanh toán.");
+        var customer = await wallet.LockCustomerAsync(source.CustomerId, cancellationToken);
+        var intentSnapshot = await database.Set<ZaloPayIntent>().FromSqlInterpolated(
+                $"SELECT * FROM [ZaloPayIntents] WITH (UPDLOCK, HOLDLOCK) WHERE [IntentId] = {intentId}")
+            .AsNoTracking().SingleAsync(cancellationToken);
+        var intent = TrackFresh(database, intentSnapshot, row => row.IntentId == intentId);
+        return (customer, intent);
+    }
+
+    private static T TrackFresh<T>(ApplicationDbContext database, T snapshot, Func<T, bool> matches) where T : class
+    {
+        var tracked = database.Set<T>().Local.SingleOrDefault(matches);
+        if (tracked is null) { database.Attach(snapshot); return snapshot; }
+        var values = database.Entry(snapshot).CurrentValues;
+        foreach (var property in database.Entry(tracked).Properties)
+        {
+            if (property.IsModified) continue; // Keep changes made by the owner of this transaction.
+            property.CurrentValue = values[property.Metadata.Name];
+            property.OriginalValue = values[property.Metadata.Name];
+        }
+        return tracked;
+    }
+
+    internal static bool VerifiedReceipt(ZaloPayIntent intent) => intent.Status == "Succeeded"
+        && intent.VerifiedAtUtc is not null && intent.ProviderAmountVnd == intent.ExpectedAmountVnd
+        && intent.ExpectedAmountVnd is > 0 and <= 999_999_999
+        && !string.IsNullOrEmpty(intent.ProviderTransactionId);
+
+    internal static ZaloPaySettlementResult Review(ZaloPayIntent intent, string reason)
+    {
+        intent.RequiresReconciliation = true;
+        intent.SettlementFailureReason = reason;
+        return new(intent, false);
+    }
+
+    internal static async Task<bool> HasGatewayPaymentConflictAsync(ApplicationDbContext database, ZaloPayIntent intent,
+        Payment? allowed, CancellationToken cancellationToken)
+    {
+        // The held SQL key ranges also protect a TopUp (which intentionally has no Payment row)
+        // against a concurrent legacy writer using the same merchant/provider reference.
+        var stored = await database.Payments.FromSqlInterpolated(
+            $"SELECT * FROM [Payments] WITH (UPDLOCK, HOLDLOCK) WHERE [Method] = N'ZaloPay' AND [Type] = N'Payment' AND ([MerchantTransactionId] = {intent.MerchantTransactionId} OR ([GatewayTransactionId] = {intent.ProviderTransactionId} AND [GatewayTransactionId] IS NOT NULL))")
+            .AsNoTracking().ToListAsync(cancellationToken);
+        var rows = stored.Concat(database.Payments.Local.Where(row => database.Entry(row).State == EntityState.Added
+            && row.Method == "ZaloPay" && row.Type == "Payment" && (row.MerchantTransactionId == intent.MerchantTransactionId
+                || (intent.ProviderTransactionId is not null && row.GatewayTransactionId == intent.ProviderTransactionId))));
+        return rows.Any(row => !ReferenceEquals(row, allowed) && !(allowed?.PaymentId > 0 && row.PaymentId == allowed.PaymentId));
     }
 }

@@ -31,6 +31,8 @@ internal sealed class GatewayChecksGateway(IServiceScopeFactory scopes) : IZaloP
     public int AppId => 2553;
     public int CreateCount => Volatile.Read(ref creates);
     public int QueryCount => Volatile.Read(ref queries);
+    private readonly ConcurrentDictionary<string, int> queriesByMerchant = new(StringComparer.Ordinal);
+    public int QueryCountFor(string merchantId) => queriesByMerchant.TryGetValue(merchantId, out var count) ? count : 0;
     public int RejectNextCreate;
     public int UnknownNextCreate;
     public Func<GatewayCreateRequest, Task>? OnCreate;
@@ -69,6 +71,7 @@ internal sealed class GatewayChecksGateway(IServiceScopeFactory scopes) : IZaloP
     public async Task<GatewayQueryResult> QueryAsync(int appId, string merchantTransactionId, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref queries);
+        queriesByMerchant.AddOrUpdate(merchantTransactionId, 1, (_, count) => count + 1);
         if (appId != AppId) throw new InvalidOperationException("Query must use the intent's saved merchant app.");
         if (OnQuery is { } hook) await hook(merchantTransactionId);
         return results.GetValueOrDefault(merchantTransactionId) ?? new("Pending", null, null);
@@ -374,9 +377,35 @@ internal static class ZaloPayPaymentChecks
         await using (var unchanged = app.Services.CreateAsyncScope())
         {
             var db = unchanged.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            Check("S2-M-2 does not credit TopUp wallet or invent a ledger", await db.Customers.Where(row => row.CustomerId == owner)
-                .Select(row => row.WalletBalance).SingleAsync() == 0 && !await db.WalletTransactions.AnyAsync(row => row.CustomerId == owner));
-            Check("S2-M-2 does not confirm Order, change stock or create a Payment mirror", await db.Orders.Where(row => row.OrderId == orderId)
+            // S2-M-3 owns the wallet credit: every verified TopUp receipt is consumed exactly once
+            // by the shared writer, so each applied intent owns exactly one ledger and the wallet
+            // balance equals the sum of those credits.
+            var credited = await db.WalletTransactions.Where(row => row.CustomerId == owner)
+                .Where(row => row.SourceType == "ZaloPayTopUp").ToListAsync();
+            var appliedIntents = await db.Set<ZaloPayIntent>().AsNoTracking()
+                .Where(row => row.CustomerId == owner && row.Purpose == "TopUp" && row.AppliedAtUtc != null).ToListAsync();
+            var ledgerByTransaction = credited.ToDictionary(row => row.TransactionId);
+            Check("S2-M-3 credits the verified TopUp exactly once in the wallet ledger",
+                appliedIntents.Count > 0
+                && appliedIntents.All(row => row.WalletTransactionId is > 0
+                    && ledgerByTransaction.TryGetValue(row.WalletTransactionId!.Value, out var entry)
+                    && entry.Amount == row.ExpectedAmountVnd && entry.Kind == "Credit"
+                    && entry.Type == "TopUp" && entry.ActorType == "System"
+                    && entry.SourceId == row.MerchantTransactionId
+                    && entry.OperationKey == "ZaloPayTopUp:" + row.MerchantTransactionId)
+                && credited.Count == appliedIntents.Count
+                && credited.All(row => row.SourceId is not null
+                    && appliedIntents.Any(intent => intent.MerchantTransactionId == row.SourceId))
+                && await db.Customers.Where(row => row.CustomerId == owner)
+                    .Select(row => row.WalletBalance).SingleAsync() == credited.Sum(row => row.Amount));
+            var earlyLedger = credited.Where(row => row.SourceId == earlyCallback.MerchantTransactionId).ToList();
+            Check("S2-M-3 credits the early callback receipt once and stamps its applied marker",
+                earlyLedger.Count == 1 && earlyLedger[0].Amount == earlyCallback.ExpectedAmountVnd
+                && await db.Set<ZaloPayIntent>().AsNoTracking()
+                    .Where(row => row.IntentId == earlyCallback.Id)
+                    .Select(row => row.AppliedAtUtc != null && row.WalletTransactionId == earlyLedger[0].TransactionId
+                        && row.PaymentId == null).SingleAsync());
+            Check("S2-M-3 does not confirm Order, change stock or create a Payment mirror", await db.Orders.Where(row => row.OrderId == orderId)
                 .Select(row => row.Status).SingleAsync() == "AwaitingPayment" && !await db.Payments.AnyAsync(row => row.OrderId == orderId));
             Check("Late gateway money never resurrects a cancelled Order", await db.Orders.Where(row => row.OrderId == closedOrderId)
                 .Select(row => row.Status).SingleAsync() == "Cancelled");

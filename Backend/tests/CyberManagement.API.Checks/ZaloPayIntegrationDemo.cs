@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -148,9 +149,15 @@ internal static class ZaloPayIntegrationDemo
                 var product = new Product { Category = new Category { CategoryName = "SCRUM-23 contract fixture" },
                     ProductName = "Món thử điểm nối thanh toán", Price = 30000, Stock = 19 };
                 var order = new Order { CustomerId = state.CustomerId, EmployeeId = await db.Employees.Where(row => row.Username == "admin")
-                    .Select(row => row.EmployeeId).SingleAsync(), TotalAmount = 30000, Status = "AwaitingPayment" };
+                    .Select(row => row.EmployeeId).SingleAsync(), TotalAmount = 30000, Status = "AwaitingPayment",
+                    PaymentMethod = "ZaloPay", ReservedUntilUtc = DateTimeOffset.UtcNow.AddMinutes(15) };
                 order.Details.Add(new OrderDetail { Product = product, ProductNameSnapshot = product.ProductName,
                     Quantity = 1, UnitPrice = 30000, Status = "Pending" });
+                // The checkout owns its canonical Pending Payment; the gateway intent binds to it.
+                db.Payments.Add(new Payment { Order = order, Amount = 30000, Method = "ZaloPay", Status = "Pending",
+                    OperationKey = $"OrderPayment:{order.OrderId}",
+                    MerchantTransactionId = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).ToString("yyMMdd", CultureInfo.InvariantCulture)
+                        + "_" + Guid.NewGuid().ToString("N"), CreatedAt = DateTimeOffset.UtcNow });
                 db.Orders.Add(order);
                 await db.SaveChangesAsync();
                 state.OrderId = order.OrderId;
@@ -161,11 +168,6 @@ internal static class ZaloPayIntegrationDemo
                 .CreateOrderAsync(state.CustomerId, state.OrderId, state.OrderRequestKey, CancellationToken.None);
             state.OrderIntentId = intent.Id;
             await SaveState();
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            await scope.ServiceProvider.GetRequiredService<IZaloPayOrderPaymentBridge>()
-                .RegisterAsync(state.CustomerId, state.OrderId, intent.Id, intent.ExpiresAtUtc, CancellationToken.None);
-            await db.SaveChangesAsync();
-            await transaction.CommitAsync();
             Console.WriteLine($"ORDER_CONTRACT_FIXTURE_READY Order #{state.OrderId}, intent #{intent.Id}, 30000 VND. Reload the wallet to view its QR.");
             Console.WriteLine("This checks the shared confirmation port; Khang's checkout/stock/voucher flow is not claimed.");
             return;

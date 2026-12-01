@@ -211,13 +211,39 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
         $"SELECT * FROM [Payments] WITH (UPDLOCK, HOLDLOCK) WHERE [OrderId] = {orderId} AND [Type] = 'Payment' AND [Method] = 'ZaloPay'")
         .SingleAsync(ct);
 
+    // A gateway receipt must not confirm an order that another method already paid.
+    public async Task<bool> HasOtherSucceededPaymentAsync(int orderId, int paymentId, CancellationToken ct) =>
+        await db.Payments.FromSqlInterpolated(
+                $"SELECT * FROM [Payments] WITH (UPDLOCK, HOLDLOCK) WHERE [OrderId] = {orderId} AND [Type] = 'Payment' AND [Status] = N'Succeeded' AND [PaymentId] <> {paymentId}")
+            .AsNoTracking().AnyAsync(ct);
+
     public Task<ZaloPayIntent?> GatewayIntentAsync(int orderId, CancellationToken ct) => db.Set<ZaloPayIntent>()
         .AsNoTracking().SingleOrDefaultAsync(x => x.OrderId == orderId, ct);
+
+    // The gateway receipt is stamped inside the checkout transaction so the intent, the
+    // canonical Payment and the applied marker commit together or not at all.
+    public async Task<ZaloPayIntent?> LockGatewayIntentAsync(int orderId, CancellationToken ct)
+    {
+        var snapshot = await db.Set<ZaloPayIntent>().FromSqlInterpolated(
+            $"SELECT * FROM [ZaloPayIntents] WITH (UPDLOCK, HOLDLOCK) WHERE [OrderId] = {orderId}")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (snapshot is null) return null;
+        var intent = db.Set<ZaloPayIntent>().Local.SingleOrDefault(x => x.IntentId == snapshot.IntentId);
+        if (intent is null) { intent = snapshot; db.Attach(intent); }
+        else
+        {
+            db.Entry(intent).CurrentValues.SetValues(snapshot);
+            db.Entry(intent).OriginalValues.SetValues(snapshot);
+        }
+        return intent;
+    }
 
     public async Task<IReadOnlyList<int>> CheckoutWorkAsync(CancellationToken ct) =>
         await db.Orders.AsNoTracking().Where(x => x.PaymentMethod == "ZaloPay" && x.TotalAmount > 0 && x.ReservedUntilUtc != null
             && (x.Status == "AwaitingPayment" || db.Set<ZaloPayIntent>().Any(i => i.OrderId == x.OrderId && i.Status == "Succeeded"))
-            && db.Payments.Any(p => p.OrderId == x.OrderId && p.Type == "Payment" && p.Status != "Succeeded"))
+            && db.Payments.Any(p => p.OrderId == x.OrderId && p.Type == "Payment" && p.Status != "Succeeded")
+            // A receipt held for reconciliation must not be retried forever by the worker.
+            && !db.Set<ZaloPayIntent>().Any(i => i.OrderId == x.OrderId && i.RequiresReconciliation))
             .OrderBy(x => x.OrderId).Select(x => x.OrderId).ToListAsync(ct);
 
     public void AddAudit(AuditLog audit) => db.AuditLogs.Add(audit);

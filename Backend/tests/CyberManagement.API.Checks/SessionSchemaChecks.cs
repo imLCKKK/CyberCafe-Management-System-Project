@@ -17,7 +17,9 @@ internal static class SessionSchemaChecks
         var session = model.FindEntityType(typeof(GamingSession))!;
         var charge = model.FindEntityType(typeof(SessionCharge))!;
         Check("Migration snapshot matches the current SQL Server model", !db.Database.HasPendingModelChanges());
-        Check("Integrated schema includes all 42 business tables with order operations", model.GetRelationalModel().Tables.Count() == 42
+        // 43 bảng nghiệp vụ: 35 bảng nền của quyết định 02/11/2026 cộng các bảng bổ sung
+        // của checkout món, ZaloPay gateway và phiên chơi đã được merge vào dev.
+        Check("Integrated schema includes all 43 business tables with order operations", model.GetRelationalModel().Tables.Count() == 43
             && model.FindEntityType(typeof(OrderOperation)) is not null);
         Check("Legacy sessions retain unknown rate and actor as null",
             session.FindProperty(nameof(GamingSession.HourlyRateSnapshot))!.IsNullable

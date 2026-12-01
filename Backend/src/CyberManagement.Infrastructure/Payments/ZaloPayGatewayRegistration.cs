@@ -33,7 +33,6 @@ public static class ZaloPayGatewayRegistration
     public static IServiceCollection AddZaloPaySettlements(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
-        services.AddScoped<IZaloPayOrderPaymentBridge, ZaloPayOrderPaymentBridge>();
         services.AddScoped<IZaloPaySettlementRepository, ZaloPaySettlementRepository>();
         services.AddScoped<IZaloPaySettlementService, ZaloPaySettlementService>();
         return services;
