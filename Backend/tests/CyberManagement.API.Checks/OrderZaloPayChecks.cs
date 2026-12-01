@@ -18,6 +18,7 @@ using CyberManagement.Application.Security;
 using CyberManagement.Application.Services;
 using CyberManagement.Domain.Entities;
 using CyberManagement.Infrastructure;
+using CyberManagement.Infrastructure.Payments;
 using CyberManagement.Infrastructure.Persistance;
 using CyberManagement.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Builder;
@@ -50,6 +51,7 @@ internal static class OrderZaloPayChecks
         builder.Services.AddSingleton<GatewayChecksGateway>();
         builder.Services.AddSingleton<IZaloPayGateway>(p => p.GetRequiredService<GatewayChecksGateway>());
         builder.Services.AddScoped<IZaloPayIntentRepository, ZaloPayIntentRepository>();
+        builder.Services.AddZaloPaySettlements();
         builder.Services.AddScoped<IZaloPayPaymentService, ZaloPayPaymentService>();
         builder.Services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
         await using var app = builder.Build();

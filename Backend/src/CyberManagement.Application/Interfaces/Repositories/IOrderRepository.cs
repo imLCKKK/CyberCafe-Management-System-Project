@@ -18,7 +18,9 @@ public interface IOrderRepository
     Task<OrderPageDto> ReadPageAsync(int? customerId, string? status, int page, int pageSize, CancellationToken ct);
     Task<IReadOnlyList<Payment>> PaymentsAsync(int orderId, CancellationToken ct);
     Task<Payment> LockZaloPayPaymentAsync(int orderId, CancellationToken ct);
+    Task<bool> HasOtherSucceededPaymentAsync(int orderId, int paymentId, CancellationToken ct);
     Task<ZaloPayIntent?> GatewayIntentAsync(int orderId, CancellationToken ct);
+    Task<ZaloPayIntent?> LockGatewayIntentAsync(int orderId, CancellationToken ct);
     Task<IReadOnlyList<int>> CheckoutWorkAsync(CancellationToken ct);
     void AddAudit(AuditLog audit);
     Task<IReadOnlyList<WalletTransaction>> LedgersAsync(int orderId, CancellationToken ct);
