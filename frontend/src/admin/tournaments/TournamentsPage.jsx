@@ -33,14 +33,21 @@ export function TournamentsPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [previewRefreshVersion, setPreviewRefreshVersion] = useState(0);
   const teamPreviewRequest = useRef(0);
+  const selected = tournaments.find((row) => row.id === selectedId);
 
-  const reload = useCallback(() => setRefreshVersion((version) => version + 1), []);
+  const reload = useCallback((entityId) => {
+    setRefreshVersion((version) => version + 1);
+    if (entityId == null || String(entityId) === String(selectedId)) {
+      setPreviewRefreshVersion((version) => version + 1);
+    }
+  }, [selectedId]);
   const connectionStatus = useRealtime({
     enabled: principal?.type === 'employee' && principal.permissions?.includes('tournament.view'),
     accessToken,
     events: eventNames,
-    onEvent: reload,
+    onEvent: (_name, event) => reload(event?.entityId),
     onReady: reload,
     onAuthFailure: (code) => {
       if (getAccessToken() !== accessToken) return;
@@ -75,7 +82,7 @@ export function TournamentsPage() {
     teamPreviewRequest.current += 1;
     setTeamPreview(null);
     setTeamPreviewLoading(false);
-  }, [accessToken, selectedId, refreshVersion]);
+  }, [accessToken, selectedId, previewRefreshVersion, selected?.version, selected?.status]);
 
   useEffect(() => {
     if (!selectedId) return undefined;
@@ -88,7 +95,6 @@ export function TournamentsPage() {
 
   const filtered = useMemo(() => tournaments.filter((row) =>
     matches(query, row.name, row.id) && (status === 'all' || row.status === status)), [tournaments, query, status]);
-  const selected = tournaments.find((row) => row.id === selectedId);
   const canManage = principal?.permissions?.includes('tournament.manage') === true;
   const canAssignTeams = principal?.permissions?.includes('team.assign') === true;
   const fields = [
