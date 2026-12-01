@@ -10,12 +10,14 @@ using CyberManagement.API.Controller;
 using CyberManagement.Application;
 using CyberManagement.Application.DTOs.Identity;
 using CyberManagement.Application.DTOs.Orders;
+using CyberManagement.Application.DTOs.Invoices;
 using CyberManagement.Application.DTOs.Payments;
 using CyberManagement.Application.DTOs.Realtime;
 using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.Security;
 using CyberManagement.Application.Services;
+using CyberManagement.Application.Wallets;
 using CyberManagement.Domain.Entities;
 using CyberManagement.Infrastructure;
 using CyberManagement.Infrastructure.Payments;
@@ -208,16 +210,137 @@ internal static class OrderZaloPayChecks
             await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<OrderService>().StartGatewayAsync(unavailable.Id, default);
             Check("Worker recovers missing intent without a new order", (await Read(unavailable.Id)).Payment.PaymentUrl is not null);
             var boot = await New("zalo-worker-startup"); clock.Now = boot.Payment.ExpiresAtUtc!.Value;
-            using (var worker = new CyberManagement.API.Services.OrderCheckoutWorker(app.Services.GetRequiredService<IServiceScopeFactory>(),
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<CyberManagement.API.Services.OrderCheckoutWorker>.Instance))
+            var bootIntent = await ReadIntent(boot.Id);
+            gateway.Set(bootIntent.MerchantTransactionId, new("Unavailable", null, "QueryUnavailable"));
+            await Sync(bootIntent);
+            Check("Provider outage leaves an unverified Order in reconciliation", (await ReadIntent(boot.Id)).RequiresReconciliation);
+            await StartCheckoutWorker(async () => (await Read(boot.Id)).Status == "Expired");
+            Check("Hosted worker expires a saved order even during a provider outage", (await Read(boot.Id)).Status == "Expired"
+                && (await Read(boot.Id)).Payment.CollectedAmount == 0 && (await ReadIntent(boot.Id)).ProviderTransactionId is null);
+            gateway.Set(bootIntent.MerchantTransactionId, new("Expired", null, null));
+            await Sync(bootIntent);
+            await using (var scope = app.Services.CreateAsyncScope())
             {
-                await worker.StartAsync(default);
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                while ((await Read(boot.Id)).Status != "Expired") await Task.Delay(25, deadline.Token);
-                await worker.StopAsync(deadline.Token);
+                Check("Provider-expired Order backs off instead of consuming the next Query slot",
+                    (await ReadIntent(boot.Id)).NextQueryAtUtc == clock.Now.AddHours(1)
+                    && !(await scope.ServiceProvider.GetRequiredService<IZaloPayIntentRepository>()
+                        .GetDueIdsAsync(clock.Now, 5, default)).Contains(bootIntent.IntentId));
             }
-            Check("Hosted worker expires saved orders immediately on startup", (await Read(boot.Id)).Status == "Expired");
             clock.Reset();
+
+            var quarantined = await New("zalo-quarantined-expiry");
+            var heldIntent = await ReadIntent(quarantined.Id);
+            gateway.Set(heldIntent.MerchantTransactionId, new("Succeeded", new(gateway.AppId, "261120000000011",
+                heldIntent.ExpectedAmountVnd, null), null));
+            Check("Callback conflict is recorded before settlement",
+                await Callback(quarantined.Id, "261120000000012", setQuery: false) == 2);
+            clock.Now = quarantined.Payment.ExpiresAtUtc!.Value;
+            await StartCheckoutWorker(async () => (await Read(quarantined.Id)).Status == "Expired");
+            Check("Expiry releases a quarantined reservation without consuming the suspect receipt",
+                (await Read(quarantined.Id)).Items.All(x => x.Status == "Cancelled")
+                && (await Read(quarantined.Id)).Payment.CollectedAmount == 0
+                && (await ReadIntent(quarantined.Id)).FailureReason == "CallbackReceiptMismatch");
+            clock.Reset();
+
+            var restartLate = await New("zalo-late-after-restart");
+            int invoiceId;
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var invoice = await scope.ServiceProvider.GetRequiredService<IInvoiceService>().IssueAsync(
+                    new IssueInvoiceRequest { Kind = "Orders", OrderIds = [restartLate.Id] }, actor.Id, "zalo-late-invoice");
+                invoiceId = invoice.Id;
+            }
+            clock.Now = restartLate.Payment.ExpiresAtUtc!.Value;
+            await Apply(restartLate.Id);
+            var recoveryIntent = await ReadIntent(restartLate.Id);
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var repo = scope.ServiceProvider.GetRequiredService<IZaloPayIntentRepository>();
+                var lease = await repo.AcquireQueryAsync(recoveryIntent.IntentId, clock.Now, default);
+                var saved = await repo.RecordReceiptAsync(recoveryIntent.IntentId, lease.Token!.Value,
+                    new(gateway.AppId, "261120000000013", recoveryIntent.ExpectedAmountVnd, null), clock.Now, default);
+                Check("Late receipt commits independently before restart", saved.Intent.Status == "Succeeded"
+                    && saved.Intent.RequiresReconciliation && saved.Intent.AppliedAtUtc is null);
+            }
+            var queriesBeforeRestart = gateway.QueryCountFor(recoveryIntent.MerchantTransactionId);
+            await StartCheckoutWorker(async () => (await ReadIntent(restartLate.Id)).AppliedAtUtc is not null);
+            var recoveredLate = await Read(restartLate.Id);
+            Check("Restart settles a durable late Order receipt without another Query or a wallet credit",
+                recoveredLate.Status == "Expired" && recoveredLate.Payment.RefundPendingAmount == 10000
+                && gateway.QueryCountFor(recoveryIntent.MerchantTransactionId) == queriesBeforeRestart);
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = Db(scope);
+                var invoice = await scope.ServiceProvider.GetRequiredService<IInvoiceService>().GetByIdAsync(invoiceId, actor.Id);
+                Check("Late receipt, original Payment, pending refund and cancelled invoice reconcile",
+                    invoice.Status == "Cancelled" && invoice.CancelledAmount == 10000 && invoice.PaidAmount == 10000
+                    && invoice.OverpaidAmount == 10000 && invoice.RefundAmount == 0 && invoice.AmountDue == 0
+                    && invoice.Payments.Count(x => x is { Type: "Payment", Status: "Succeeded", Amount: 10000 }) == 1
+                    && invoice.Payments.Count(x => x is { Type: "Refund", Status: "Pending", Amount: 10000 }) == 1
+                    && !await db.WalletTransactions.AnyAsync()
+                    && (await db.Customers.FindAsync(owner))!.WalletBalance == 90000);
+            }
+            clock.Reset();
+
+            var cancelled = await New("zalo-cancelled-before-receipt");
+            // S3-K-1 will own cancellation. Use its expected committed state on the
+            // isolated database so this test exercises the gateway handoff after cancel.
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var deps = scope.ServiceProvider;
+                var orders = deps.GetRequiredService<IOrderRepository>();
+                await orders.ExecuteAsync(async () =>
+                {
+                    await deps.GetRequiredService<IWalletLedgerWriter>().LockCustomerAsync(owner, default);
+                    var source = (await orders.LockAsync(cancelled.Id, default))!;
+                    var line = source.Details.Single();
+                    line.Status = "Cancelled";
+                    source.Status = "Cancelled";
+                    await deps.GetRequiredService<IInventoryService>().ApplyReturnAsync(line.OrderDetailId, line.ProductId,
+                        line.Quantity, actor.Id, $"OrderReturn:{source.OrderId}:{line.OrderDetailId}", default);
+                    await orders.SaveAsync(default);
+                    return true;
+                }, default);
+            }
+            var cancelledIntent = await ReadIntent(cancelled.Id);
+            const string cancelledProvider = "261120000000014";
+            gateway.Set(cancelledIntent.MerchantTransactionId, new("Succeeded",
+                new(gateway.AppId, cancelledProvider, cancelledIntent.ExpectedAmountVnd, null), null));
+            var queryEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseQuery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            gateway.OnQuery = async merchant =>
+            {
+                if (merchant != cancelledIntent.MerchantTransactionId) return;
+                queryEntered.TrySetResult();
+                await releaseQuery.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            };
+            var inFlight = Sync(cancelledIntent);
+            try
+            {
+                await queryEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Check("Callback defers while the cancelled Order's Query holds the durable lease",
+                    await Callback(cancelled.Id, cancelledProvider, setQuery: false) == 0);
+            }
+            finally
+            {
+                releaseQuery.TrySetResult();
+                try { await inFlight; } finally { gateway.OnQuery = null; }
+            }
+            var cancelledSnapshot = await Snapshot(cancelled.Id);
+            var cancelledResult = await Read(cancelled.Id);
+            Check("Late Callback replay keeps cancelled Order closed with one refund obligation",
+                await Callback(cancelled.Id, cancelledProvider, setQuery: false) == 1
+                && cancelledSnapshot == await Snapshot(cancelled.Id)
+                && cancelledResult.Status == "Cancelled" && cancelledResult.Payment.RefundPendingAmount == 10000);
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = Db(scope);
+                Check("Cancelled Order reconciliation preserves returned stock and does not credit wallet",
+                    await db.InventoryTransactions.CountAsync(x => x.OrderId == cancelled.Id && x.Type == "Return") == 1
+                    && await db.Payments.CountAsync(x => x.OrderId == cancelled.Id && x.Type == "Refund") == 1
+                    && !await db.WalletTransactions.AnyAsync());
+            }
+
             var creates = gateway.CreateCount;
             var free = await New("zalo-zero", "FREEZALO");
             Check("Zero-value ZaloPay skips provider and deadline", free.Payment.PaymentStatus == "NotRequired" && free.Status == "Pending"
@@ -265,17 +388,36 @@ internal static class OrderZaloPayChecks
                 gateway.Set(intent.MerchantTransactionId, new("Succeeded", new GatewayReceipt(intent.ProviderAppId, providerId, intent.ExpectedAmountVnd, clock.Now), null));
                 await scope.ServiceProvider.GetRequiredService<IZaloPayPaymentService>().SyncOwnAsync(owner, intent.IntentId, default);
             }
-            async Task<int> Callback(int id, string providerId)
+            async Task<int> Callback(int id, string providerId, bool setQuery = true)
             {
-                await using var scope = app.Services.CreateAsyncScope();
-                var intent = await Db(scope).Set<ZaloPayIntent>().AsNoTracking().SingleAsync(x => x.OrderId == id);
-                gateway.Set(intent.MerchantTransactionId, new("Succeeded", new GatewayReceipt(intent.ProviderAppId, providerId, intent.ExpectedAmountVnd, clock.Now), null));
+                var intent = await ReadIntent(id);
+                if (setQuery)
+                    gateway.Set(intent.MerchantTransactionId, new("Succeeded", new GatewayReceipt(intent.ProviderAppId, providerId, intent.ExpectedAmountVnd, clock.Now), null));
                 var data = JsonSerializer.Serialize(new { app_id = intent.ProviderAppId, app_trans_id = intent.MerchantTransactionId,
                     app_user = "customer:" + owner, app_time = intent.CreatedAtUtc.ToUnixTimeMilliseconds(), amount = (long)intent.ExpectedAmountVnd,
                     zp_trans_id = long.Parse(providerId, System.Globalization.CultureInfo.InvariantCulture), server_time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
                 var mac = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(GatewayChecksGateway.CallbackKey), Encoding.UTF8.GetBytes(data)));
                 using var response = await client.PostAsJsonAsync("/api/payments/zalopay/callback", new { data, mac, type = 1 });
                 return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("return_code").GetInt32();
+            }
+            async Task<ZaloPayIntent> ReadIntent(int orderId)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                return await Db(scope).Set<ZaloPayIntent>().AsNoTracking().SingleAsync(x => x.OrderId == orderId);
+            }
+            async Task Sync(ZaloPayIntent intent)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<IZaloPayPaymentService>().SyncOwnAsync(owner, intent.IntentId, default);
+            }
+            async Task StartCheckoutWorker(Func<Task<bool>> finished)
+            {
+                using var worker = new CyberManagement.API.Services.OrderCheckoutWorker(app.Services.GetRequiredService<IServiceScopeFactory>(),
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<CyberManagement.API.Services.OrderCheckoutWorker>.Instance);
+                await worker.StartAsync(default);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                while (!await finished()) await Task.Delay(25, deadline.Token);
+                await worker.StopAsync(deadline.Token);
             }
             async Task<bool> CannotConfirm(OrderDto item)
             {

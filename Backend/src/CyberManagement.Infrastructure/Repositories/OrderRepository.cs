@@ -238,13 +238,33 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
         return intent;
     }
 
-    public async Task<IReadOnlyList<int>> CheckoutWorkAsync(CancellationToken ct) =>
-        await db.Orders.AsNoTracking().Where(x => x.PaymentMethod == "ZaloPay" && x.TotalAmount > 0 && x.ReservedUntilUtc != null
-            && (x.Status == "AwaitingPayment" || db.Set<ZaloPayIntent>().Any(i => i.OrderId == x.OrderId && i.Status == "Succeeded"))
-            && db.Payments.Any(p => p.OrderId == x.OrderId && p.Type == "Payment" && p.Status != "Succeeded")
-            // A receipt held for reconciliation must not be retried forever by the worker.
-            && !db.Set<ZaloPayIntent>().Any(i => i.OrderId == x.OrderId && i.RequiresReconciliation))
-            .OrderBy(x => x.OrderId).Select(x => x.OrderId).ToListAsync(ct);
+    public async Task<IReadOnlyList<int>> CheckoutWorkAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        return await db.Orders.AsNoTracking().Where(order => order.PaymentMethod == "ZaloPay"
+                && order.TotalAmount > 0 && order.ReservedUntilUtc != null
+                && db.Payments.Any(payment => payment.OrderId == order.OrderId
+                    && payment.Type == "Payment" && payment.Status != "Succeeded")
+                && ((order.Status == "AwaitingPayment" && order.ReservedUntilUtc <= now)
+                    || db.Set<ZaloPayIntent>().Any(intent => intent.OrderId == order.OrderId
+                        && (intent.Status == "Failed" && order.Status == "AwaitingPayment"
+                            && db.Payments.Any(payment => payment.OrderId == order.OrderId
+                                && payment.Type == "Payment" && payment.Status == "Pending")
+                            || intent.Status == "Succeeded" && intent.AppliedAtUtc == null
+                                && intent.FailureReason != "CallbackReceiptMismatch"
+                                && intent.SettlementFailureReason == null))))
+            .OrderBy(order => order.OrderId).Select(order => order.OrderId).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<int>> GatewayCreateWorkAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        // Existing intents are recovered by the intent worker using their saved query schedule.
+        return await db.Orders.AsNoTracking().Where(order => order.PaymentMethod == "ZaloPay"
+                && order.Status == "AwaitingPayment" && order.TotalAmount > 0 && order.ReservedUntilUtc > now
+                && !db.Set<ZaloPayIntent>().Any(intent => intent.OrderId == order.OrderId))
+            .OrderBy(order => order.OrderId).Select(order => order.OrderId).ToListAsync(ct);
+    }
 
     public void AddAudit(AuditLog audit) => db.AuditLogs.Add(audit);
 

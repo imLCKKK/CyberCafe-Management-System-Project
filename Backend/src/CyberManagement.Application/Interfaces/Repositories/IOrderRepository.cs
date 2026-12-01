@@ -22,6 +22,7 @@ public interface IOrderRepository
     Task<ZaloPayIntent?> GatewayIntentAsync(int orderId, CancellationToken ct);
     Task<ZaloPayIntent?> LockGatewayIntentAsync(int orderId, CancellationToken ct);
     Task<IReadOnlyList<int>> CheckoutWorkAsync(CancellationToken ct);
+    Task<IReadOnlyList<int>> GatewayCreateWorkAsync(CancellationToken ct);
     void AddAudit(AuditLog audit);
     Task<IReadOnlyList<WalletTransaction>> LedgersAsync(int orderId, CancellationToken ct);
     void Add(Order order);
