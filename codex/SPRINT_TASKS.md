@@ -104,10 +104,21 @@ Task triển khai phải chạy thật trong phạm vi của nó; Task thiết k
 | S2-P-1 | SCRUM-24 | `412af59` | S2-U-1 | SCRUM-34 | `c697aa8` |
 | S2-P-2 | SCRUM-25 | `dd68ec3` | S2-K-3 | SCRUM-29 | `89df96f` (PR #45) |
 
-**Còn treo trên `dev`:**
+**Nhánh đã sẵn sàng merge vào `dev` (đã chứa đủ `dev`, không conflict):**
 
-- **S2-D-1 / SCRUM-17** — PR #31 đã được xử lý conflict ngày 02/12/2026 và push lên `origin/SCRUM-17-implement-staff-password-management`; chờ Trưởng nhóm merge vào `dev`. Nội dung merge: 5 file conflict đã giải quyết (DI giữ cả hai nhóm service; `Program.cs` hợp nhất cả 6 chế độ check và giữ cả hai bộ interceptor; `AdminLayout.jsx` giữ cả `KeyRound` và `Ticket`; `vite.config.js` hợp nhất route proxy `employees` + `payments`). Ba migration employee (`AddEmployeeRowVersion`, `AddEmployeeIdempotency`, `AddEmployeeMutationIdempotency`) được đổi ID sang `20261202103000`–`20261202103200` để nằm sau migration cuối của `dev` (`20261130095249`), giữ đúng thứ tự apply của EF; `ApplicationDbContextModelSnapshot.cs` được EF sinh lại và đối chiếu khớp model. Kiểm tra: build solution 0 lỗi; `CyberManagement.API.Checks` 940 check pass (InMemory) gồm ma trận quyền nhân viên; frontend build sạch; `test:frontend:models` 67/67; `test:frontend:render` pass. Các suite `cross-tab`/`resilience`/`routes`/`admin-controls`/`client-workflows` fail trên cả `dev` gốc lẫn nhánh đã merge vì cần API thật chạy tại `127.0.0.1:5088` — không phải hồi quy do thay đổi này.
-- **SCRUM-37 / S3-M-1** (Finalize-Wallet-Debits-Refunds) — nhánh `origin/SCRUM-37-Finalize-Wallet-Debits-Refunds` ở `7c025ba`, chưa merge vào `dev`.
+| Nhánh | Task | Commit | Trạng thái |
+| --- | --- | --- | --- |
+| `SCRUM-17-implement-staff-password-management` | S2-D-1 | `0402801` | PR #31 mở, chờ Trưởng nhóm merge |
+| `SCRUM-37-Finalize-Wallet-Debits-Refunds` | S3-M-1 | `b49f822` | Chưa có PR, cần mở PR |
+| `SCRUM-38-Finalize-ZaloPay-Reconciliation-Handoff` | S3-M-2 | `9006d1d` | PR #46 mở, chờ Trưởng nhóm merge |
+
+**Chi tiết SCRUM-17 (PR #31):** 5 file conflict đã giải quyết ngày 02/12/2026 — `Application/DependencyInjection.cs` giữ cả hai nhóm service; `API.Checks/Program.cs` hợp nhất cả 6 chế độ check và giữ cả hai bộ interceptor, đồng thời sửa mọi điều kiện loại trừ để không chế độ nào chạy nhầm bộ check; `AdminLayout.jsx` giữ cả icon `KeyRound` và `Ticket`; `vite.config.js` hợp nhất route proxy `employees` + `payments`; `database/CyberManagement.sql` lấy lịch sử migration của `dev` rồi nối ba block employee. Ba migration employee (`AddEmployeeRowVersion`, `AddEmployeeIdempotency`, `AddEmployeeMutationIdempotency`) được đổi ID sang `20261202103000`–`20261202103200` để nằm sau migration cuối của `dev` (`20261130095249`), giữ đúng thứ tự apply của EF; `ApplicationDbContextModelSnapshot.cs` được EF sinh lại và đối chiếu khớp model.
+
+**Chi tiết SCRUM-37 / SCRUM-38:** mỗi nhánh đã merge `dev` sạch, build 0 lỗi, `CyberManagement.API.Checks` pass lần lượt 732 và 722 check (InMemory), frontend build sạch, `test:frontend:models` 67/67.
+
+**Kiểm tra đã chạy trên SCRUM-17:** build solution 0 lỗi/0 cảnh báo; `CyberManagement.API.Checks` 940 check pass (InMemory) gồm ma trận quyền nhân viên và kiểm tra idempotency; frontend build sạch; `test:frontend:models` 67/67; `test:frontend:render` pass; `test:frontend -- staff-roles` pass. Các suite `cross-tab`/`resilience`/`routes`/`admin-controls`/`client-workflows` fail **giống hệt trên `dev` gốc chưa sửa** (đã đối chiếu bằng worktree sạch) vì cần API thật chạy tại `127.0.0.1:5088` — không phải hồi quy do thay đổi này.
+
+**Nhánh không có việc thật:** `origin/SCRUM-43-Finalize-Inventory-Invoices-Vouchers` trỏ về `171e60a` (cũ hơn `dev`) và không có commit nào riêng — đây là nhánh trống, không cần merge.
 
 **Bằng chứng còn thiếu, chưa đủ điều kiện Done:**
 
