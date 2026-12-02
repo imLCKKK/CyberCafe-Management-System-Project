@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using CyberManagement.API.Realtime;
 using CyberManagement.Application.DTOs.Computers;
+using CyberManagement.Application.DTOs.Employees;
 using CyberManagement.Application.DTOs.Realtime;
 using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Application.Interfaces.Services;
@@ -30,12 +31,33 @@ internal static class RealtimeChecks
         var handler = new JwtSecurityTokenHandler();
         var adminId = int.Parse(handler.ReadJwtToken(adminToken).Subject);
         var observerId = int.Parse(handler.ReadJwtToken(staffTokens["Waiter"]).Subject);
-        var noPermissionId = adminId + 100;
+        int noPermissionId;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var source = await database.Employees.AsNoTracking()
+                .Include(employee => employee.Role)
+                .SingleAsync(employee => employee.EmployeeId == observerId);
+            var fixture = new CyberManagement.Domain.Entities.Employee
+            {
+                Username = "realtime-no-permission",
+                FullName = "Realtime no-permission fixture",
+                PasswordHash = source.PasswordHash,
+                RoleId = source.RoleId,
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            database.Employees.Add(fixture);
+            await database.SaveChangesAsync();
+            noPermissionId = fixture.EmployeeId;
+        }
         var otherCustomerId = adminId + 10;
         var noPermissionToken = Mint(adminToken, claims =>
         {
             claims.RemoveAll(claim => claim.Type == "permission");
             Replace(claims, "sub", noPermissionId.ToString());
+            Replace(claims, "name", "realtime-no-permission");
+            Replace(claims, "role", "Waiter");
         });
         // Deliberately signed test claims verify customer/staff separation even if IDs overlap.
         var sameIdCustomerToken = Mint(customerToken, claims =>
@@ -207,6 +229,46 @@ internal static class RealtimeChecks
         await ExpectNoEvents(noPermission, RealtimeAccountType.Staff, noPermissionId,
             "Staff without permission do not receive tournament events");
 
+        var employeeLockKey = Guid.NewGuid().ToString("D");
+        await ExpectStatus("Locking a connected employee succeeds", HttpStatusCode.OK,
+            await SendAsync(HttpMethod.Post, $"/api/employees/{observerId}/lock", adminToken,
+                idempotencyKey: employeeLockKey));
+        var locked = await observer.NextAsync();
+        Check("An already-open employee connection is notified when access is revoked",
+            locked.GetProperty("type").GetInt32() == 1
+            && locked.GetProperty("target").GetString() == "AccountLocked");
+        await ExpectStatus("Locked employee cannot verify their old session", HttpStatusCode.Forbidden,
+            await SendAsync(HttpMethod.Get, "/api/auth/me", staffTokens["Waiter"]));
+        var postLockEvent = NewEvent(RealtimeEvent.ComputerChanged, computerId);
+        await publisher.PublishToPermissionAsync("computer.view", postLockEvent, CancellationToken.None);
+        Check("Active Admin still receives permission broadcast after another employee is locked",
+            Event(await admin.NextAsync(), RealtimeEvent.ComputerChanged)
+                .GetProperty("eventId").GetGuid() == postLockEvent.EventId);
+        Check("Locked employee connection is removed from permission broadcast groups",
+            await observer.TryNextAsync(TimeSpan.FromMilliseconds(250)) is null);
+        await ExpectStatus("Realtime fixture employee is restored for later suites", HttpStatusCode.OK,
+            await SendAsync(HttpMethod.Post, $"/api/employees/{observerId}/unlock", adminToken));
+
+        await using (var unlockedObserver = await RealtimeTestPeer.ConnectAsync(app.GetTestServer(), staffTokens["Waiter"]))
+        {
+            using var replay = await SendAsync(HttpMethod.Post, $"/api/employees/{observerId}/lock", adminToken,
+                idempotencyKey: employeeLockKey);
+            Check("Old lock replay after unlock returns its original response and replay marker",
+                replay.StatusCode == HttpStatusCode.OK
+                && replay.Headers.TryGetValues("Idempotency-Replayed", out var values)
+                && values.Single() == "true"
+                && (await replay.Content.ReadFromJsonAsync<EmployeeDto>())?.IsActive == false);
+            await ExpectStatus("Old lock replay leaves the unlocked employee active", HttpStatusCode.OK,
+                await SendAsync(HttpMethod.Get, "/api/auth/me", staffTokens["Waiter"]));
+            var afterReplay = NewEvent(RealtimeEvent.ComputerChanged, computerId);
+            await publisher.PublishToPermissionAsync("computer.view", afterReplay, CancellationToken.None);
+            Check("Old lock replay does not send AccountLocked or remove a reconnected employee from event groups",
+                Event(await unlockedObserver.NextAsync(), RealtimeEvent.ComputerChanged)
+                    .GetProperty("eventId").GetGuid() == afterReplay.EventId);
+            await ExpectNoEvents(unlockedObserver, RealtimeAccountType.Staff, observerId,
+                "Old lock replay preserves the reconnected employee's private account group");
+        }
+
         return checks;
 
         static RealtimeEvent NewEvent(string type, int id) => new(Guid.NewGuid(), type, id, DateTimeOffset.UtcNow);
@@ -230,10 +292,13 @@ internal static class RealtimeChecks
         Task<HttpResponseMessage> PatchAsync(string status, string expectedStatus) =>
             SendAsync(HttpMethod.Patch, $"/api/admin/computers/{computerId}/status", adminToken, new { status, expectedStatus });
 
-        async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? token, object? body = null)
+        async Task<HttpResponseMessage> SendAsync(
+            HttpMethod method, string path, string? token, object? body = null, string? idempotencyKey = null)
         {
             using var request = new HttpRequestMessage(method, path);
             if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (method == HttpMethod.Put || (method == HttpMethod.Post && path.StartsWith("/api/employees", StringComparison.Ordinal)))
+                request.Headers.Add("Idempotency-Key", idempotencyKey ?? Guid.NewGuid().ToString("D"));
             if (body is not null) request.Content = JsonContent.Create(body);
             return await client.SendAsync(request);
         }

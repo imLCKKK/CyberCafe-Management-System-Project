@@ -20,7 +20,7 @@ cả hai còn Pending, chưa phải bằng chứng đã trả tiền. Cách ch�
 
 Ngày 02/11/2026, Trưởng nhóm chọn **backend CyberManagement, database SQL Server mới 35 bảng**. Solution [Backend/CyberManagement.slnx](Backend/CyberManagement.slnx) gồm Domain, Application, Infrastructure, API và project kiểm tra auth. Chủ module làm xuyên tầng; API là host chung.
 
-Backend đã có auth nhân viên/khách, JWT/permission, seed và health. Frontend hiện vẫn chủ yếu demo/localStorage; nối UI và các nghiệp vụ còn triển khai theo [55 task hiện hữu](codex/SPRINT_TASKS.md). Giữ tên/owner/sprint; chưa tự nghiệm thu Task hoặc đưa thay đổi lên `dev`.
+Backend đã có auth nhân viên/khách, JWT/permission, seed và health. Frontend hiện vẫn chủ yếu demo/localStorage; nối UI và các nghiệp vụ còn triển khai theo [41 task hiện hữu](codex/SPRINT_TASKS.md). Giữ tên/owner/sprint; chưa tự nghiệm thu Task hoặc đưa thay đổi lên `dev`.
 
 DB mới tạo từ migrations CyberManagement; không áp InitialCreate mới lên DB 19 bảng cũ. OP.GG vẫn dùng adapter Node tại `Backend/integrations/opgg/`. SignalR hai máy, ZaloPay sandbox và ML theo kế hoạch; chưa được coi hoàn thành từ việc có schema.
 
@@ -78,7 +78,7 @@ Frontend ở http://127.0.0.1:5173. Cấu hình DB mới/signing key/seed và ch
 - [Kiến trúc và luồng dữ liệu](docs/architecture.md).
 - [Định danh và ma trận quyền](Backend/docs/001-monorepo.md).
 - [Hướng dẫn AI](codex/PROJECT_GUIDE.md), [hướng dẫn review](codex/REVIEW_GUIDE.md).
-- [Kế hoạch 4 sprint](planning/team-delivery-plan.md), [55 Task](codex/SPRINT_TASKS.md), [quy trình nhóm](planning/team-workflow.md).
+- [Kế hoạch bàn giao](planning/team-delivery-plan.md), [41 Task](codex/SPRINT_TASKS.md), [quy trình nhóm](planning/team-workflow.md).
 - [Frontend demo](frontend/ADMIN_DEMO.md), [adapter OP.GG](Backend/integrations/opgg/README.md), [scripts](scripts/README.md), [mục lục tài liệu](docs/README.md).
 
 Kết quả sửa/review gửi trực tiếp trong chat; chỉ tạo file báo cáo khi được yêu cầu. Trưởng nhóm duyệt trước khi merge `dev`.
