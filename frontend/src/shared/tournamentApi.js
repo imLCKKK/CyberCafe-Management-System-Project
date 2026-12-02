@@ -10,6 +10,13 @@ export const getTournament = (audience, tournamentId, signal) =>
 export const getTournamentRegistrations = (audience, tournamentId, signal) =>
   apiRequest(`/${audience}/tournaments/${tournamentId}/registrations`, { signal });
 
+export const previewTournamentTeams = (tournamentId, expectedVersion, signal) =>
+  apiRequest(`/admin/tournaments/${tournamentId}/teams/preview`, {
+    method: 'POST',
+    body: { strategy: 'ML', expectedVersion },
+    signal,
+  });
+
 export const getTournamentGames = (audience, signal) =>
   apiRequest(`/${audience}/games`, { signal });
 

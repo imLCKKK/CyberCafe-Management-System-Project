@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clearTournamentCreateKey, createTournament, tournamentCreateKey, tournamentTransitionKey, transitionTournament, updateTournament } from './tournamentApi.js';
+import { clearTournamentCreateKey, createTournament, previewTournamentTeams, tournamentCreateKey, tournamentTransitionKey, transitionTournament, updateTournament } from './tournamentApi.js';
 import { clearStoredSession, getCurrentPrincipal, markSessionVerified, storeSession } from './auth/api.js';
 
 test('create intent survives retry, is scoped to employee and clears only its own key', () => {
@@ -80,6 +80,7 @@ test('create sends the persisted key and update sends expectedVersion', async ()
     const transition = { toStatus: 'RegistrationOpen', expectedVersion: 'AAAAAAAAAAE=' };
     const transitionIntent = tournamentTransitionKey(principal.employeeId, 1, transition);
     await transitionTournament(1, transition, transitionIntent.key);
+    await previewTournamentTeams(42, 'AAAAAAAAAAE=');
     assert.equal(calls[1].url, '/api/admin/tournaments');
     assert.equal(calls[1].config.method, 'POST');
     assert.equal(calls[1].config.headers.get('Idempotency-Key'), intent.key);
@@ -88,6 +89,21 @@ test('create sends the persisted key and update sends expectedVersion', async ()
     assert.equal(calls[3].url, '/api/admin/tournaments/1/transitions');
     assert.equal(calls[3].config.headers.get('Idempotency-Key'), transitionIntent.key);
     assert.deepEqual(JSON.parse(calls[3].config.body), transition);
+    assert.equal(calls[4].url, '/api/admin/tournaments/42/teams/preview');
+    assert.equal(calls[4].config.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[4].config.body), { strategy: 'ML', expectedVersion: 'AAAAAAAAAAE=' });
+
+    globalThis.fetch = async () => Response.json({
+      status: 422, detail: 'Cần rank hợp lệ và ít nhất 10 trận.', code: 'STATS_UNAVAILABLE',
+    }, { status: 422 });
+    await assert.rejects(previewTournamentTeams(42, 'AAAAAAAAAAE='), error => error.code === 'STATS_UNAVAILABLE'
+      && error.message === 'Cần rank hợp lệ và ít nhất 10 trận.');
+
+    globalThis.fetch = async () => Response.json({
+      status: 503, detail: 'Chưa có model đủ điều kiện suy luận.', code: 'MODEL_UNAVAILABLE',
+    }, { status: 503 });
+    await assert.rejects(previewTournamentTeams(42, 'AAAAAAAAAAE='), error => error.code === 'MODEL_UNAVAILABLE'
+      && error.message === 'Chưa có model đủ điều kiện suy luận.');
   } finally {
     clearStoredSession();
     globalThis.fetch = original.fetch;

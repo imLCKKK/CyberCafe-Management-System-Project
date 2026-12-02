@@ -1,10 +1,11 @@
 import { apiRequest as authenticatedRequest } from './auth/api.js';
 
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -27,10 +28,11 @@ export async function apiRequest(path, { method = 'GET', body, signal, headers }
     const status = error.status ?? (error instanceof SyntaxError ? 200 : 0);
     const message = status === 401 ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
       : status === 403 ? 'Bạn không có quyền thực hiện thao tác này.'
-        : status >= 500 ? 'Máy chủ đang gặp lỗi. Vui lòng thử lại sau.'
-          : status === 0 ? 'Không thể kết nối máy chủ. Vui lòng thử lại.'
-            : status === 200 ? 'Dữ liệu máy chủ trả về không hợp lệ.'
-              : details?.detail || details?.message || details?.title || 'Không thể thực hiện thao tác. Vui lòng tải lại dữ liệu.';
-    throw new ApiError(message, status);
+        : status === 503 && details?.code && details?.detail ? details.detail
+          : status >= 500 ? 'Máy chủ đang gặp lỗi. Vui lòng thử lại sau.'
+            : status === 0 ? 'Không thể kết nối máy chủ. Vui lòng thử lại.'
+              : status === 200 ? 'Dữ liệu máy chủ trả về không hợp lệ.'
+                : details?.detail || details?.message || details?.title || 'Không thể thực hiện thao tác. Vui lòng tải lại dữ liệu.';
+    throw new ApiError(message, status, details?.code);
   }
 }

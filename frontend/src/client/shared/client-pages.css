@@ -198,6 +198,20 @@
 .order-wallet { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--bg); padding: 11px; border-radius: 7px; color: var(--muted); margin-bottom: 16px; font-size: 12px; }
 .order-wallet strong { margin-left: auto; color: var(--text); font-weight: 500; }
 .order-cart-note { font-size: 12px; color: var(--muted); text-align: center; margin: 13px 0 2px; line-height: 1.8; }
+.order-payment-methods { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 7px; }
+.order-payment-methods legend { font-size: 12px; color: var(--muted); margin-bottom: 8px; padding: 0; }
+.order-payment-option { display: flex; align-items: center; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; }
+.order-payment-option input { accent-color: var(--home-accent); flex-shrink: 0; }
+.order-payment-option > svg { flex-shrink: 0; color: var(--text); }
+.order-payment-option > span { min-width: 0; }
+.order-payment-option strong { display: block; font-size: 12px; font-weight: 500; }
+.order-payment-option small { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.5; }
+.order-payment-option.selected { border-color: var(--home-accent); background: linear-gradient(125deg, rgba(var(--accent-rgb), 0.071), rgba(var(--accent-rgb), 0.024)); }
+.order-voucher { margin-bottom: 16px; }
+.order-voucher-field { display: flex; align-items: center; gap: 8px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--muted); }
+.order-voucher-field input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font-size: 12px; outline: none; }
+.order-voucher .home-button { margin-top: 9px; width: 100%; }
+.order-voucher .home-info-box, .order-voucher .home-alert { margin-top: 9px; }
 .client-orders-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .client-order-card-body { padding: 18px 22px; }
 .client-order-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
