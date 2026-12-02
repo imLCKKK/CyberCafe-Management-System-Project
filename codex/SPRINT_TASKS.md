@@ -1,16 +1,18 @@
-# Backlog Jira — 55 Task, chủ yếu 2–3 Task/người/sprint
+# Backlog Jira — 41 Task (S1 + S2 giữ nguyên, Sprint 3+4 đã gộp còn 10 Task)
 
-Cập nhật nền backend/DB ngày 02/11/2026; giữ lịch baseline ngày 31/10/2026, cập nhật owner S1-U-1 và logo ngày 09/11/2026. Đã gom 100 việc nhỏ thành **53 Task Jira độc lập**, giữ tiêu chí trong checklist, cộng **2 Task UI: S1-U-1 do Trưởng nhóm thực hiện, S2-U-1 do Phúc thực hiện**, tổng cộng **55 Task**. Mỗi thẻ có tên tiếng Anh nối bằng dấu gạch ngang (ví dụ `Build-Admin-Client-Login`), Description tiếng Việt, Dependencies và Done khi để copy lên Jira. Vòng quay vẫn thuộc Task của Khang, không tạo thẻ trùng. Checklist không phải Sub-task và không tạo thêm issue. Phạm vi theo [kế hoạch bàn giao](../planning/team-delivery-plan.md). VNPay trong ví dụ chỉ là mẫu trình bày; cổng của dự án vẫn là **ZaloPay sandbox chính thức**.
+**Danh tính xác nhận ngày 17/11/2026:** người dùng hiện tại là **Khang, đồng thời là Trưởng nhóm**. Khang nhận SCRUM-34 từ Phúc và trực tiếp thực hiện cả phần ảnh/component lẫn điểm nối sản phẩm; quyền duyệt cuối thuộc Khang với vai trò Trưởng nhóm. AI hỗ trợ thực hiện và tự kiểm tra, không tự duyệt Task.
 
-**Reviewer duy nhất: Trưởng nhóm**, người yêu cầu lập kế hoạch và trực tiếp duyệt thay đổi. Chưa có tên/account reviewer để ánh xạ Jira; không tự gán cho thành viên khác. Các tên trong “Phối hợp” hỗ trợ nghiệp vụ/tích hợp. Trước khi làm đọc [PROJECT_GUIDE.md](PROJECT_GUIDE.md); khi review dùng [REVIEW_GUIDE.md](REVIEW_GUIDE.md).
+Cập nhật nền backend/DB ngày 02/11/2026; giữ lịch baseline ngày 31/10/2026, cập nhật owner S1-U-1 và logo ngày 09/11/2026. Sprint 1 đã gom 100 việc nhỏ thành **13 Task Jira độc lập**, Sprint 2 gồm **18 Task**, Sprint 3 sau khi gộp có **10 Task**. Tổng backlog kế hoạch **41 Task**. Mã S3 trong phần Sprint 3 là **mã kế hoạch mới**, không phải Jira key; mã ở dòng "Gộp từ" là mã của file gốc để tra cứu. Mã S1/S2 không thay đổi. Mỗi thẻ có tên tiếng Anh nối bằng dấu gạch ngang (ví dụ `Build-Admin-Client-Login`), Description tiếng Việt, Dependencies và Done khi để copy lên Jira. Vòng quay vẫn thuộc Task của Khang, không tạo thẻ trùng. Checklist không phải Sub-task và không tạo thêm issue. Phạm vi theo [kế hoạch bàn giao](../planning/team-delivery-plan.md). VNPay trong ví dụ chỉ là mẫu trình bày; cổng của dự án vẫn là **ZaloPay sandbox chính thức**.
 
-| Sprint | Thời gian năm 2026 | Đại | Minh | Phúc | Khang | Trường | Trưởng nhóm | Tổng Task |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| S1 | 31/10–05/11 | 3 | 2 | 3 | 2 | 2 | 1 | 13 |
-| S2 | 06–10/11 | 4 | 3 | 4 | 3 | 4 | 0 | 18 |
-| S3 | 10–15/11 | 3 | 3 | 3 | 2 | 3 | 0 | 14 |
-| S4 | 15–19/11 | 2 | 2 | 2 | 2 | 2 | 0 | 10 |
-| Tổng | Dự phòng 20–21/11 | 12 | 10 | 12 | 9 | 11 | 1 | 55 |
+**Quyết định gộp Sprint 3 + Sprint 4 ngày 01/12/2026.** 24 task cũ (S3-*, S4-*) được gộp thành **10 task**, mỗi người 2 task; Sprint 1 và Sprint 2 giữ nguyên. Giữ nguyên phạm vi nghiệp vụ và checklist nghiệm thu của task gốc: gộp thẻ để giảm số lần nghiệm thu riêng, không tự giảm khối lượng triển khai hay phạm vi. Lịch baseline 10–19/11 đã qua; thời gian thực hiện từ ngày bắt đầu sprint cuối đến deadline nộp đồ án do Trưởng nhóm chốt, không tự đặt ngày kết thúc mới. Không có task slide báo cáo trong sprint cuối.
+**Reviewer duy nhất: Trưởng nhóm**, người yêu cầu lập kế hoạch và trực tiếp duyệt thay đổi. Reviewer là Khang (Trưởng nhóm), chưa có account reviewer để ánh xạ Jira; không tự gán cho thành viên khác. Các tên trong “Phối hợp” hỗ trợ nghiệp vụ/tích hợp. Trước khi làm đọc [PROJECT_GUIDE.md](PROJECT_GUIDE.md); khi review dùng [REVIEW_GUIDE.md](REVIEW_GUIDE.md).
+
+| Sprint | Thời gian năm 2026 | Đại | Minh | Phúc | Khang (Trưởng nhóm) | Trường | Tổng Task |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| S1 | 31/10–05/11 | 3 | 2 | 3 | 3 | 2 | 13 |
+| S2 | 06–10/11 | 4 | 3 | 3 | 4 | 4 | 18 |
+| S3 | Sprint cuối (gộp S3+S4) | 2 | 2 | 2 | 2 | 2 | 10 |
+| Tổng | Dự phòng 20–21/11 | 12 | 10 | 11 | 11 | 11 | 41 |
 
 Ngày **10/11** và **15/11** được nhóm dùng làm ngày bàn giao chung của hai sprint liền kề: Task hoàn tất của sprint trước được review/bàn giao để sprint sau tích hợp; một Task vẫn chỉ thuộc một sprint.
 
@@ -18,15 +20,15 @@ Ngày **10/11** và **15/11** được nhóm dùng làm ngày bàn giao chung c�
 
 **Bàn giao contract bổ sung 14/11/2026.** Trưởng nhóm đã chọn thanh toán đủ trước nhận món, Cash đã thu khóa hủy và xuất riêng hóa đơn món/tiền giờ. S1-K-2 cập nhật bản 0.5, S1-T-1 cập nhật contract chứng từ 1.9, S1-P-1/S1-M-1 đồng bộ Payment mỗi lần thu và actor System. Các thay đổi này là thiết kế Sprint 1 để owner triển khai S2 theo module.
 
-Theo yêu cầu trực tiếp ngày **09/11/2026**, **S1-U-1 — Apply-Nexora-Branding-Theme** chuyển từ Phúc sang **Trưởng nhóm** (người dùng trực tiếp thực hiện); **S2-U-1 — Add-Food-Images-Menu-Cards** vẫn thuộc **Phúc**. Giữ mã tham chiếu để không đứt liên kết đã dùng; chữ U là mã lịch sử của phần UI. Tổng số Task và lịch sprint giữ nguyên. Trưởng nhóm giữ quyền duyệt cuối; các owner kiểm tra chéo luồng bị ảnh hưởng.
+Theo yêu cầu trực tiếp ngày **09/11/2026**, **S1-U-1 — Apply-Nexora-Branding-Theme** chuyển từ Phúc sang **Trưởng nhóm** (người dùng trực tiếp thực hiện); **S2-U-1 — Add-Food-Images-Menu-Cards / SCRUM-34** chuyển sang **Khang (Trưởng nhóm, người dùng trực tiếp thực hiện)** theo xác nhận ngày **17/11/2026**, sau khi người dùng đã trao đổi nhận lại Task với Phúc. Giữ mã tham chiếu để không đứt liên kết đã dùng; chữ U là mã lịch sử của phần UI. Tổng số Task và lịch sprint giữ nguyên. Trưởng nhóm giữ quyền duyệt cuối; các owner kiểm tra chéo luồng bị ảnh hưởng.
 
 ### Đối chiếu các yêu cầu frontend mới
 
 | Phản hồi của Trưởng nhóm | Xử lý trong backlog |
 | --- | --- |
 | Logo không thống nhất, đổi xanh lá sang xanh–tím–đen | **S1-U-1**, Trưởng nhóm làm; NEXORA CYBER, theme dùng chung và logo do Trưởng nhóm cung cấp ngày 09/11/2026 |
-| Món ăn chưa có ảnh cụ thể | **S2-U-1**, Phúc làm ảnh/component theo theme mới; Khang phối hợp dữ liệu sản phẩm |
-| Vòng quay random chọn món chưa tốt | Đã thuộc phần gợi ý món của Khang; bổ sung tiêu chí trải nghiệm vào **S2-K-3**, hồi quy trong **S3-K-2**, giữ số thẻ của Khang |
+| Món ăn chưa có ảnh cụ thể | **S2-U-1 / SCRUM-34**, Khang (Trưởng nhóm) làm ảnh/component và nối trường ảnh sản phẩm theo theme mới |
+| Vòng quay random chọn món chưa tốt | Đã thuộc phần gợi ý món của Khang; bổ sung tiêu chí trải nghiệm vào **S2-K-3**, hồi quy trong **S3-K-2** (mã kế hoạch mới), giữ số thẻ của Khang |
 
 Qua đọc code: admin dùng “NET CAFE”, client dùng “TRAM”; `FoodArt` và vòng quay còn lấy emoji từ `productArt`. Đây là căn cứ cho hai Task bổ sung. Các nhận xét “khó nhìn” và “vòng quay chưa tốt” cần ghi ví dụ/ảnh trước–sau khi thực hiện, không tự coi mọi vấn đề thị giác là lỗi đã tái hiện. Auth/API/giá/tồn/thuật toán gợi ý vẫn thuộc owner hiện tại.
 
@@ -34,7 +36,7 @@ Các ngoại lệ 4 Task/người/sprint có lý do bàn giao cụ thể:
 
 - **Đại có 4 Task:** nhân viên; giải/đăng ký; UI voucher; UI đề xuất đội ML. Danh sách đăng ký phải sẵn sàng cho Phúc trước khi ghép UI ML; voucher dùng API Trường, nên không gộp tất cả thành một thẻ chờ nhiều phía.
 - **Trường có 4 Task:** kho; chứng từ; rule voucher; báo cáo đối chiếu. API tồn/chứng từ/voucher phải bàn giao trước khi Khang/Phúc tích hợp; báo cáo đối chiếu chờ giao dịch thật từ các module đó. Gộp các bước này thành một thẻ sẽ làm mờ phụ thuộc và tăng kích thước lượt review.
-- **Phúc có 4 Task ở S2:** ảnh món S2-U-1 bổ sung cho phần phiên/OP.GG/ML. S1 còn 3 Task, ưu tiên bàn giao contract máy/ML và hook realtime sớm; Trưởng nhóm thực hiện token/theme trong S1-U-1. S2 Phúc bàn giao component ảnh S2-U-1 sớm cho Khang; không đợi hoàn tất model mới bắt đầu UI, không nhận thêm logic vòng quay/checkout.
+- **Cập nhật tải ngày 17/11/2026:** Phúc có 3 Task ở S2 (phiên/OP.GG/ML), S1 có 3 Task; ưu tiên bàn giao contract máy/ML và hook realtime sớm. Khang (Trưởng nhóm) nhận S2-U-1 / SCRUM-34 từ Phúc; logic vòng quay/checkout vẫn thuộc các Task module của Khang.
 
 Số thẻ không phải ước lượng thời gian. Gom thẻ giảm số lần nghiệm thu riêng, không tự giảm khối lượng code. Phúc vẫn phụ trách ML chia đội; đăng nhập vẫn thuộc Đại ở S1; Trưởng nhóm duyệt cuối.
 
@@ -44,7 +46,7 @@ Trưởng nhóm chọn **CyberManagement, database SQL Server mới 35 bảng**.
 
 Định danh đích: `Employees.EmployeeId` cho staff và `Customers.CustomerId` cho khách, kiểu int; không có bảng Account riêng. Mapping account/customer trong demo phải được chủ module đối chiếu với [hợp đồng auth](../Backend/docs/001-monorepo.md). Giữ transaction và rule nghiệp vụ trong các checklist bên dưới; có 35 entity không chứng minh API/voucher/ví/kho/ML đã hoàn thành.
 
-Giữ đủ 55 Task, tên, owner, sprint và checklist nghiệp vụ. Mỗi owner giữ trọn module xuyên các tầng. Không tạo Task mới cho từng bước sửa review; không tự đổi trạng thái Jira/Done. Những task đã tạo giữ key/lịch sử; cập nhật kỹ thuật cần thiết theo [hướng dẫn backend](../Backend/README.md).
+Giữ đủ 41 Task, tên, owner, sprint và checklist nghiệp vụ. Mỗi owner giữ trọn module xuyên các tầng. Không tạo Task mới cho từng bước sửa review; không tự đổi trạng thái Jira/Done. Những task đã tạo giữ key/lịch sử; cập nhật kỹ thuật cần thiết theo [hướng dẫn backend](../Backend/README.md).
 
 Đích là DB mới: bốn migration hiện có không phải đường nâng cấp tự động từ DB CyberCafe 19 bảng. Không sửa migration đã áp ở DB chung; không chạy reset/xóa DB cũ. Phần chuyển dữ liệu cũ nếu phát sinh cần phạm vi riêng. SQL/DBML mô tả tiếp theo phải theo schema 35 bảng này.
 
@@ -78,7 +80,7 @@ Quyết định của Trưởng nhóm: [chỉ ghi khi đã có]
 
 Task triển khai phải chạy thật trong phạm vi của nó; Task thiết kế phải có tài liệu được duyệt. Test/fixture không thay thế bằng chứng SQL, LAN, sandbox hoặc ML được yêu cầu. Checklist chưa đạt thì Task còn mở, kể cả đã có một phần code được tích hợp.
 
-**Điều kiện Done chung, áp dụng cho cả 55 thẻ:** đủ các tiêu chí riêng bên dưới; có PR/diff hoặc tài liệu bàn giao, lệnh/kết quả kiểm tra phù hợp và bằng chứng để tái hiện; phần chưa kiểm tra/blocker được ghi rõ; Trưởng nhóm đã duyệt. Khi copy lên Jira, giữ điều kiện này cùng checklist riêng. AI/người làm chỉ báo sẵn sàng review, không tự coi test pass là đã được duyệt. Dependencies dùng các mã đang tồn tại trong backlog và contract do chúng bàn giao; không chép mã P2/BR hay “API Contract v4.0” từ ví dụ khi dự án chưa có tài liệu đó.
+**Điều kiện Done chung, áp dụng cho cả 41 thẻ:** đủ các tiêu chí riêng bên dưới; có PR/diff hoặc tài liệu bàn giao, lệnh/kết quả kiểm tra phù hợp và bằng chứng để tái hiện; phần chưa kiểm tra/blocker được ghi rõ; Trưởng nhóm đã duyệt. Khi copy lên Jira, giữ điều kiện này cùng checklist riêng. AI/người làm chỉ báo sẵn sàng review, không tự coi test pass là đã được duyệt. Dependencies dùng các mã đang tồn tại trong backlog và contract do chúng bàn giao; không chép mã P2/BR hay “API Contract v4.0” từ ví dụ khi dự án chưa có tài liệu đó.
 
 ### Nhận diện NEXORA CYBER cho các Task UI
 
@@ -86,6 +88,33 @@ Task triển khai phải chạy thật trong phạm vi của nó; Task thiết k
 - Theo bảng màu trong ảnh người dùng gửi: nền đen `#0B0F14`, tím `#A855F7`, cyan `#22D3EE`, chữ sáng `#E5F0FF`. Dùng token chung, chữ nội dung rõ; không phủ hiệu ứng neon làm khó đọc bảng/form.
 - Thay xanh lá ở **màu thương hiệu**, không thay hàng loạt màu success/warning/error hoặc dữ liệu biểu đồ. Màu trạng thái phải có nhãn/icon để không chỉ dựa vào màu.
 - Bản logo trên header/sidebar, favicon và màn hình auth phải cùng nhận diện với asset Trưởng nhóm đã cung cấp. Ảnh gốc có nền đen và đầy đủ biểu tượng/chữ; các biến thể dùng ở kích thước nhỏ cần đối chiếu mẫu này và kiểm tra độ rõ, không tự đổi concept. Lưu asset không đồng nghĩa đã hoàn tất tích hợp giao diện.
+
+## Trạng thái merge Sprint 2 (đối chiếu code ngày 02/12/2026, dev = 89df96f)
+
+Đối chiếu từ lịch sử git và cây code thực tế, không phải từ ngày ghi trong tài liệu. PR đã merge vào `dev`:
+
+| Task | Jira | Merge commit | Task | Jira | Merge commit |
+| --- | --- | --- | --- | --- | --- |
+| S2-D-2 | SCRUM-18 | `c6fd920` | S2-K-1 | SCRUM-27 | `ba0ee3e` |
+| S2-D-3 | SCRUM-19 | `44620bc` | S2-K-2 | SCRUM-28 | `06f3c7a` |
+| S2-D-4 | SCRUM-20 | `171e60a` | S2-T-1 | SCRUM-30 | `20bef37` |
+| S2-M-1 | SCRUM-21 | `29ad025` | S2-T-2 | SCRUM-31 | `c26aaa5` |
+| S2-M-2 | SCRUM-22 | `bc984cf` | S2-T-3 | SCRUM-32 | `490303a` |
+| S2-M-3 | SCRUM-23 | `72a60f2` | S2-T-4 | SCRUM-33 | `e98eb56` |
+| S2-P-1 | SCRUM-24 | `412af59` | S2-U-1 | SCRUM-34 | `c697aa8` |
+| S2-P-2 | SCRUM-25 | `dd68ec3` | S2-K-3 | SCRUM-29 | `89df96f` (PR #45) |
+
+**Còn treo trên `dev`:**
+
+- **S2-D-1 / SCRUM-17** — PR #31 đã được xử lý conflict ngày 02/12/2026 và push lên `origin/SCRUM-17-implement-staff-password-management`; chờ Trưởng nhóm merge vào `dev`. Nội dung merge: 5 file conflict đã giải quyết (DI giữ cả hai nhóm service; `Program.cs` hợp nhất cả 6 chế độ check và giữ cả hai bộ interceptor; `AdminLayout.jsx` giữ cả `KeyRound` và `Ticket`; `vite.config.js` hợp nhất route proxy `employees` + `payments`). Ba migration employee (`AddEmployeeRowVersion`, `AddEmployeeIdempotency`, `AddEmployeeMutationIdempotency`) được đổi ID sang `20261202103000`–`20261202103200` để nằm sau migration cuối của `dev` (`20261130095249`), giữ đúng thứ tự apply của EF; `ApplicationDbContextModelSnapshot.cs` được EF sinh lại và đối chiếu khớp model. Kiểm tra: build solution 0 lỗi; `CyberManagement.API.Checks` 940 check pass (InMemory) gồm ma trận quyền nhân viên; frontend build sạch; `test:frontend:models` 67/67; `test:frontend:render` pass. Các suite `cross-tab`/`resilience`/`routes`/`admin-controls`/`client-workflows` fail trên cả `dev` gốc lẫn nhánh đã merge vì cần API thật chạy tại `127.0.0.1:5088` — không phải hồi quy do thay đổi này.
+- **SCRUM-37 / S3-M-1** (Finalize-Wallet-Debits-Refunds) — nhánh `origin/SCRUM-37-Finalize-Wallet-Debits-Refunds` ở `7c025ba`, chưa merge vào `dev`.
+
+**Bằng chứng còn thiếu, chưa đủ điều kiện Done:**
+
+- ZaloPay sandbox chưa có receipt provider thật trong repo; adapter đúng protocol nhưng log thật phải nộp theo S3-M-2.
+- ML chưa có model artifact đã commit; runtime cần artifact để suy luận. Nộp theo S3-P-2.
+
+Các mục trên là trạng thái merge/bằng chứng, chưa phải kết luận Task đạt hay chưa đạt; quyền duyệt cuối thuộc Trưởng nhóm.
 
 ## Sprint 1 — 31/10–05/11: nền tảng và hợp đồng
 
@@ -378,6 +407,8 @@ Assignee: **Đại**. Reviewer: **Trưởng nhóm**. Phối hợp: Minh; Phúc �
 
 #### S2-D-1 — Implement-Staff-Password-Management
 
+**Trạng thái merge (02/12/2026):** PR #31 đã xử lý xong 5 conflict và push lên `origin/SCRUM-17-implement-staff-password-management`; chờ Trưởng nhóm merge vào `dev`. Ba migration employee được đổi ID sang `20261202103000`–`20261202103200` để nằm sau migration cuối của `dev`, giữ đúng thứ tự apply của EF. Kiểm tra đã chạy: build solution 0 lỗi; `CyberManagement.API.Checks` 940 check pass (InMemory) gồm ma trận quyền nhân viên; frontend build sạch; `test:frontend:models` 67/67; `test:frontend:render` pass. Các suite browser cần API thật (`cross-tab`, `resilience`, `routes`, `admin-controls`, `client-workflows`) fail giống hệt trên `dev` gốc nên không phải hồi quy. Checklist dưới đây chỉ tick khi đủ bằng chứng trên `dev`.
+
 **Description:**
 
 - Triển khai CRUD/khóa nhân viên, quyền quản trị và đổi mật khẩu theo contract S1.
@@ -463,6 +494,9 @@ Jira: **SCRUM-21**. Contract/API/migration và cách kiểm tra: [hợp đồng 
 
 #### S2-M-2 — Implement-ZaloPay-Gateway-Callbacks
 
+Jira: **SCRUM-22**. API/cấu hình/receipt và cách kiểm tra: [hợp đồng gateway](../Backend/docs/007-zalopay-gateway-callbacks.md).
+Task này ghi nhận receipt đã xác minh cho TopUp/Order; cộng ví/ledger và hoàn tất nguồn nghiệp vụ thuộc S2-M-3.
+
 **Description:**
 
 - Xây adapter tạo giao dịch ZaloPay sandbox cho TopUp/Order; số tiền và trạng thái dự kiến do server quản lý, secret qua cấu hình server.
@@ -479,6 +513,11 @@ Jira: **SCRUM-21**. Contract/API/migration và cách kiểm tra: [hợp đồng 
 **Gom từ mã cũ:** `S2-M-03`, `S2-M-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
 
 #### S2-M-3 — Integrate-ZaloPay-Topups-Checkout
+
+Jira: **SCRUM-23**. Điểm nối Order, atomic ví/ledger, migration và kiểm tra:
+[hợp đồng tích hợp](../Backend/docs/008-zalopay-wallet-order-integration.md).
+Khang chưa có S2-K-2: người dùng chốt cung cấp bridge đăng ký/xác nhận Payment trước;
+không coi fixture Order là checkout hoàn chỉnh. Còn chờ thanh toán Sandbox lại trên S23 và đối chiếu SQL.
 
 **Description:**
 
@@ -553,6 +592,23 @@ Assignee: **Khang**. Reviewer: **Trưởng nhóm**. Phối hợp: Trường; Min
 
 #### S2-K-1 — Implement-Food-Orders-Voucher-Checkout
 
+**Jira:** `SCRUM-27` (người dùng xác nhận). Cập nhật triển khai local ngày 19/11/2026:
+API tạo/đọc đơn Wallet/Cash, thu Cash và nhận từng món đã được bổ sung trên nhánh
+`SCRUM-27-Implement-Food-Orders-Voucher-Checkout`; tích hợp ví/phí phiên/kho/voucher/chứng từ
+cùng transaction, rowversion và khóa HTTP lưu bền. SQL/API checks chạy bằng `--orders-only`
+trong DB thử riêng; hướng dẫn tại [Backend README](../Backend/README.md#scrum-27--s2-k-1-đặt-món-voucher-và-thanh-toán).
+Commit đầu `13bb492` thiếu 11 file mới do lệch casing thư mục `backend`/`Backend` trên Windows.
+Bổ sung bàn giao ngày 19/11/2026 đưa đủ file triển khai vào Git theo đường dẫn chuẩn `Backend`
+và kiểm tra lại từ source xuất riêng commit. Chưa áp migration vào DB ứng dụng;
+checklist bên dưới giữ chờ Trưởng nhóm review.
+Tích hợp `dev` tại `bc984cf` ngày 19/11/2026: giữ cả module gateway SCRUM-22 và checkout SCRUM-27,
+đồng bộ EF/SQL/DBML thành 42 bảng/17 migration; adapter gateway chặn mở bill cho đơn đã chọn Cash/Wallet.
+Tích hợp tiếp `dev` tại `412af59` ngày 20/11/2026 sau SCRUM-24: giữ chung dịch vụ quyết toán phiên,
+xác minh checkout thất bại rollback cả tự đóng phiên/chứng từ/event; EF/SQL/DBML có 42 bảng/19 migration.
+Sửa P1 sau tích hợp ngày 20/11/2026: quyết toán trả trạng thái phiên và chặn chi ví nếu buộc đóng phiên,
+kể cả ví 4đ thu phí 3đ vẫn còn đủ trả món 1đ; áp dụng cả đơn tại quầy không truyền phiên.
+UI, ZaloPay và hủy/hoàn tiếp tục theo S2-K-3, S2-K-2 và S3-K-1 (mã kế hoạch mới).
+
 **Description:**
 
 - Triển khai tạo/đọc/xử lý đơn với giá/tổng do server tính và snapshot dữ liệu món/giảm giá.
@@ -570,6 +626,15 @@ Assignee: **Khang**. Reviewer: **Trưởng nhóm**. Phối hợp: Trường; Min
 
 #### S2-K-2 — Integrate-ZaloPay-Checkout-Reservations
 
+**Triển khai local ngày 20/11/2026:** nhánh `S2-K-2-Integrate-ZaloPay-Checkout-Reservations`,
+base `f238d5f`. Tạo đơn ZaloPay lưu khoản chờ thu/mã merchant và hạn giữ chỗ 15 phút trước HTTP;
+dùng adapter SCRUM-22, đọc receipt đã xác minh để hoàn tất đơn, worker trả tồn/lượt khi hết hạn.
+Thu muộn giữ đơn đóng, ghi khoản thực thu và nghĩa vụ hoàn Pending chưa duyệt; không cộng ví.
+Điểm nối phía Order là `IOrderZaloPaySettlement`; nạp ví, gửi hoàn, UI và bằng chứng sandbox thật
+vẫn theo các Task liên quan. Có suite `--order-zalopay-only` trên SQL thử riêng với fixture gateway,
+không phải bằng chứng thanh toán provider thật. Chưa đánh dấu Done hoặc thay quyết định duyệt của Trưởng nhóm.
+Hướng dẫn tại [Backend README](../Backend/README.md#s2-k-2-checkout-zalopay-và-giữ-chỗ).
+
 **Description:**
 
 - Tạo payment Order qua adapter Minh, trả dữ liệu thanh toán theo contract và giữ tồn/lượt voucher có hạn.
@@ -585,10 +650,12 @@ Assignee: **Khang**. Reviewer: **Trưởng nhóm**. Phối hợp: Trường; Min
 
 #### S2-K-3 — Integrate-Ordering-UI-Food-Wheel
 
+**Trạng thái merge (02/12/2026):** PR #45 đã merge vào `dev` tại `89df96f`; `frontend/src/shared/orders/orderApi.js` và `orderApi.test.js` đã có trong cây `dev`. Checklist dưới đây chỉ tick khi có bằng chứng UI–API–SQL đã chạy trên `dev`.
+
 **Description:**
 
 - Nối menu, gợi ý, giỏ và xử lý đơn admin/client vào API, voucher, các phương thức thanh toán và event sau commit.
-- Sửa trải nghiệm vòng quay, trạng thái/chuyển động và kết quả trên desktop/mobile; tích hợp theme do Trưởng nhóm bàn giao và component ảnh do Phúc bàn giao, giữ nguyên quy tắc chọn món.
+- Sửa trải nghiệm vòng quay, trạng thái/chuyển động và kết quả trên desktop/mobile; tích hợp theme do Trưởng nhóm bàn giao và component ảnh do Trưởng nhóm bàn giao, giữ nguyên quy tắc chọn món.
 - Kiểm tra xuyên UI–API–SQL và suggestion-checkout: thiếu tiền/tồn, sửa giá, voucher sai, gửi lặp, 0/1 món và tồn thay đổi.
 
 **Dependencies:** `S1-K-1`, `S1-P-2`, `S2-K-2`, `S2-M-3`, `S2-U-1`
@@ -597,7 +664,7 @@ Assignee: **Khang**. Reviewer: **Trưởng nhóm**. Phối hợp: Trường; Min
 
 - [ ] **Nối menu, gợi ý, giỏ và thao tác xử lý đơn.** Các điểm gọi món dùng cùng API, phương thức thu và voucher; admin/client thấy cùng đơn, nhận event sau commit; loading/lỗi không tạo bản ghi giả.
 - [ ] **Kiểm tra đặt món xuyên UI–API–SQL.** Có ca ví/tiền mặt/ZaloPay, thiếu tiền/tồn, sửa giá client, voucher sai và gửi lặp; đối chiếu đơn/tiền/tồn từ SQL.
-- [ ] **Cải thiện trải nghiệm vòng quay đã có.** Cùng Phúc và Trưởng nhóm chỉ rõ điểm chưa tốt ở `TodaySuggestion.jsx`/`SuggestionResultDialog.jsx`; chỉnh bố cục, chuyển động, nút quay và kết quả dễ đọc trên desktop/mobile theo token NEXORA do Trưởng nhóm bàn giao. Trạng thái sẵn sàng/đang quay/kết quả/hết món rõ; không kích hoạt lượt quay chồng nhau, không kẹt khi đổi màn hình/đóng dialog, món dừng ở vùng chọn khớp kết quả; xử lý 0/1 món và tồn thay đổi. Giữ quy tắc chọn món đã chốt, không sửa xác suất chỉ để làm hiệu ứng. Dùng component ảnh từ S2-U-1; kiểm tra `suggestion-checkout` và model liên quan.
+- [ ] **Cải thiện trải nghiệm vòng quay đã có.** Cùng Trưởng nhóm chỉ rõ điểm chưa tốt ở `TodaySuggestion.jsx`/`SuggestionResultDialog.jsx`; chỉnh bố cục, chuyển động, nút quay và kết quả dễ đọc trên desktop/mobile theo token NEXORA do Trưởng nhóm bàn giao. Trạng thái sẵn sàng/đang quay/kết quả/hết món rõ; không kích hoạt lượt quay chồng nhau, không kẹt khi đổi màn hình/đóng dialog, món dừng ở vùng chọn khớp kết quả; xử lý 0/1 món và tồn thay đổi. Giữ quy tắc chọn món đã chốt, không sửa xác suất chỉ để làm hiệu ứng. Dùng component ảnh từ S2-U-1; kiểm tra `suggestion-checkout` và model liên quan.
 
 **Gom từ mã cũ:** `S2-K-05`, `S2-K-06`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
 
@@ -666,470 +733,310 @@ Assignee: **Trường**. Reviewer: **Trưởng nhóm**. Phối hợp: Khang; Min
 
 **Gom từ mã cũ:** `S2-T-05`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
 
-### Phúc — Ảnh món ăn và trình bày menu
+### Khang (Trưởng nhóm) — Ảnh món ăn và trình bày menu
 
-Assignee: **Phúc**. Reviewer: **Trưởng nhóm**. Phối hợp: Khang cung cấp contract sản phẩm và kiểm tra chéo luồng chọn món/giỏ/checkout.
+Assignee: **Khang (Trưởng nhóm, người dùng trực tiếp thực hiện)**, nhận lại từ Phúc theo xác nhận ngày **17/11/2026**. Reviewer: **Trưởng nhóm**; AI hỗ trợ thực hiện và tự kiểm tra, không thay quyết định duyệt. Khang đồng thời sở hữu module sản phẩm; điểm nối trường ảnh được thực hiện trong cùng nhánh, giữ ranh giới nghiệp vụ vòng quay/checkout của S2-K-3.
 
 #### S2-U-1 — Add-Food-Images-Menu-Cards
 
+**Jira:** `SCRUM-34`. Khang (Trưởng nhóm) đã trao đổi nhận lại Task với Phúc và tiếp tục sở hữu module menu/sản phẩm. Cập nhật ngày 17/11/2026: sau khi chưa xác định được DB menu chính, người dùng và AI cùng chuẩn bị danh sách món; người dùng đã chốt danh sách và giá tại [menu NEXORA](../docs/nexora-menu.md). Bộ ảnh và trường ảnh sản phẩm đã triển khai local; Khang đối chiếu mapping khi nạp menu vào SQL dùng thực tế.
+
 **Description:**
 
-- Chuẩn bị ảnh đúng món, mapping theo ID/trường ảnh đã thống nhất với Khang; không tạo nguồn sản phẩm riêng.
+- Chuẩn bị ảnh đúng món, mapping theo ID/trường ảnh sản phẩm; không tạo nguồn sản phẩm riêng.
 - Chuẩn hóa component ảnh/thẻ món theo theme NEXORA cyan–tím–đen của S1-U-1, gồm crop, tải ảnh, fallback và nội dung dễ đọc.
-- Áp dụng Home/menu/giỏ/chi tiết kết quả, bàn giao component cho Khang tích hợp vòng quay; kiểm tra ảnh hỏng, món mới và mobile.
+- Áp dụng Home/menu/giỏ/chi tiết kết quả và phần hiển thị ảnh của teaser/vòng quay; kiểm tra ảnh hỏng, món mới và mobile. Logic vòng quay/checkout giữ phạm vi S2-K-3.
 
-**Dependencies:** `S1-U-1`, `S1-K-1`. Chốt với Khang trường ảnh và cách cung cấp URL/asset; không chờ hoàn tất thanh toán để làm phần trình bày.
+**Dependencies:** `S1-U-1`, `S1-K-1`. Trường ảnh và URL/asset dùng cùng sản phẩm do Khang sở hữu; không chờ hoàn tất thanh toán để làm phần trình bày.
 
-**Căn cứ và nơi bắt đầu:** `frontend/src/client/shared/ClientUI.jsx` đang vẽ `FoodArt` bằng emoji `productArt` trong `demoData.js`; teaser/vòng quay cũng dùng emoji. Xem các nơi gọi `FoodArt`, không tạo bộ ảnh/tên món riêng lệch với sản phẩm.
+**Căn cứ và nơi bắt đầu:** trước SCRUM-34, `frontend/src/client/shared/ClientUI.jsx` vẽ `FoodArt` bằng emoji `productArt` trong `demoData.js`; teaser/vòng quay cũng dùng emoji. Bản triển khai local đã tách `frontend/src/shared/food/FoodArt.jsx` dùng URL ảnh và ô thay thế, áp dụng admin/Home/menu/giỏ/teaser/vòng quay/chi tiết kết quả; bảng asset tại [nexora-menu-assets.json](../docs/nexora-menu-assets.json). Backend đã có `Products.ImageUrl`, API/form quản lý ảnh và migration mới; bộ kiểm tra SQL riêng xác minh lưu/đọc/xóa ảnh. Theo yêu cầu tiếp tục ngày 17/11/2026, DB `localhost / CyberManagement_Dev` đã được áp đủ 15 migration và nạp 7 danh mục/62 sản phẩm với giá/ảnh đã chốt, tồn mới bằng 0. Script [NexoraMenuSeed.sql](../Backend/database/NexoraMenuSeed.sql) nạp lại không ghi đè sản phẩm đã có. Xem các nơi gọi `FoodArt`, không tạo nguồn sản phẩm riêng lệch với API.
 
 **Done khi:**
 
-- [ ] **Gắn ảnh đúng sản phẩm.** Chuẩn bị ảnh khớp từng món trong bộ demo, có mapping theo ID/trường ảnh rõ ràng; thống nhất đường dẫn/URL với Khang. Khang sở hữu entity/API/form dữ liệu sản phẩm cần bổ sung; Phúc sở hữu ảnh và component hiển thị, không tạo API ảnh riêng trùng việc.
+- [ ] **Gắn ảnh đúng sản phẩm.** Chuẩn bị ảnh khớp từng món trong bộ menu đã chốt tại [menu NEXORA](../docs/nexora-menu.md), đối chiếu với sản phẩm SQL khi tích hợp và có mapping theo ID/trường ảnh rõ ràng. Khang (Trưởng nhóm) sở hữu entity/API/form sản phẩm lẫn ảnh và component hiển thị, không tạo API ảnh riêng trùng việc.
 - [ ] **Chuẩn hóa thẻ ảnh món.** Thẻ dùng token NEXORA cyan–tím–đen từ S1-U-1. Ảnh giữ tỉ lệ, kích thước/crop nhất quán và tên/giá dễ đọc; có fallback khi thiếu/tải lỗi, không gây vòng lặp lỗi; tải ảnh phù hợp kích thước, không làm layout nhảy. Có mô tả ảnh phù hợp; giữ nút, tồn, giá và hành vi giỏ hiện có.
-- [ ] **Áp dụng cùng bộ ảnh vào các điểm hiển thị.** Home/menu/giỏ/chi tiết kết quả dùng chung component hoặc quy ước; Phúc bàn giao component và asset, Khang nối vào teaser/vòng quay/kết quả trong S2-K-3. Kiểm tra ảnh đúng món, URL hỏng, danh sách dài, mobile và món mới chưa có ảnh; build và các luồng gọi món bị ảnh hưởng đạt, có ảnh trước–sau.
+- [ ] **Áp dụng cùng bộ ảnh vào các điểm hiển thị.** Home/menu/giỏ/teaser/vòng quay/chi tiết kết quả dùng chung component hoặc quy ước; Khang (Trưởng nhóm) thực hiện phần ảnh, còn nghiệp vụ vòng quay/checkout nghiệm thu trong S2-K-3. Kiểm tra ảnh đúng món, URL hỏng, danh sách dài, mobile và món mới chưa có ảnh; build và các luồng gọi món bị ảnh hưởng đạt, có ảnh trước–sau.
 
 **Ranh giới:** Task này nghiệm thu ảnh/component/menu và bàn giao giao diện dùng chung. Việc hoàn tất vòng quay/checkout là phần nghiệm thu của Khang ở S2-K-3, tránh hai Task chờ nhau hoặc cùng sửa state/animation.
 
-## Sprint 3 — 10–15/11: hoàn thành chức năng
+## Sprint 3 — sprint cuối: tích hợp, hồi quy và bàn giao
 
-Cuối ngày 15/11 hoàn thành chức năng bắt buộc, có đánh giá ML và demo hai máy để bàn giao sang hồi quy S4. Việc chưa đạt giữ trạng thái thật, không đổi thành tính năng tùy chọn.
+**Quyết định gộp Sprint 3 + Sprint 4 ngày 01/12/2026.** Gộp 24 task cũ (S3-*, S4-*) thành **10 task**, mỗi người 2 task. Mã S3 trong phần này là **mã kế hoạch mới**, không phải Jira key; mã ở dòng "Gộp từ" là mã của file gốc để tra cứu. Mã S1/S2 không thay đổi. Giữ nguyên phạm vi nghiệp vụ và checklist nghiệm thu của task gốc: gộp thẻ để giảm số lần nghiệm thu riêng, không tự giảm khối lượng code hay phạm vi.
 
-### Đại — Hoàn thiện quyền, giải đấu và UI voucher
+Lịch baseline 10–19/11 đã qua. Thời gian thực hiện: từ ngày bắt đầu sprint cuối đến deadline nộp đồ án do Trưởng nhóm chốt; không tự đặt ngày kết thúc mới. Không có task slide báo cáo trong sprint này.
 
-Assignee: **Đại**. Reviewer: **Trưởng nhóm**. Phối hợp: Minh; Phúc đối chiếu ML/đội, Trường đối chiếu voucher.
+Reviewer: **Trưởng nhóm** (Khang). Giữ owner module và quyền duyệt cuối như backlog gốc.
 
-#### S3-D-1 — Complete-Tournament-Lifecycle-Team-Confirmation
+### Đại — Quyền, giải đấu, voucher và bản nộp
+
+Assignee: **Đại**. Reviewer: **Trưởng nhóm**.
+
+#### S3-D-1 — Finalize-Auth-Staff-Tournaments-Vouchers
+
+**Gộp từ (mã gốc):** S3-D-1, S3-D-2, S3-D-3, S4-D-1.
 
 **Description:**
 
 - Hoàn thiện trạng thái giải, đăng ký/hủy và các điều kiện hợp lệ tại API.
 - Kiểm tra và lưu đội từ đề xuất ML cùng model version/input snapshot; bảo vệ đội đã chốt và đồng bộ kết quả hai máy.
+- Hoàn thiện form tài khoản/nhân viên, bỏ placeholder auth và nối toàn bộ thao tác bắt buộc vào API.
+- Hoàn thiện UI voucher với validation/lỗi rule, hết hạn và thay đổi đồng thời; kiểm tra quyền/khóa/đổi mật khẩu ở server.
+- Kiểm tra truy cập endpoint trái quyền/khác tài khoản và các trạng thái đăng ký trùng/đã đóng.
+- Chạy đề xuất/xác nhận đội và đồng bộ giải/voucher trên hai máy; ghi bằng chứng, sửa lỗi trong phạm vi và kiểm tra lại.
+- Chạy ma trận admin/staff/client cho auth, nhân viên, khóa/đổi mật khẩu và truy cập chéo.
+- Hồi quy đăng ký/hủy/đóng giải, đề xuất/xác nhận đội và UI voucher; đối chiếu SQL/hai máy, sửa và kiểm tra lại lỗi chặn.
 
-**Dependencies:** `S2-D-2`, `S2-D-4`, `S3-P-2`
+**Dependencies:** `S2-D-1`, `S2-D-2`, `S2-D-3`, `S2-D-4`; nhận rule voucher từ `S3-T-1` (mới) và contract/model suy luận từ `S3-P-2` (mới). Bàn giao API xác nhận/lưu đội sớm cho Phúc; cùng kiểm tra ML và realtime khi tích hợp, không chờ hai task Done lẫn nhau.
 
 **Done khi:**
 
 - [ ] **Hoàn thiện vòng đời giải và đăng ký/hủy.** Admin/client dùng API cho các trạng thái/đăng ký/hủy đúng policy; xử lý trùng, hết hạn, giải đóng và điều kiện đủ người/đội.
 - [ ] **Xác nhận và lưu đội từ đề xuất ML.** Kiểm tra danh sách/quyền ở server, lưu đội cùng model version/input snapshot; gọi lại đề xuất không ghi đè đội chốt; hai máy cùng kết quả sau commit.
-
-**Gom từ mã cũ:** `S3-D-01`, `S3-D-02`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-#### S3-D-2 — Complete-Account-Staff-Voucher-Forms
-
-**Description:**
-
-- Hoàn thiện form tài khoản/nhân viên, bỏ placeholder auth và nối toàn bộ thao tác bắt buộc vào API.
-- Hoàn thiện UI voucher với validation/lỗi rule, hết hạn và thay đổi đồng thời; kiểm tra quyền/khóa/đổi mật khẩu ở server.
-
-**Dependencies:** `S2-D-1`, `S2-D-3`, `S3-T-1`
-
-**Done khi:**
-
 - [ ] **Hoàn thiện form tài khoản và nhân viên.** Toàn bộ thao tác bắt buộc gọi API, validation/lỗi rõ; bỏ placeholder auth; guard quyền/khóa/đổi mật khẩu hoạt động tại server.
 - [ ] **Hoàn thiện UI voucher và trạng thái lỗi.** Tạo/sửa/hiệu lực/hạn mức phản ánh API; form báo lỗi rule, voucher hết hạn và dữ liệu đổi đồng thời theo policy.
+- [ ] **Kiểm tra quyền chéo tài khoản và realtime giải.** Có kết quả truy cập trực tiếp endpoint trái quyền, đăng ký trùng/đóng, đề xuất/xác nhận đội và đồng bộ giải/voucher hai máy.
+- [ ] **Hồi quy auth, nhân viên và truy cập trái quyền.** Ma trận quyền qua API đủ admin/staff/client, khóa/đổi mật khẩu và truy cập chéo; lỗi chặn được sửa, kiểm tra lại.
+- [ ] **Hồi quy giải đấu, chia đội và UI voucher.** Chạy đủ đăng ký/hủy/đóng giải, đề xuất/xác nhận đội, form voucher; kết quả khớp SQL và hai máy; lỗi đã sửa có bằng chứng.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S3-D-03`, `S3-D-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+#### S3-D-2 — Prepare-Setup-Guide-Final-Demo
 
-#### S3-D-3 — Verify-Access-Control-Tournament-Sync
+**Assignee:** Đại. **Reviewer:** Trưởng nhóm.
+
+**Gộp từ (mã gốc):** S4-D-2.
 
 **Description:**
 
-- Kiểm tra truy cập endpoint trái quyền/khác tài khoản và các trạng thái đăng ký trùng/đã đóng.
-- Chạy đề xuất/xác nhận đội và đồng bộ giải/voucher trên hai máy; ghi bằng chứng, sửa lỗi trong phạm vi và kiểm tra lại.
+- Tổng hợp cấu hình, cách cài/chạy frontend/API/SQL/model và giới hạn thật, rà secret trước bàn giao.
+- Cùng các owner diễn tập toàn hệ thống trên bản nộp, lưu bằng chứng và danh sách đạt/chưa đạt; nhờ người khác làm theo hướng dẫn.
+- Phạm vi chỉ gồm hướng dẫn kỹ thuật, bản nộp và demo; không bao gồm slide báo cáo.
 
-**Dependencies:** `S3-D-1`, `S3-D-2`
+**Dependencies:** `S3-D-1`, `S3-K-2`, `S3-M-2`, `S3-P-1`, `S3-P-2`, `S3-T-2` (mã mới): dùng kết quả kiểm thử, cấu hình và gói bàn giao của các owner. Có thể soạn hướng dẫn trước; diễn tập cuối trên bản tích hợp.
 
 **Done khi:**
 
-- [ ] **Kiểm tra quyền chéo tài khoản và realtime giải.** Có kết quả truy cập trực tiếp endpoint trái quyền, đăng ký trùng/đóng, đề xuất/xác nhận đội và đồng bộ giải/voucher hai máy.
+- [ ] **Hoàn thiện cấu hình và hướng dẫn khởi chạy.** Rà cấu hình/secret, cách cài/chạy frontend/API/SQL/model; người khác làm theo được, giới hạn được ghi đúng.
+- [ ] **Diễn tập bản nộp và chốt danh sách lỗi.** Có kịch bản toàn hệ thống, bằng chứng và danh sách đạt/chưa đạt; các owner cùng demo, không ghi provider giả lập thành tích hợp thật.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S3-D-05`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+### Minh — Ví, ZaloPay và đối soát
 
-### Minh — Hoàn thiện ví, gateway và đối soát
+Assignee: **Minh**. Reviewer: **Trưởng nhóm**.
 
-Assignee: **Minh**. Reviewer: **Trưởng nhóm**. Phối hợp: Trường; Đại đối chiếu quyền, Khang đối chiếu hoàn tiền đơn.
+#### S3-M-1 — Finalize-Wallet-Debits-Refunds
 
-#### S3-M-1 — Complete-Wallet-Debits-Refunds
+**Gộp từ (mã gốc):** S3-M-1, S4-M-1 (phần ví).
 
 **Description:**
 
 - Hoàn thiện hồ sơ, tìm/lọc và lịch sử ví dùng API với validation/quyền sở hữu.
 - Nối debit/refund từ phiên/đơn, đối chiếu ledger từng nguồn và bàn giao xử lý hoàn gateway theo policy cho Khang.
+- Hồi quy nạp tại quầy, debit/refund, thiếu tiền, retry và ledger/số dư.
 
-**Dependencies:** `S2-M-1`, `S2-M-3`
+**Dependencies:** `S2-M-1`, `S2-M-3`; bàn giao điểm gọi debit/refund, ledger và policy hoàn gateway đã chốt cho Khang/Phúc trước khi hồi quy liên module.
 
 **Done khi:**
 
 - [ ] **Hoàn thiện hồ sơ, bộ lọc và lịch sử ví.** Các màn hình khách/ví dùng API, tìm/lọc và lịch sử đầy đủ; sửa hồ sơ có validation và quyền đúng tài khoản.
 - [ ] **Hoàn thiện trừ/hoàn tiền từ phiên và đơn.** Ledger đối chiếu từng nguồn; không âm ví, không debit/refund hai lần; cung cấp policy và xử lý hoàn gateway đã chốt cho Khang.
+- [ ] **Hồi quy nạp tại quầy, ví và hoàn tiền.** Thành công/thất bại/lặp/thiếu tiền đều có kết quả; ledger/số dư đúng và lỗi chặn được kiểm tra lại.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S3-M-01`, `S3-M-02`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+#### S3-M-2 — Finalize-ZaloPay-Reconciliation-Handoff
 
-#### S3-M-2 — Harden-ZaloPay-Callback-Recovery
+**Gộp từ (mã gốc):** S3-M-2, S3-M-3, S4-M-1 (gateway/đối soát), S4-M-2.
 
 **Description:**
 
 - Xử lý callback trễ/lặp, sai chữ ký/ID/số tiền và query đồng thời cho TopUp/Order.
 - Phục hồi từ trạng thái đã lưu khi restart; kiểm tra callback/query cạnh tranh và bảo đảm không ghi nhận tiền hai lần.
+- Cùng Khang chạy hết hạn giữ chỗ, hủy/hoàn và callback thành công muộn theo policy đã chốt.
+- Đối soát ví–ledger–gateway–đơn, quyền và realtime; thu bằng chứng nạp ví/checkout sandbox chính thức đã che secret.
+- Chạy ZaloPay sandbox TopUp/Order, callback sai/lặp/trễ, query, restart và provider lỗi.
+- Đối soát ví–ledger–gateway–đơn/chứng từ cho thành công/hủy/hoàn/hết hạn; sửa và kiểm tra lại khoản lệch/lặp.
+- Bàn giao cấu hình sandbox, cách chạy nạp ví/checkout và cách xử lý chờ/lỗi.
+- Chuẩn bị log đã che secret và kịch bản để thành viên khác chạy lại; xác nhận cấu hình chỉ trỏ sandbox.
 
-**Dependencies:** `S2-M-3`
+**Dependencies:** `S2-M-3`; `S3-M-1` (mới) bàn giao ví/ledger. Bàn giao callback/query và kết quả xác minh gateway sớm cho `S3-K-1` (mới); sau đó nhận kết quả hủy/hoàn/hết hạn và bảng đối chiếu đơn từ Khang để nghiệm thu chung. Không chặn triển khai bằng trạng thái Done của task đối ứng.
 
 **Done khi:**
 
 - [ ] **Xử lý callback trễ/lặp và truy vấn đồng thời.** TopUp/Order xử lý sai chữ ký/số tiền, callback trễ/lặp, query đồng thời và restart từ trạng thái lưu; không ghi nhận tiền hai lần.
-
-**Gom từ mã cũ:** `S3-M-03`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-#### S3-M-3 — Reconcile-Expired-Cancelled-Payments
-
-**Description:**
-
-- Cùng Khang chạy hết hạn giữ chỗ, hủy/hoàn và callback thành công muộn theo policy đã chốt.
-- Đối soát ví–ledger–gateway–đơn, quyền và realtime; thu bằng chứng nạp ví/checkout sandbox chính thức đã che secret.
-
-**Dependencies:** `S3-K-1`, `S3-M-1`, `S3-M-2`
-
-**Done khi:**
-
 - [ ] **Kiểm tra gateway với đơn hết hạn/hủy.** Phối hợp Khang tái hiện hết hạn giữ chỗ/callback thành công muộn/hủy/hoàn; tiền được đối soát đúng policy, không tự giao món hết tồn.
 - [ ] **Đối soát ví và thu bằng chứng sandbox.** Số dư–ledger–gateway–đơn khớp; quyền dữ liệu/realtime đúng; có bằng chứng nạp ví và checkout sandbox thật đã che secret.
+- [ ] **Hồi quy ZaloPay cho nạp ví và checkout.** Có sandbox chính thức cho cả hai mục đích; kiểm tra callback sai/lặp/trễ, query, restart và provider lỗi; redirect không tự ghi có.
+- [ ] **Đối soát bộ dữ liệu nghiệm thu.** Đối chiếu ví–ledger–gateway–đơn/chứng từ, kể cả hoàn/hết hạn; không có khoản trùng hoặc chênh chưa giải thích.
+- [ ] **Bàn giao cấu hình và kịch bản sandbox.** Hướng dẫn tái hiện, trạng thái lỗi/chờ và log che secret; cấu hình chỉ sandbox; người khác chạy lại được.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S3-M-04`, `S3-M-05`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+### Phúc — Phiên, realtime, OP.GG và ML
 
-### Phúc — Hoàn thiện ML, phiên và realtime
+Assignee: **Phúc**. Reviewer: **Trưởng nhóm**.
 
-Assignee: **Phúc**. Reviewer: **Trưởng nhóm**. Phối hợp: Đại; Minh đối chiếu tiền giờ.
+#### S3-P-1 — Finalize-Sessions-Dashboard-Realtime
 
-#### S3-P-1 — Complete-Dashboard-Session-Recovery
+**Gộp từ (mã gốc):** S3-P-1, S3-P-3 (realtime), S4-P-1 (máy/phiên/Home/LAN), S4-P-2 (LAN).
 
 **Description:**
 
 - Nối Home/dashboard với dữ liệu máy, phiên, ví, đơn và giải từ API, xử lý loading/lỗi/empty.
 - Hoàn thiện tiền giờ, hết tiền, đóng phiên, bảo trì và restart; kiểm tra không mất phiên, không thu lặp/nhân đôi chứng từ.
+- Đo và sửa realtime máy/phiên, ví, đơn/tồn, giải/đội, voucher trên hai máy; kiểm tra reconnect/refetch và quyền nhận event.
+- Đo 10 lượt mỗi luồng realtime trên hai máy LAN, thử mất kết nối/reconnect/restart và quyền nhận event.
+- Bàn giao IP/cổng/CORS, hướng dẫn chạy hai máy và xử lý lỗi kết nối để người khác tái hiện.
+- Hồi quy máy/phiên/Home, API lỗi, hết tiền và responsive; đối chiếu tiền phiên, sửa rồi đo/kiểm tra lại lỗi.
 
-**Dependencies:** `S2-D-2`, `S2-K-3`, `S2-P-1`
+**Dependencies:** `S2-D-2`, `S2-K-3`, `S2-P-1`; nhận dữ liệu/event từ `S3-D-1`, `S3-K-2`, `S3-M-2`, `S3-T-1`, `S3-P-2` (mã mới) khi từng luồng sẵn sàng; phối hợp Minh về phí phiên. Kiểm tra LAN sau tích hợp từng module.
 
 **Done khi:**
 
 - [ ] **Hoàn thiện Home/dashboard từ các API.** Máy, phiên, ví/đơn/giải liên quan hiển thị từ nguồn thật; loading/lỗi/empty rõ, không nối nửa SQL nửa localStorage.
 - [ ] **Hoàn thiện phiên khi hết tiền và restart.** Tiền giờ/đóng phiên/bảo trì theo policy, restart không mất phiên đã lưu; thu lặp không phát sinh ledger/chứng từ mới.
+- [ ] **Đo và sửa realtime toàn hệ thống.** Máy/phiên, ví, đơn/tồn, giải/đội, voucher có số đo theo mục tiêu 2 giây; reconnect refetch đúng, không lộ event khác quyền.
+- [ ] **Nghiệm thu tốc độ và quyền realtime trên LAN.** Ghi 10 lượt mỗi luồng, mục tiêu tối đa 2 giây; thử mất/kết nối/restart, không F5 hoặc lộ event khác quyền; sửa và đo lại phần lỗi.
+- [ ] **Bàn giao cấu hình và hướng dẫn LAN.** Có IP/cổng/CORS/cách chạy API/frontend và kết nối hai máy; hướng dẫn reconnect và sửa lỗi được kiểm tra bởi người khác.
+- [ ] **Hồi quy máy, phiên và Home.** Đủ trạng thái API lỗi, hết tiền/restart và responsive; không mất dữ liệu đã lưu; tiền phiên đối chiếu được.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S3-P-01`, `S3-P-02`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+#### S3-P-2 — Finalize-OPGG-ML-Team-Balancing
 
-#### S3-P-2 — Improve-OPGG-Data-ML-Quality
+**Gộp từ (mã gốc):** S3-P-2, S3-P-3 (ML), S4-P-1 (OP.GG), S4-P-2 (ML).
 
 **Description:**
 
 - Hoàn thiện refresh/cache/retry giới hạn và nguồn/thời điểm stats OP.GG.
 - Đánh giá model theo tiêu chí S1, so baseline và sửa ràng buộc số người/vai trò; lưu version/input và báo lỗi thiếu dữ liệu đúng thực tế.
+- Tích hợp cùng Đại luồng đề xuất–xác nhận–lưu–xem lại đội; kiểm tra model lỗi, dự phòng có nhãn và đội đã chốt.
+- Chạy đánh giá ML cuối, đóng gói model/version/train/infer/giới hạn; cùng Đại demo chia đội và các ca thiếu người/dữ liệu, lệch role, model lỗi.
+- Hồi quy OP.GG khi API/provider lỗi và trên giao diện responsive; sửa và kiểm tra lại lỗi.
 
-**Dependencies:** `S2-P-2`, `S2-P-3`
+**Dependencies:** `S2-P-2`, `S2-P-3`; nhận danh sách đăng ký và API xác nhận/lưu đội từ `S3-D-1` (mới); bàn giao contract/model suy luận sớm cho Đại. Phối hợp `S3-P-1` (mới) để chạy hai máy; nghiệm thu chung thay vì đợi các task Done lẫn nhau.
 
 **Done khi:**
 
 - [ ] **Hoàn thiện OP.GG refresh, cache và lỗi.** Stats có nguồn/thời điểm; thiếu/lỗi/retry có giới hạn theo contract; không biến dữ liệu vắng thành chỉ số giả.
 - [ ] **Hoàn thiện chất lượng và ràng buộc chia đội ML.** Đánh giá theo chỉ số/ngưỡng S1, báo cáo so baseline; đội đúng số lượng/vai trò, không trùng/bỏ sót; lưu được version/input và lỗi thiếu dữ liệu rõ.
-
-**Gom từ mã cũ:** `S3-P-03`, `S3-P-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-#### S3-P-3 — Verify-ML-Flow-Realtime-Sync
-
-**Description:**
-
-- Tích hợp cùng Đại luồng đề xuất–xác nhận–lưu–xem lại đội; kiểm tra model lỗi, dự phòng có nhãn và đội đã chốt.
-- Đo và sửa realtime máy/phiên, ví, đơn/tồn, giải/đội, voucher trên hai máy; kiểm tra reconnect/refetch và quyền nhận event.
-
-**Dependencies:** `S3-D-1`, `S3-K-2`, `S3-M-3`, `S3-P-1`, `S3-P-2`, `S3-T-1`
-
-**Done khi:**
-
 - [ ] **Tích hợp ML chia đội với Đại và kiểm tra hai máy.** Đề xuất–xác nhận–lưu–xem lại hoạt động; model lỗi và chia dự phòng có nhãn; gọi lại không đổi đội đã chốt; có bằng chứng demo.
-- [ ] **Đo và sửa realtime toàn hệ thống.** Máy/phiên, ví, đơn/tồn, giải/đội, voucher có số đo theo mục tiêu 2 giây; reconnect refetch đúng, không lộ event khác quyền.
+- [ ] **Đánh giá cuối và đóng gói ML chia đội.** Chạy bộ đánh giá và ca thiếu người/dữ liệu, lệch role, model lỗi; bàn giao version/model/cách train/infer/giới hạn; demo cùng Đại hai máy và ghi kết quả thật.
+- [ ] **Hồi quy OP.GG.** Kiểm tra API/provider lỗi, responsive và dữ liệu đã lưu; lỗi được sửa và kiểm tra lại.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S3-P-05`, `S3-P-06`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+### Khang (Trưởng nhóm) — Đơn, menu và kịch bản demo
 
-### Khang — Hoàn thiện đơn, voucher và gợi ý món
+Assignee: **Khang (Trưởng nhóm)**. Reviewer: **Trưởng nhóm**.
 
-Assignee: **Khang**. Reviewer: **Trưởng nhóm**. Phối hợp: Trường; Minh đối chiếu tiền/gateway.
+#### S3-K-1 — Finalize-Orders-Payments-Vouchers
 
-#### S3-K-1 — Handle-Order-Cancellation-Concurrency
+**Gộp từ (mã gốc):** S3-K-1, S4-K-1.
 
 **Description:**
 
 - Hoàn thiện hủy món/đơn, thu tiền mặt, hoàn ví/tồn/lượt và chứng từ theo trạng thái/policy.
 - Xử lý hết hạn giữ chỗ, hủy gateway và callback muộn gắn đúng payment.
 - Kiểm tra hai request tranh tồn/lượt cuối, lỗi giữa transaction và retry; đối chiếu tiền/tồn/lượt không ghi nhận hai lần.
+- Hồi quy đặt/hủy/thu/hoàn với ví, tiền mặt, ZaloPay và voucher xuyên UI–API–SQL.
+- Kiểm tra tranh tồn/lượt cuối, double click, retry, sửa giá và lỗi giữa transaction; sửa và kiểm tra lại lỗi chặn.
+- Lập bảng đối chiếu đơn–ví–tồn–chứng từ, gồm thành công/hủy/hoàn/hết hạn để Minh/Trường dùng chung.
 
-**Dependencies:** `S2-K-2`, `S2-K-3`, `S3-M-1`, `S3-M-2`, `S3-T-1`
+**Dependencies:** `S2-K-2`, `S2-K-3`; nhận điểm gọi ví từ `S3-M-1`, callback/query từ `S3-M-2`, tồn/voucher từ `S3-T-1` (mã mới). Bàn giao API hủy/hoàn cho `S3-K-2`; hồi quy UI sau khi menu/giỏ tích hợp được. Cùng Minh/Trường đối soát, không chờ task đối ứng Done mới bắt đầu.
 
 **Done khi:**
 
 - [ ] **Hoàn thiện hủy món/đơn và hoàn ví/tồn/lượt.** Hủy theo trạng thái/policy, thu tiền mặt rõ; ví/tồn/lượt voucher/chứng từ cập nhật nhất quán; khách không tự phê duyệt hoàn tiền.
 - [ ] **Hoàn thiện hết hạn và hủy checkout gateway.** Giải phóng giữ tồn/lượt voucher đúng hạn, xử lý callback muộn theo policy; hủy/hoàn gắn đúng payment và không thu/hoàn hai lần.
 - [ ] **Kiểm tra tranh tồn và lượt voucher cuối.** Hai request tranh cùng tồn/lượt, lỗi giữa transaction và retry không gây âm tồn/vượt hạn mức/đơn trùng; có kết quả API/DB.
+- [ ] **Hồi quy đặt/hủy/thu/hoàn các phương thức.** Ví/tiền mặt/ZaloPay cùng voucher hoạt động từ UI tới SQL; hủy từng món/đơn đúng policy và lỗi chặn đã sửa.
+- [ ] **Hồi quy tranh tồn, voucher và gửi lặp.** Hai request tranh lượt/tồn cuối, double click, retry, sửa giá và lỗi giữa transaction không làm sai tiền/tồn/lượt; có kết quả kiểm tra lại.
+- [ ] **Đối chiếu đơn với ví/tồn/chứng từ.** Bảng đối chiếu gồm thành công/hủy/hoàn/hết hạn, giữ snapshot tiền/giảm; dữ liệu dùng được cho Minh/Trường đối soát.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S3-K-01`, `S3-K-03`, `S3-K-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+#### S3-K-2 — Finalize-Menu-Cart-Ordering-Demo
 
-#### S3-K-2 — Complete-Menu-Cart-Invoice-Consistency
+**Gộp từ (mã gốc):** S3-K-2, S4-K-2.
 
 **Description:**
 
 - Hoàn thiện tìm/lọc, gợi ý, giỏ và chặn thao tác sai trạng thái/gửi lặp trên desktop/mobile.
 - Đối chiếu đơn–hóa đơn–event admin/client, chạy đủ gợi ý → checkout → hủy/hoàn.
-- Hồi quy ảnh món/component của Phúc và vòng quay sau tích hợp, kiểm tra món được chọn, kết quả và món vào giỏ khớp nhau.
+- Hồi quy ảnh món/component của Trưởng nhóm và vòng quay sau tích hợp, kiểm tra món được chọn, kết quả và món vào giỏ khớp nhau.
+- Chuẩn bị bộ menu demo có chủ đích và kịch bản khách–admin dựa trên API thật.
+- Chạy gợi ý/giỏ/tìm/lọc/mobile và ghi bằng chứng admin nhận đơn, khách nhận trạng thái sau cập nhật.
 
-**Dependencies:** `S2-K-3`, `S3-K-1`, `S3-T-2`
+**Dependencies:** `S2-K-3`, `S2-U-1`; nhận API hủy/hoàn từ `S3-K-1` và đọc/in/xuất hóa đơn từ `S3-T-1` (mã mới). Bàn giao UI đặt món để S3-K-1 hồi quy xuyên UI–API–SQL; chốt dữ liệu demo sau kiểm thử chung.
 
 **Done khi:**
 
 - [ ] **Hoàn thiện menu, tìm/lọc, gợi ý và giỏ hàng.** Đủ hành vi hiện có trên desktop/mobile; snapshot giá/giảm được giữ; chặn thao tác sai trạng thái và gửi lặp.
 - [ ] **Đối chiếu đơn, hóa đơn và event admin/client.** Tổng thu/hoàn khớp snapshot; hai vai trò xem cùng trạng thái sau commit; luồng gợi ý → checkout → hủy/hoàn được chạy đủ.
 - [ ] **Kiểm tra lại ảnh món và vòng quay sau tích hợp.** Dùng ảnh/component đã bàn giao ở S2-U-1, chạy các trạng thái quay/chọn/thử lại/đóng kết quả trên desktop/mobile; món ở vùng chọn khớp kết quả và món được thêm vào giỏ. Ghi lỗi còn lại vào cùng Task, không tạo thẻ frontend trùng chỉ để rà lại.
+- [ ] **Chuẩn bị menu và kịch bản khách–admin.** Dữ liệu demo có chủ đích, gợi ý/giỏ/tìm/lọc/mobile chạy được; có bằng chứng admin nhận đơn và khách nhận trạng thái; không thay nguồn API bằng mock.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S3-K-02`, `S3-K-05`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+### Trường — Kho, chứng từ, voucher, báo cáo và DB
 
-### Trường — Hoàn thiện kho, hóa đơn, báo cáo, voucher
+Assignee: **Trường**. Reviewer: **Trưởng nhóm**.
 
-Assignee: **Trường**. Reviewer: **Trưởng nhóm**. Phối hợp: Khang; Minh đối chiếu số liệu tiền.
+#### S3-T-1 — Finalize-Inventory-Invoices-Vouchers
 
-#### S3-T-1 — Complete-Inventory-Voucher-Lifecycle
+**Gộp từ (mã gốc):** S3-T-1, S3-T-2, S4-T-1 (kho/hóa đơn/voucher).
 
 **Description:**
 
 - Hoàn thiện nhập/điều chỉnh/lịch sử/lọc kho và truy vết biến động từ đơn.
 - Hoàn thiện CRUD/áp/giữ/hoàn lượt voucher, kiểm tra ngày, làm tròn, ngưỡng và hạn mức đồng thời; bàn giao test biên cho Đại/Khang.
+- Hoàn thiện danh sách/chi tiết/tìm/lọc/in/xuất hóa đơn admin/client theo hành vi hiện có.
+- Kiểm tra quyền dữ liệu và snapshot tiền/giảm sau khi sản phẩm hoặc voucher bị sửa; đối chiếu màn hình, bản in và bản xuất.
+- Hồi quy kho/hóa đơn/voucher với lọc/in/xuất, ngày, giảm/hoàn/hạn mức và quyền; sửa và kiểm tra lại lỗi.
 
-**Dependencies:** `S2-T-1`, `S2-T-3`
+**Dependencies:** `S2-T-1`, `S2-T-2`, `S2-T-3`; bàn giao rule kho/voucher và API chứng từ sớm cho `S3-D-1`, `S3-K-1`, `S3-K-2` (mã mới). Hồi quy sau khi có giao dịch đơn/phiên thực; phối hợp Minh/Phúc/Khang.
 
 **Done khi:**
 
 - [ ] **Hoàn thiện quản lý và lịch sử kho.** Đủ nhập/điều chỉnh/lịch sử/lọc như demo, nguồn SQL và quyền server; biến động liên quan đơn truy ngược được.
 - [ ] **Hoàn thiện voucher và hoàn lượt khi hủy.** Rule CRUD/áp/giữ/hoàn lượt xử lý đồng thời; ngày, làm tròn, min order, tổng/theo khách đúng policy; có test biên cho Đại/Khang tích hợp.
-
-**Gom từ mã cũ:** `S3-T-01`, `S3-T-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-#### S3-T-2 — Complete-Invoice-Filters-Print-Export
-
-**Description:**
-
-- Hoàn thiện danh sách/chi tiết/tìm/lọc/in/xuất hóa đơn admin/client theo hành vi hiện có.
-- Kiểm tra quyền dữ liệu và snapshot tiền/giảm sau khi sản phẩm hoặc voucher bị sửa; đối chiếu màn hình, bản in và bản xuất.
-
-**Dependencies:** `S2-T-2`
-
-**Done khi:**
-
 - [ ] **Hoàn thiện hóa đơn admin/client, in và xuất.** Chi tiết/tìm/lọc/in/xuất đủ hành vi hiện có, đúng quyền; giá/giảm không đổi theo sản phẩm/voucher sửa sau đó.
+- [ ] **Hồi quy kho, hóa đơn và voucher.** Có ca lọc/in/xuất, ngày/giảm/hoàn/hạn mức và quyền; số liệu tính đúng policy, lỗi chặn được sửa và kiểm tra lại.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S3-T-02`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+#### S3-T-2 — Finalize-Revenue-Database-Handoff
 
-#### S3-T-3 — Complete-Revenue-Reports-Schema-Docs
+**Gộp từ (mã gốc):** S3-T-3, S4-T-1 (báo cáo/đối soát), S4-T-2.
 
 **Description:**
 
 - Hoàn thiện lọc ngày, bảng và biểu đồ doanh thu từ cùng số liệu API, phân biệt nguồn thu/giảm/hoàn/nạp ví.
 - Đối chiếu giao dịch đơn/phiên/hoàn, cập nhật DBML/SQL theo migrations và bàn giao bảng giải thích số liệu.
+- Đối chiếu doanh thu–tiền–tồn với đơn/phiên/hoàn/ledger, không đếm nạp ví là doanh thu; sửa và kiểm tra lại lỗi, bàn giao bảng nguồn số liệu.
+- Chạy migrations/seed trên SQL Server thử mới và kiểm tra dữ liệu demo/luồng đọc.
+- Bàn giao ERD/DBML/SQL khớp migrations, seed, hướng dẫn cấu hình/reset DB thử và bảng đối chiếu được các owner xác nhận.
+- Hồi quy báo cáo với bộ lọc, ngày, giảm/hoàn, quyền và các hành vi in/xuất nếu thuộc phạm vi hiện có; sửa và kiểm tra lại lỗi.
 
-**Dependencies:** `S2-T-4`, `S3-K-2`, `S3-P-1`, `S3-T-1`, `S3-T-2`
+**Dependencies:** `S2-T-4`; nhận số liệu đơn từ `S3-K-1`, `S3-K-2`, phiên từ `S3-P-1`, kho/voucher/chứng từ từ `S3-T-1`, ledger/gateway từ `S3-M-1`, `S3-M-2` (mã mới). Có thể chuẩn bị báo cáo và DB thử trước; đối chiếu cuối sau khi các luồng có giao dịch thực.
 
 **Done khi:**
 
 - [ ] **Hoàn thiện báo cáo và biểu đồ doanh thu.** Bộ lọc/khoảng ngày/bảng/biểu đồ dùng cùng số liệu API; nguồn thu, giảm/hoàn và nạp ví tách đúng policy.
 - [ ] **Đối chiếu báo cáo và cập nhật schema mô tả.** Số liệu khớp giao dịch đơn/phiên/hoàn; DBML/SQL cập nhật theo migration; có bảng đối chiếu để nhóm giải thích khi demo.
-
-**Gom từ mã cũ:** `S3-T-03`, `S3-T-05`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-## Sprint 4 — 15–19/11: hồi quy và bàn giao
-
-Hồi quy, sửa lỗi, kiểm tra DB mới/LAN/provider và đóng gói. Lỗi cần theo dõi riêng có thể tạo Bug liên kết với Task; không tạo thêm thẻ chỉ để tách các bước kiểm tra nhỏ.
-
-### Đại — Quyền, giải đấu và bản nộp
-
-Assignee: **Đại**. Reviewer: **Trưởng nhóm**. Phối hợp: Minh; Phúc đối chiếu phần ML/giải.
-
-#### S4-D-1 — Regress-Auth-Tournaments-Admin-UI
-
-**Description:**
-
-- Chạy ma trận admin/staff/client cho auth, nhân viên, khóa/đổi mật khẩu và truy cập chéo.
-- Hồi quy đăng ký/hủy/đóng giải, đề xuất/xác nhận đội và UI voucher; đối chiếu SQL/hai máy, sửa và kiểm tra lại lỗi chặn.
-
-**Dependencies:** `S3-D-2`, `S3-D-3`, `S3-P-3`
-
-**Done khi:**
-
-- [ ] **Hồi quy auth, nhân viên và truy cập trái quyền.** Ma trận quyền qua API đủ admin/staff/client, khóa/đổi mật khẩu và truy cập chéo; lỗi chặn được sửa, kiểm tra lại.
-- [ ] **Hồi quy giải đấu, chia đội và UI voucher.** Chạy đủ đăng ký/hủy/đóng giải, đề xuất/xác nhận đội, form voucher; kết quả khớp SQL và hai máy; lỗi đã sửa có bằng chứng.
-
-**Gom từ mã cũ:** `S4-D-01`, `S4-D-02`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-#### S4-D-2 — Prepare-Setup-Guide-Final-Demo
-
-**Description:**
-
-- Tổng hợp cấu hình, cách cài/chạy frontend/API/SQL/model và giới hạn thật, rà secret trước bàn giao.
-- Cùng các owner diễn tập toàn hệ thống trên bản nộp, lưu bằng chứng và danh sách đạt/chưa đạt; nhờ người khác làm theo hướng dẫn.
-
-**Dependencies:** `S4-D-1`, `S4-K-2`, `S4-M-2`, `S4-P-2`, `S4-T-2`
-
-**Done khi:**
-
-- [ ] **Hoàn thiện cấu hình và hướng dẫn khởi chạy.** Rà cấu hình/secret, cách cài/chạy frontend/API/SQL/model; người khác làm theo được, giới hạn được ghi đúng.
-- [ ] **Diễn tập bản nộp và chốt danh sách lỗi.** Có kịch bản toàn hệ thống, bằng chứng và danh sách đạt/chưa đạt; các owner cùng demo, không ghi provider giả lập thành tích hợp thật.
-
-**Gom từ mã cũ:** `S4-D-03`, `S4-D-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-### Minh — Hồi quy ví/ZaloPay và bằng chứng
-
-Assignee: **Minh**. Reviewer: **Trưởng nhóm**. Phối hợp: Trường; Đại đối chiếu quyền/cấu hình.
-
-#### S4-M-1 — Regress-Wallet-ZaloPay-Reconciliation
-
-**Description:**
-
-- Hồi quy nạp tại quầy, debit/refund, thiếu tiền, retry và ledger/số dư.
-- Chạy ZaloPay sandbox TopUp/Order, callback sai/lặp/trễ, query, restart và provider lỗi.
-- Đối soát ví–ledger–gateway–đơn/chứng từ cho thành công/hủy/hoàn/hết hạn; sửa và kiểm tra lại khoản lệch/lặp.
-
-**Dependencies:** `S3-M-3`, `S4-K-1`
-
-**Done khi:**
-
-- [ ] **Hồi quy nạp tại quầy, ví và hoàn tiền.** Thành công/thất bại/lặp/thiếu tiền đều có kết quả; ledger/số dư đúng và lỗi chặn được kiểm tra lại.
-- [ ] **Hồi quy ZaloPay cho nạp ví và checkout.** Có sandbox chính thức cho cả hai mục đích; kiểm tra callback sai/lặp/trễ, query, restart và provider lỗi; redirect không tự ghi có.
-- [ ] **Đối soát bộ dữ liệu nghiệm thu.** Đối chiếu ví–ledger–gateway–đơn/chứng từ, kể cả hoàn/hết hạn; không có khoản trùng hoặc chênh chưa giải thích.
-
-**Gom từ mã cũ:** `S4-M-01`, `S4-M-02`, `S4-M-03`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-#### S4-M-2 — Document-ZaloPay-Sandbox-Handoff
-
-**Description:**
-
-- Bàn giao cấu hình sandbox, cách chạy nạp ví/checkout và cách xử lý chờ/lỗi.
-- Chuẩn bị log đã che secret và kịch bản để thành viên khác chạy lại; xác nhận cấu hình chỉ trỏ sandbox.
-
-**Dependencies:** `S4-M-1`
-
-**Done khi:**
-
-- [ ] **Bàn giao cấu hình và kịch bản sandbox.** Hướng dẫn tái hiện, trạng thái lỗi/chờ và log che secret; cấu hình chỉ sandbox; người khác chạy lại được.
-
-**Gom từ mã cũ:** `S4-M-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-### Phúc — Nghiệm thu ML, LAN và phục hồi
-
-Assignee: **Phúc**. Reviewer: **Trưởng nhóm**. Phối hợp: Đại; từng owner xác nhận event module mình.
-
-#### S4-P-1 — Regress-Sessions-LAN-Realtime
-
-**Description:**
-
-- Đo 10 lượt mỗi luồng realtime trên hai máy LAN, thử mất kết nối/reconnect/restart và quyền nhận event.
-- Hồi quy máy/phiên/Home/OP.GG, API/provider lỗi, hết tiền và responsive; đối chiếu tiền phiên, sửa rồi đo/kiểm tra lại lỗi.
-
-**Dependencies:** `S3-P-1`, `S3-P-2`, `S3-P-3`
-
-**Done khi:**
-
-- [ ] **Nghiệm thu tốc độ và quyền realtime trên LAN.** Ghi 10 lượt mỗi luồng, mục tiêu tối đa 2 giây; thử mất/kết nối/restart, không F5 hoặc lộ event khác quyền; sửa và đo lại phần lỗi.
-- [ ] **Hồi quy máy, phiên, Home và OP.GG.** Đủ trạng thái API/provider lỗi, hết tiền/restart và responsive; không mất dữ liệu đã lưu; tiền phiên đối chiếu được.
-
-**Gom từ mã cũ:** `S4-P-01`, `S4-P-02`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-#### S4-P-2 — Package-ML-Model-LAN-Demo
-
-**Description:**
-
-- Bàn giao IP/cổng/CORS, hướng dẫn chạy hai máy và xử lý lỗi kết nối để người khác tái hiện.
-- Chạy đánh giá ML cuối, đóng gói model/version/train/infer/giới hạn; cùng Đại demo chia đội và các ca thiếu người/dữ liệu, lệch role, model lỗi.
-
-**Dependencies:** `S3-P-3`, `S4-P-1`
-
-**Done khi:**
-
-- [ ] **Bàn giao cấu hình và hướng dẫn LAN.** Có IP/cổng/CORS/cách chạy API/frontend và kết nối hai máy; hướng dẫn reconnect và sửa lỗi được kiểm tra bởi người khác.
-- [ ] **Đánh giá cuối và đóng gói ML chia đội.** Chạy bộ đánh giá và ca thiếu người/dữ liệu, lệch role, model lỗi; bàn giao version/model/cách train/infer/giới hạn; demo cùng Đại hai máy và ghi kết quả thật.
-
-**Gom từ mã cũ:** `S4-P-03`, `S4-P-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-### Khang — Hồi quy đơn/menu/voucher
-
-Assignee: **Khang**. Reviewer: **Trưởng nhóm**. Phối hợp: Trường; Minh đối chiếu thanh toán/hoàn tiền.
-
-#### S4-K-1 — Regress-Orders-Payments-Vouchers
-
-**Description:**
-
-- Hồi quy đặt/hủy/thu/hoàn với ví, tiền mặt, ZaloPay và voucher xuyên UI–API–SQL.
-- Kiểm tra tranh tồn/lượt cuối, double click, retry, sửa giá và lỗi giữa transaction; sửa và kiểm tra lại lỗi chặn.
-- Lập bảng đối chiếu đơn–ví–tồn–chứng từ, gồm thành công/hủy/hoàn/hết hạn để Minh/Trường dùng chung.
-
-**Dependencies:** `S3-K-1`, `S3-K-2`, `S3-M-3`
-
-**Done khi:**
-
-- [ ] **Hồi quy đặt/hủy/thu/hoàn các phương thức.** Ví/tiền mặt/ZaloPay cùng voucher hoạt động từ UI tới SQL; hủy từng món/đơn đúng policy và lỗi chặn đã sửa.
-- [ ] **Hồi quy tranh tồn, voucher và gửi lặp.** Hai request tranh lượt/tồn cuối, double click, retry, sửa giá và lỗi giữa transaction không làm sai tiền/tồn/lượt; có kết quả kiểm tra lại.
-- [ ] **Đối chiếu đơn với ví/tồn/chứng từ.** Bảng đối chiếu gồm thành công/hủy/hoàn/hết hạn, giữ snapshot tiền/giảm; dữ liệu dùng được cho Minh/Trường đối soát.
-
-**Gom từ mã cũ:** `S4-K-01`, `S4-K-02`, `S4-K-03`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-#### S4-K-2 — Prepare-Menu-Data-Ordering-Demo
-
-**Description:**
-
-- Chuẩn bị bộ menu demo có chủ đích và kịch bản khách–admin dựa trên API thật.
-- Chạy gợi ý/giỏ/tìm/lọc/mobile và ghi bằng chứng admin nhận đơn, khách nhận trạng thái sau cập nhật.
-
-**Dependencies:** `S3-K-2`, `S4-K-1`
-
-**Done khi:**
-
-- [ ] **Chuẩn bị menu và kịch bản khách–admin.** Dữ liệu demo có chủ đích, gợi ý/giỏ/tìm/lọc/mobile chạy được; có bằng chứng admin nhận đơn và khách nhận trạng thái; không thay nguồn API bằng mock.
-
-**Gom từ mã cũ:** `S4-K-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-### Trường — DB, báo cáo và gói dữ liệu
-
-Assignee: **Trường**. Reviewer: **Trưởng nhóm**. Phối hợp: Khang; Minh đối chiếu số liệu tiền.
-
-#### S4-T-1 — Regress-Inventory-Invoices-Reports
-
-**Description:**
-
-- Hồi quy kho/hóa đơn/báo cáo/voucher với lọc/in/xuất, ngày, giảm/hoàn/hạn mức và quyền.
-- Đối chiếu doanh thu–tiền–tồn với đơn/phiên/hoàn/ledger, không đếm nạp ví là doanh thu; sửa và kiểm tra lại lỗi, bàn giao bảng nguồn số liệu.
-
-**Dependencies:** `S3-T-3`, `S4-K-1`, `S4-M-1`
-
-**Done khi:**
-
-- [ ] **Hồi quy kho, hóa đơn, báo cáo và voucher.** Có ca lọc/in/xuất, ngày/giảm/hoàn/hạn mức và quyền; số liệu tính đúng policy, lỗi chặn được sửa và kiểm tra lại.
 - [ ] **Đối chiếu doanh thu, tiền và tồn bản nộp.** Báo cáo khớp đơn/phiên/hoàn và ledger, không tính nạp ví thành doanh thu; có bảng nguồn số liệu để giải thích.
-
-**Gom từ mã cũ:** `S4-T-01`, `S4-T-03`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
-
-#### S4-T-2 — Verify-Fresh-Database-Seed-Handoff
-
-**Description:**
-
-- Chạy migrations/seed trên SQL Server thử mới và kiểm tra dữ liệu demo/luồng đọc.
-- Bàn giao ERD/DBML/SQL khớp migrations, seed, hướng dẫn cấu hình/reset DB thử và bảng đối chiếu được các owner xác nhận.
-
-**Dependencies:** `S3-T-3`, `S4-T-1`
-
-**Done khi:**
-
 - [ ] **Kiểm tra cài SQL Server từ migrations/seed.** Tạo DB thử mới thành công, chạy dữ liệu demo và luồng đọc; hướng dẫn cấu hình/reset chỉ rõ DB thử, không ghi đè dữ liệu chung.
 - [ ] **Bàn giao ERD, seed và dữ liệu demo.** Schema mô tả khớp migration; gói seed/hướng dẫn và bảng đối chiếu dùng lại được, các owner đối chiếu phần dữ liệu của mình.
+- [ ] **Hồi quy báo cáo doanh thu.** Có ca lọc ngày, giảm/hoàn, quyền và in/xuất nếu thuộc phạm vi hiện có; số liệu đúng policy, lỗi chặn được sửa và kiểm tra lại.
+- [ ] Có PR/diff hoặc tài liệu, kết quả kiểm tra và bằng chứng; ghi blocker nếu có; Trưởng nhóm duyệt cuối.
 
-**Gom từ mã cũ:** `S4-T-02`, `S4-T-04`. Đây là mã tra cứu, không tạo lại các thẻ cũ.
+## Thứ tự bàn giao trong sprint cuối
 
-## Dự phòng 20–21/11 và thứ tự bàn giao
+| Mốc | Kết quả cần bàn giao |
+| --- | --- |
+| 1 — Hoàn thiện module | Minh bàn giao ví và gateway; Trường bàn giao kho, voucher, chứng từ; Phúc bàn giao model/contract suy luận; Đại bàn giao API giải/xác nhận đội; Khang bàn giao API đơn/hủy/hoàn. |
+| 2 — Tích hợp | Kết nối UI–API–SQL; xác nhận đội ML; kiểm tra các event SignalR và giao dịch đơn/phiên/ví. |
+| 3 — Hồi quy & đối soát | Chạy các checklist của từng owner; kiểm tra LAN, ZaloPay sandbox chính thức, model và DB thử mới. Đối chiếu số liệu chung và sửa lỗi chặn. |
+| 4 — Bàn giao | Hoàn thiện hướng dẫn chạy, seed, model, kịch bản demo và diễn tập bản nộp. Không thêm tính năng mới. |
 
-Giữ hai ngày cuối để sửa lỗi chặn, kiểm tra lại phần bị ảnh hưởng, đóng gói và diễn tập; không xếp thêm tính năng mới.
+Các mốc là thứ tự công việc, không phải deadline theo ngày.
+
+## Nối tiếp Sprint 1–2 và các việc còn treo
 
 - Bắt đầu sớm S1-D-1 (tài khoản/API auth), S1-M-2 (sandbox) và S1-P-3 (dữ liệu/ML); cung cấp hợp đồng trong các Task trước để nhóm cùng triển khai.
-- S2 ưu tiên nghiệp vụ ví S2-M-1, adapter gateway S2-M-2, tồn S2-T-1, chứng từ S2-T-2 và voucher S2-T-3. Khang/Phúc dùng các điểm tích hợp này; mỗi owner tự nối event/UI phần mình.
+- S2 ưu tiên nghiệp vụ ví S2-M-1, adapter gateway S2-M-2, tồn S2-T-1, chứng từ S2-T-2 và voucher S2-T-3. Khang/Phúc dùng các điểm tích hợp này; mỗu owner tự nối event/UI phần mình.
 - Đại cung cấp giải/đăng ký ở S2-D-2 cho Phúc làm OP.GG/model; sau đó S2-D-4 ghép UI đề xuất ML. Phúc giữ owner ML, Đại giữ luồng xác nhận/lưu đội.
 - Các tiêu chí từ 100 việc cũ đã được giữ nguyên hoặc đổi mã tham chiếu trong checklist. Không dùng việc gom thẻ để giảm phạm vi auth, ZaloPay TopUp/Order, ML, khuyến mãi, kho/hóa đơn/báo cáo hay demo hai máy.

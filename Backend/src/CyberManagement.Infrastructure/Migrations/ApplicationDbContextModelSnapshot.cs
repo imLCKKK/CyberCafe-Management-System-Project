@@ -157,7 +157,9 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.HasKey("MaintenanceId");
 
-                    b.HasIndex("ComputerId");
+                    b.HasIndex("ComputerId")
+                        .IsUnique()
+                        .HasFilter("[EndTime] IS NULL");
 
                     b.HasIndex("EmployeeId");
 
@@ -394,9 +396,6 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("EmployeeId"));
 
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
                     b.Property<string>("CreateRequestFingerprint")
                         .HasMaxLength(64)
                         .IsUnicode(false)
@@ -406,6 +405,9 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)")
                         .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("FullName")
                         .IsRequired()
@@ -511,6 +513,25 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("GamingSessionId"));
 
+                    b.Property<string>("CloseOperationKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("CloseReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("ClosedByActorType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int?>("ClosedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ClosingInvoiceId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ComputerId")
                         .HasColumnType("int");
 
@@ -520,8 +541,25 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Property<DateTime?>("EndTime")
                         .HasColumnType("datetime2");
 
+                    b.Property<decimal?>("HourlyRateSnapshot")
+                        .HasPrecision(18)
+                        .HasColumnType("decimal(18,0)");
+
                     b.Property<DateTime?>("LastChargedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("OpenOperationKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int>("OpenSessionSlot")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("int")
+                        .HasComputedColumnSql("CASE WHEN [Status] = N'Active' OR [EndTime] IS NULL THEN 0 ELSE [GamingSessionId] END", true);
+
+                    b.Property<int?>("OpenedByEmployeeId")
+                        .HasColumnType("int");
 
                     b.Property<decimal?>("PricePerHourSnapshot")
                         .HasPrecision(18)
@@ -541,11 +579,32 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.HasKey("GamingSessionId");
 
-                    b.HasIndex("ComputerId");
+                    b.HasIndex("CloseOperationKey")
+                        .IsUnique()
+                        .HasFilter("[CloseOperationKey] IS NOT NULL");
 
-                    b.HasIndex("CustomerId");
+                    b.HasIndex("ClosedByEmployeeId");
 
-                    b.ToTable("GamingSessions", (string)null);
+                    b.HasIndex("OpenOperationKey")
+                        .IsUnique()
+                        .HasFilter("[OpenOperationKey] IS NOT NULL");
+
+                    b.HasIndex("OpenedByEmployeeId");
+
+                    b.HasIndex("ComputerId", "OpenSessionSlot")
+                        .IsUnique()
+                        .HasDatabaseName("UX_GamingSessions_OpenComputer");
+
+                    b.HasIndex("CustomerId", "OpenSessionSlot")
+                        .IsUnique()
+                        .HasDatabaseName("UX_GamingSessions_OpenCustomer");
+
+                    b.ToTable("GamingSessions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_GamingSessions_OperationKeys", "([OpenOperationKey] IS NULL OR LEN(LTRIM(RTRIM([OpenOperationKey]))) > 0) AND ([CloseOperationKey] IS NULL OR LEN(LTRIM(RTRIM([CloseOperationKey]))) > 0)");
+
+                            t.HasCheckConstraint("CK_GamingSessions_RateSnapshot", "[HourlyRateSnapshot] IS NULL OR [HourlyRateSnapshot] > 0");
+                        });
                 });
 
             modelBuilder.Entity("CyberManagement.Domain.Entities.InventoryTransaction", b =>
@@ -830,6 +889,11 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("OrderId"));
 
+                    b.Property<string>("ActorType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
                     b.Property<int>("CustomerId")
                         .HasColumnType("int");
 
@@ -837,14 +901,24 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasPrecision(18)
                         .HasColumnType("decimal(18,0)");
 
-                    b.Property<int>("EmployeeId")
+                    b.Property<int?>("EmployeeId")
                         .HasColumnType("int");
 
                     b.Property<int?>("GamingSessionId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime>("LastChangedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("OrderTime")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateTimeOffset?>("ReservedUntilUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -854,6 +928,12 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(18)
                         .HasColumnType("decimal(18,0)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<string>("VoucherCodeSnapshot")
                         .HasMaxLength(50)
@@ -875,9 +955,15 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.HasIndex("GamingSessionId");
 
+                    b.HasIndex("Status", "ReservedUntilUtc");
+
                     b.ToTable("Orders", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Orders_Actor", "([ActorType] = 'Staff' AND [EmployeeId] IS NOT NULL) OR ([ActorType] = 'Customer' AND [EmployeeId] IS NULL)");
+
                             t.HasCheckConstraint("CK_Orders_Amounts", "[TotalAmount] >= 0 AND [DiscountAmount] >= 0");
+
+                            t.HasCheckConstraint("CK_Orders_CheckoutMethod", "[PaymentMethod] IS NULL OR [PaymentMethod] IN ('Wallet','Cash','ZaloPay')");
 
                             t.HasCheckConstraint("CK_Orders_VoucherSnapshot", "([VoucherCodeSnapshot] IS NULL AND [VoucherDiscountTypeSnapshot] IS NULL AND [VoucherDiscountValueSnapshot] IS NULL AND [DiscountAmount] = 0) OR ([VoucherCodeSnapshot] IS NOT NULL AND LEN(LTRIM(RTRIM([VoucherCodeSnapshot]))) > 0 AND [VoucherDiscountTypeSnapshot] IS NOT NULL AND [VoucherDiscountValueSnapshot] IS NOT NULL AND (([VoucherDiscountTypeSnapshot] = 'Percent' AND [VoucherDiscountValueSnapshot] > 0 AND [VoucherDiscountValueSnapshot] <= 100) OR ([VoucherDiscountTypeSnapshot] = 'Fixed' AND [VoucherDiscountValueSnapshot] > 0 AND [VoucherDiscountValueSnapshot] = ROUND([VoucherDiscountValueSnapshot], 0))))");
                         });
@@ -891,9 +977,18 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("OrderDetailId"));
 
+                    b.Property<DateTime?>("ConfirmedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ConfirmedByEmployeeId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("DiscountAmount")
                         .HasPrecision(18)
                         .HasColumnType("decimal(18,0)");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("int");
 
                     b.Property<int>("OrderId")
                         .HasColumnType("int");
@@ -922,6 +1017,8 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.HasKey("OrderDetailId");
 
+                    b.HasIndex("ConfirmedByEmployeeId");
+
                     b.HasIndex("OrderId");
 
                     b.HasIndex("ProductId");
@@ -936,6 +1033,60 @@ namespace CyberManagement.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CyberManagement.Domain.Entities.OrderOperation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActorId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ActorType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nchar(64)")
+                        .IsFixedLength();
+
+                    b.Property<string>("Route")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("ActorType", "ActorId", "Route", "Key")
+                        .IsUnique();
+
+                    b.ToTable("OrderOperations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderOperations_Actor", "[ActorType] IN ('Staff','Customer') AND [ActorId] > 0");
+                        });
+                });
+
             modelBuilder.Entity("CyberManagement.Domain.Entities.OrderStatusHistory", b =>
                 {
                     b.Property<int>("HistoryId")
@@ -944,10 +1095,15 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("HistoryId"));
 
+                    b.Property<string>("ActorType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
                     b.Property<DateTime>("ChangedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("ChangedBy")
+                    b.Property<int?>("ChangedBy")
                         .HasColumnType("int");
 
                     b.Property<string>("NewStatus")
@@ -959,12 +1115,21 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<int?>("OrderDetailId")
+                        .HasColumnType("int");
+
                     b.Property<int>("OrderId")
                         .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
 
                     b.HasKey("HistoryId");
 
                     b.HasIndex("ChangedBy");
+
+                    b.HasIndex("OrderDetailId");
 
                     b.HasIndex("OrderId");
 
@@ -983,10 +1148,19 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasPrecision(18)
                         .HasColumnType("decimal(18,0)");
 
+                    b.Property<DateTimeOffset?>("ApprovedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("ApprovedByEmployeeId")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset?>("ConfirmedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("GatewayReservationExpiresAtUtc")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<string>("GatewayTransactionId")
@@ -1050,7 +1224,12 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Property<int?>("WalletTransactionId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("ZaloPayIntentId")
+                        .HasColumnType("int");
+
                     b.HasKey("PaymentId");
+
+                    b.HasIndex("ApprovedByEmployeeId");
 
                     b.HasIndex("InvoiceId");
 
@@ -1066,6 +1245,10 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.HasIndex("WalletTransactionId")
                         .IsUnique()
                         .HasFilter("[WalletTransactionId] IS NOT NULL");
+
+                    b.HasIndex("ZaloPayIntentId")
+                        .IsUnique()
+                        .HasFilter("[ZaloPayIntentId] IS NOT NULL");
 
                     b.HasIndex("Method", "GatewayTransactionId")
                         .IsUnique()
@@ -1088,6 +1271,8 @@ namespace CyberManagement.Infrastructure.Migrations
                             t.HasCheckConstraint("CK_Payments_Type", "([Type] = 'Payment' AND [RefundOfPaymentId] IS NULL AND [OrderDetailId] IS NULL) OR ([Type] = 'Refund' AND [RefundOfPaymentId] IS NOT NULL AND [RefundOfPaymentId] <> [PaymentId] AND [Reason] IS NOT NULL AND LEN(LTRIM(RTRIM([Reason]))) > 0 AND [Status] <> 'Expired')");
 
                             t.HasCheckConstraint("CK_Payments_Values", "[Amount] > 0 AND [Method] IN ('Wallet','Cash','ZaloPay') AND [Status] IN ('Pending','Succeeded','Failed','Expired') AND LEN(LTRIM(RTRIM([OperationKey]))) > 0");
+
+                            t.HasCheckConstraint("CK_Payments_ZaloPayIntent", "([ZaloPayIntentId] IS NULL AND [GatewayReservationExpiresAtUtc] IS NULL) OR ([ZaloPayIntentId] IS NOT NULL AND [GatewayReservationExpiresAtUtc] IS NOT NULL AND [Method] = 'ZaloPay' AND [Type] = 'Payment' AND [OrderId] IS NOT NULL AND [SessionChargeId] IS NULL)");
                         });
                 });
 
@@ -1126,6 +1311,10 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.Property<int>("CategoryId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ImageUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -1320,6 +1509,34 @@ namespace CyberManagement.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CyberManagement.Domain.Entities.RegistrationStatsSnapshot", b =>
+                {
+                    b.Property<Guid>("SnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CanonicalJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("FetchedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("RegistrationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RiotId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("SnapshotId");
+
+                    b.HasIndex("RegistrationId", "RiotId", "FetchedAt")
+                        .IsUnique();
+
+                    b.ToTable("RegistrationStatsSnapshots", (string)null);
+                });
+
             modelBuilder.Entity("CyberManagement.Domain.Entities.Role", b =>
                 {
                     b.Property<int>("RoleId")
@@ -1378,14 +1595,34 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Property<int>("GamingSessionId")
                         .HasColumnType("int");
 
+                    b.Property<string>("OperationKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
                     b.Property<DateTime>("StartTime")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("WalletTransactionId")
+                        .HasColumnType("int");
+
                     b.HasKey("ChargeId");
 
-                    b.HasIndex("GamingSessionId");
+                    b.HasIndex("OperationKey")
+                        .IsUnique()
+                        .HasFilter("[OperationKey] IS NOT NULL");
 
-                    b.ToTable("SessionCharges", (string)null);
+                    b.HasIndex("WalletTransactionId")
+                        .IsUnique()
+                        .HasFilter("[WalletTransactionId] IS NOT NULL");
+
+                    b.HasIndex("GamingSessionId", "EndTime")
+                        .IsUnique();
+
+                    b.ToTable("SessionCharges", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SessionCharges_BillingMetadata", "[OperationKey] IS NULL OR (LEN(LTRIM(RTRIM([OperationKey]))) > 0 AND [Amount] > 0 AND [EndTime] > [StartTime])");
+                        });
                 });
 
             modelBuilder.Entity("CyberManagement.Domain.Entities.Shift", b =>
@@ -1803,7 +2040,157 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.ToTable("WalletTransactions", null, t =>
                         {
-                            t.HasCheckConstraint("CK_WalletTransactions_WriterMetadata", "([OperationKey] IS NULL AND [Kind] IS NULL AND [SourceType] IS NULL AND [SourceId] IS NULL AND [OriginalDebitId] IS NULL AND [ActorType] IS NULL AND [ActorEmployeeId] IS NULL) OR ([OperationKey] IS NOT NULL AND LEN(LTRIM(RTRIM([OperationKey]))) > 0 AND [Kind] IS NOT NULL AND [Kind] IN ('Credit','Debit','Refund') AND [SourceType] IS NOT NULL AND LEN(LTRIM(RTRIM([SourceType]))) > 0 AND [SourceId] IS NOT NULL AND LEN(LTRIM(RTRIM([SourceId]))) > 0 AND [ActorType] IS NOT NULL AND (([ActorType] = 'Staff' AND [ActorEmployeeId] IS NOT NULL) OR ([ActorType] = 'System' AND [ActorEmployeeId] IS NULL)) AND [BalanceAfter] >= 0 AND (([Kind] = 'Debit' AND [Amount] < 0 AND [OriginalDebitId] IS NULL) OR ([Kind] = 'Credit' AND [Amount] > 0 AND [OriginalDebitId] IS NULL) OR ([Kind] = 'Refund' AND [Amount] > 0 AND [OriginalDebitId] IS NOT NULL AND [OriginalDebitId] <> [TransactionId])))");
+                            t.HasCheckConstraint("CK_WalletTransactions_WriterMetadata", "([OperationKey] IS NULL AND [Kind] IS NULL AND [SourceType] IS NULL AND [SourceId] IS NULL AND [OriginalDebitId] IS NULL AND [ActorType] IS NULL AND [ActorEmployeeId] IS NULL) OR ([OperationKey] IS NOT NULL AND LEN(LTRIM(RTRIM([OperationKey]))) > 0 AND [Kind] IS NOT NULL AND [Kind] IN ('Credit','Debit','Refund') AND [SourceType] IS NOT NULL AND LEN(LTRIM(RTRIM([SourceType]))) > 0 AND [SourceId] IS NOT NULL AND LEN(LTRIM(RTRIM([SourceId]))) > 0 AND [ActorType] IS NOT NULL AND (([ActorType] = 'Staff' AND [ActorEmployeeId] IS NOT NULL) OR ([ActorType] = 'System' AND [ActorEmployeeId] IS NULL) OR ([ActorType] = 'Customer' AND [ActorEmployeeId] IS NULL AND [Kind] = 'Debit' AND [Type] = 'OrderPayment' AND [SourceType] = 'Order')) AND [BalanceAfter] >= 0 AND (([Kind] = 'Debit' AND [Amount] < 0 AND [OriginalDebitId] IS NULL) OR ([Kind] = 'Credit' AND [Amount] > 0 AND [OriginalDebitId] IS NULL) OR ([Kind] = 'Refund' AND [Amount] > 0 AND [OriginalDebitId] IS NOT NULL AND [OriginalDebitId] <> [TransactionId])))");
+                        });
+                });
+
+            modelBuilder.Entity("CyberManagement.Domain.Entities.ZaloPayIntent", b =>
+                {
+                    b.Property<int>("IntentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("IntentId"));
+
+                    b.Property<DateTimeOffset?>("AppliedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("ExpectedAmountVnd")
+                        .HasPrecision(18)
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTimeOffset?>("LastQueryAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("MerchantTransactionId")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset?>("NextQueryAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("OperationKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int?>("OrderId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PaymentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PaymentUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<decimal?>("ProviderAmountVnd")
+                        .HasPrecision(18)
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<int>("ProviderAppId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("ProviderOccurredAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ProviderTransactionId")
+                        .HasMaxLength(19)
+                        .HasColumnType("nvarchar(19)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("QueryLeaseToken")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("QueryLeaseUntilUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("RequiresReconciliation")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("SettlementFailureReason")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset?>("VerifiedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("WalletTransactionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("IntentId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("MerchantTransactionId")
+                        .IsUnique();
+
+                    b.HasIndex("OperationKey")
+                        .IsUnique();
+
+                    b.HasIndex("OrderId")
+                        .IsUnique()
+                        .HasFilter("[OrderId] IS NOT NULL");
+
+                    b.HasIndex("PaymentId")
+                        .IsUnique()
+                        .HasFilter("[PaymentId] IS NOT NULL");
+
+                    b.HasIndex("WalletTransactionId")
+                        .IsUnique()
+                        .HasFilter("[WalletTransactionId] IS NOT NULL");
+
+                    b.HasIndex("ProviderAppId", "ProviderTransactionId")
+                        .IsUnique()
+                        .HasFilter("[ProviderTransactionId] IS NOT NULL");
+
+                    b.HasIndex("Status", "AppliedAtUtc");
+
+                    b.HasIndex("Status", "NextQueryAtUtc");
+
+                    b.ToTable("ZaloPayIntents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ZaloPayIntents_Applied", "([AppliedAtUtc] IS NULL AND [WalletTransactionId] IS NULL AND [PaymentId] IS NULL) OR ([AppliedAtUtc] IS NOT NULL AND [VerifiedAtUtc] IS NOT NULL AND [AppliedAtUtc] >= [VerifiedAtUtc] AND [Status] = N'Succeeded' AND [ProviderAmountVnd] IS NOT NULL AND [ProviderAmountVnd] = [ExpectedAmountVnd] AND (([Purpose] = N'TopUp' AND [WalletTransactionId] IS NOT NULL AND [PaymentId] IS NULL) OR ([Purpose] = N'Order' AND [PaymentId] IS NOT NULL AND [WalletTransactionId] IS NULL)))");
+
+                            t.HasCheckConstraint("CK_ZaloPayIntents_ConfirmedAmount", "[Status] <> N'Succeeded' OR ([ProviderAmountVnd] IS NOT NULL AND [ProviderAmountVnd] = [ExpectedAmountVnd])");
+
+                            t.HasCheckConstraint("CK_ZaloPayIntents_MerchantId", "LEN([MerchantTransactionId]) = 39 AND SUBSTRING([MerchantTransactionId],1,6) NOT LIKE '%[^0-9]%' AND SUBSTRING([MerchantTransactionId],7,1) = '_' AND SUBSTRING([MerchantTransactionId],8,32) NOT LIKE '%[^0-9a-f]%'");
+
+                            t.HasCheckConstraint("CK_ZaloPayIntents_QueryLease", "([QueryLeaseToken] IS NULL AND [QueryLeaseUntilUtc] IS NULL) OR ([QueryLeaseToken] IS NOT NULL AND [QueryLeaseUntilUtc] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ZaloPayIntents_Receipt", "([ProviderTransactionId] IS NULL AND [ProviderAmountVnd] IS NULL AND [ProviderOccurredAtUtc] IS NULL AND [VerifiedAtUtc] IS NULL AND [Status] <> N'Succeeded') OR ([ProviderTransactionId] IS NOT NULL AND TRY_CONVERT(bigint,[ProviderTransactionId]) IS NOT NULL AND TRY_CONVERT(bigint,[ProviderTransactionId]) > 0 AND CONVERT(varchar(19),TRY_CONVERT(bigint,[ProviderTransactionId])) = [ProviderTransactionId] AND [ProviderTransactionId] NOT LIKE '%[^0-9]%' AND [ProviderAmountVnd] IS NOT NULL AND [ProviderAmountVnd] > 0 AND [VerifiedAtUtc] IS NOT NULL AND ([Status] = N'Succeeded' OR [RequiresReconciliation] = 1))");
+
+                            t.HasCheckConstraint("CK_ZaloPayIntents_Source", "([Purpose] = N'TopUp' AND [OrderId] IS NULL) OR ([Purpose] = N'Order' AND [OrderId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ZaloPayIntents_Values", "[CustomerId] > 0 AND [ProviderAppId] > 0 AND [ExpectedAmountVnd] BETWEEN 1 AND 999999999 AND [Status] IN (N'Pending',N'Succeeded',N'Failed',N'Expired') AND LEN([OperationKey]) > 0 AND [ExpiresAtUtc] > [CreatedAtUtc]");
                         });
                 });
 
@@ -1923,6 +2310,11 @@ namespace CyberManagement.Infrastructure.Migrations
 
             modelBuilder.Entity("CyberManagement.Domain.Entities.GamingSession", b =>
                 {
+                    b.HasOne("CyberManagement.Domain.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedByEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("CyberManagement.Domain.Entities.Computer", "Computer")
                         .WithMany("GamingSessions")
                         .HasForeignKey("ComputerId")
@@ -1934,6 +2326,11 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("CyberManagement.Domain.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("OpenedByEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("Computer");
 
@@ -2077,8 +2474,7 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.HasOne("CyberManagement.Domain.Entities.Employee", "Employee")
                         .WithMany()
                         .HasForeignKey("EmployeeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CyberManagement.Domain.Entities.GamingSession", "GamingSession")
                         .WithMany()
@@ -2094,6 +2490,11 @@ namespace CyberManagement.Infrastructure.Migrations
 
             modelBuilder.Entity("CyberManagement.Domain.Entities.OrderDetail", b =>
                 {
+                    b.HasOne("CyberManagement.Domain.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ConfirmedByEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("CyberManagement.Domain.Entities.Order", "Order")
                         .WithMany("Details")
                         .HasForeignKey("OrderId")
@@ -2111,13 +2512,28 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Navigation("Product");
                 });
 
+            modelBuilder.Entity("CyberManagement.Domain.Entities.OrderOperation", b =>
+                {
+                    b.HasOne("CyberManagement.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+                });
+
             modelBuilder.Entity("CyberManagement.Domain.Entities.OrderStatusHistory", b =>
                 {
                     b.HasOne("CyberManagement.Domain.Entities.Employee", "ChangedByEmployee")
                         .WithMany()
                         .HasForeignKey("ChangedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CyberManagement.Domain.Entities.OrderDetail", null)
+                        .WithMany()
+                        .HasForeignKey("OrderDetailId")
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("CyberManagement.Domain.Entities.Order", "Order")
                         .WithMany("StatusHistory")
@@ -2132,6 +2548,11 @@ namespace CyberManagement.Infrastructure.Migrations
 
             modelBuilder.Entity("CyberManagement.Domain.Entities.Payment", b =>
                 {
+                    b.HasOne("CyberManagement.Domain.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedByEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("CyberManagement.Domain.Entities.Invoice", "Invoice")
                         .WithMany("Payments")
                         .HasForeignKey("InvoiceId")
@@ -2162,6 +2583,11 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasForeignKey("WalletTransactionId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("CyberManagement.Domain.Entities.ZaloPayIntent", "ZaloPayIntent")
+                        .WithMany()
+                        .HasForeignKey("ZaloPayIntentId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("Invoice");
 
                     b.Navigation("Order");
@@ -2173,6 +2599,8 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Navigation("SessionCharge");
 
                     b.Navigation("WalletTransaction");
+
+                    b.Navigation("ZaloPayIntent");
                 });
 
             modelBuilder.Entity("CyberManagement.Domain.Entities.Product", b =>
@@ -2224,6 +2652,15 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Navigation("Payment");
                 });
 
+            modelBuilder.Entity("CyberManagement.Domain.Entities.RegistrationStatsSnapshot", b =>
+                {
+                    b.HasOne("CyberManagement.Domain.Entities.TournamentRegistration", null)
+                        .WithMany("StatsSnapshots")
+                        .HasForeignKey("RegistrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CyberManagement.Domain.Entities.RolePermission", b =>
                 {
                     b.HasOne("CyberManagement.Domain.Entities.Permission", "Permission")
@@ -2251,7 +2688,14 @@ namespace CyberManagement.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("CyberManagement.Domain.Entities.WalletTransaction", "WalletTransaction")
+                        .WithMany()
+                        .HasForeignKey("WalletTransactionId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("GamingSession");
+
+                    b.Navigation("WalletTransaction");
                 });
 
             modelBuilder.Entity("CyberManagement.Domain.Entities.Shift", b =>
@@ -2426,6 +2870,38 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("CyberManagement.Domain.Entities.ZaloPayIntent", b =>
+                {
+                    b.HasOne("CyberManagement.Domain.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CyberManagement.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CyberManagement.Domain.Entities.Payment", "Payment")
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CyberManagement.Domain.Entities.WalletTransaction", "WalletTransaction")
+                        .WithMany()
+                        .HasForeignKey("WalletTransactionId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("Order");
+
+                    b.Navigation("Payment");
+
+                    b.Navigation("WalletTransaction");
+                });
+
             modelBuilder.Entity("CyberManagement.Domain.Entities.Category", b =>
                 {
                     b.Navigation("Products");
@@ -2531,6 +3007,11 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Navigation("Registrations");
 
                     b.Navigation("Teams");
+                });
+
+            modelBuilder.Entity("CyberManagement.Domain.Entities.TournamentRegistration", b =>
+                {
+                    b.Navigation("StatsSnapshots");
                 });
 #pragma warning restore 612, 618
         }

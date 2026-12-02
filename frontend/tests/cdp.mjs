@@ -20,7 +20,7 @@ socket.addEventListener('message', ({ data }) => {
   if (message.id && pending.has(message.id)) {
     const task = pending.get(message.id); pending.delete(message.id);
     clearTimeout(task.timeout);
-    message.error ? task.reject(new Error(JSON.stringify(message.error))) : task.resolve(message.result);
+    message.error ? task.reject(new Error(`${method}: ${JSON.stringify(message.error)}`)) : task.resolve(message.result);
   }
 });
 export async function cdp(method, params = {}) {

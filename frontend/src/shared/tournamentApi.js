@@ -1,3 +1,4 @@
+import { apiRequest as authenticatedRequest } from './auth/api.js';
 import { apiRequest } from './apiClient.js';
 
 export const getTournaments = (audience, signal) =>
@@ -8,6 +9,13 @@ export const getTournament = (audience, tournamentId, signal) =>
 
 export const getTournamentRegistrations = (audience, tournamentId, signal) =>
   apiRequest(`/${audience}/tournaments/${tournamentId}/registrations`, { signal });
+
+export const previewTournamentTeams = (tournamentId, expectedVersion, signal) =>
+  apiRequest(`/admin/tournaments/${tournamentId}/teams/preview`, {
+    method: 'POST',
+    body: { strategy: 'ML', expectedVersion },
+    signal,
+  });
 
 export const getTournamentGames = (audience, signal) =>
   apiRequest(`/${audience}/games`, { signal });
@@ -61,3 +69,12 @@ export const registerTournament = (tournamentId, request) =>
   apiRequest(`/client/tournaments/${tournamentId}/registrations`, {
     method: 'POST', body: request,
   });
+
+export async function refreshRegistrationStats(audience, tournamentId, registrationId, signal) {
+  const saved = await authenticatedRequest(`/${audience}/tournaments/${tournamentId}/registrations/${registrationId}/opgg/refresh`, {
+    method: 'POST', body: '{}', signal,
+  });
+  if (!saved?.stats || saved.stats.source !== 'opgg' || !saved.provenance)
+    throw new Error('Máy chủ chưa trả về bản thống kê OP.GG đã lưu.');
+  return saved;
+}
