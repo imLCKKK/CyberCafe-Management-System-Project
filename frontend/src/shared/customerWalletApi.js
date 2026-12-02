@@ -22,9 +22,10 @@ function validatePage(value, rows, page, pageSize, predicate, id) {
     || !rows.every(predicate) || new Set(rows.map((row) => row[id])).size !== rows.length) throw invalid();
 }
 
-export async function getCustomers({ page = 1, pageSize = 20, search = '', signal } = {}) {
+export async function getCustomers({ page = 1, pageSize = 20, search = '', status = '', signal } = {}) {
   const query = pageQuery(page, pageSize);
   query.set('search', search.trim());
+  if (status) query.set('status', status);
   const result = await apiRequest(`/admin/customers?${query}`, { signal });
   validatePage(result, result?.items, page, pageSize, validProfile, 'customerId');
   return result;
@@ -34,6 +35,16 @@ export async function getCustomerProfile(customerId, signal) {
   if (customerId !== undefined && !positiveId(customerId)) throw invalid();
   const result = await apiRequest(customerId === undefined ? '/customers/me' : `/admin/customers/${customerId}`, { signal });
   if (!validProfile(result) || (customerId !== undefined && result.customerId !== customerId)) throw invalid();
+  return result;
+}
+
+export async function updateOwnCustomerProfile(customerId, form) {
+  const fullName = form.fullName.trim();
+  const email = form.email.trim() || null;
+  if (!positiveId(customerId)) throw invalid();
+  if (!fullName || fullName.length > 150) throw new Error('Họ và tên cần từ 1 đến 150 ký tự.');
+  const result = await apiRequest('/customers/me', { method: 'PUT', body: { fullName, email } });
+  if (!validProfile(result) || result.customerId !== customerId) throw invalid();
   return result;
 }
 
@@ -53,9 +64,10 @@ export async function createCustomer(form, signal) {
   return result;
 }
 
-export async function getCustomerWallet({ customerId, page = 1, pageSize = 20, signal } = {}) {
+export async function getCustomerWallet({ customerId, page = 1, pageSize = 20, type = '', signal } = {}) {
   if (customerId !== undefined && !positiveId(customerId)) throw invalid();
   const query = pageQuery(page, pageSize);
+  if (type) query.set('type', type);
   const path = customerId === undefined ? '/customers/me/wallet' : `/admin/customers/${customerId}/wallet`;
   const result = await apiRequest(`${path}?${query}`, { signal });
   validatePage(result, result?.transactions, page, pageSize, (row) => row && positiveId(row.transactionId)
@@ -73,4 +85,5 @@ export const customerStatus = (value) => ({ Active: 'Đang hoạt động', Lock
 export const walletTypeLabel = (value) => ({
   TopUp: 'Nạp tiền', CounterTopUp: 'Nạp tiền tại quầy', GamingCharge: 'Tiền giờ',
   OrderPayment: 'Thanh toán đơn', OrderRefund: 'Hoàn tiền đơn', Adjustment: 'Điều chỉnh ví',
+  TournamentFee: 'Phí giải đấu',
 }[value] || value);

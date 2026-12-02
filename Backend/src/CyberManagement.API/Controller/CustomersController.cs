@@ -16,8 +16,8 @@ public sealed class CustomersController(ICustomerService customers) : Controller
     [Authorize(Policy = ApiPolicies.ActiveAccount)]
     [Authorize(Policy = ApiPolicies.CustomerView)]
     public async Task<IActionResult> GetCustomers(
-        CancellationToken cancellationToken, int page = 1, int pageSize = 20, string? search = null) =>
-        Ok(await customers.GetCustomersAsync(page, pageSize, search, cancellationToken));
+        CancellationToken cancellationToken, int page = 1, int pageSize = 20, string? search = null, string? status = null) =>
+        Ok(await customers.GetCustomersAsync(page, pageSize, search, cancellationToken, status));
 
     [HttpPost("admin/customers")]
     [Authorize(Policy = ApiPolicies.ActiveAccount)]
@@ -39,19 +39,24 @@ public sealed class CustomersController(ICustomerService customers) : Controller
     [Authorize(Policy = ApiPolicies.ActiveAccount)]
     [Authorize(Policy = ApiPolicies.WalletView)]
     public async Task<IActionResult> GetWallet(
-        int customerId, CancellationToken cancellationToken, int page = 1, int pageSize = 20) =>
-        Ok(await customers.GetWalletAsync(customerId, page, pageSize, cancellationToken));
+        int customerId, CancellationToken cancellationToken, int page = 1, int pageSize = 20, string? type = null) =>
+        Ok(await customers.GetWalletAsync(customerId, page, pageSize, cancellationToken, type));
 
     [HttpGet("customers/me")]
     [Authorize(Roles = "Customer")]
     public async Task<IActionResult> GetOwnProfile(CancellationToken cancellationToken) =>
         Ok(await customers.GetOwnProfileAsync(GetOwnCustomerId(), cancellationToken));
 
+    [HttpPut("customers/me")]
+    [Authorize(Roles = "Customer")]
+    public async Task<IActionResult> UpdateOwnProfile(UpdateCustomerProfileCommand command, CancellationToken cancellationToken) =>
+        Ok(await customers.UpdateOwnProfileAsync(GetOwnCustomerId(), command, cancellationToken));
+
     [HttpGet("customers/me/wallet")]
     [Authorize(Roles = "Customer")]
     public async Task<IActionResult> GetOwnWallet(
-        CancellationToken cancellationToken, int page = 1, int pageSize = 20) =>
-        Ok(await customers.GetOwnWalletAsync(GetOwnCustomerId(), page, pageSize, cancellationToken));
+        CancellationToken cancellationToken, int page = 1, int pageSize = 20, string? type = null) =>
+        Ok(await customers.GetOwnWalletAsync(GetOwnCustomerId(), page, pageSize, cancellationToken, type));
 
     private int GetOwnCustomerId()
     {
