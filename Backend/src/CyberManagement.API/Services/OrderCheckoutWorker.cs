@@ -51,7 +51,7 @@ public sealed class OrderGatewayRecoveryWorker(IServiceScopeFactory scopes, ILog
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     var ids = await scope.ServiceProvider.GetRequiredService<IOrderRepository>()
-                        .CheckoutWorkAsync(stoppingToken);
+                        .GatewayCreateWorkAsync(stoppingToken);
                     foreach (var id in ids)
                     {
                         try

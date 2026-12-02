@@ -28,11 +28,6 @@ public sealed class OrderZaloPaySettlement(IOrderRepository orders, IInventoryRe
             var receipt = await orders.LockGatewayIntentAsync(orderId, ct);
             // Replay precedes the deadline check: an already paid order never expires on callback retry.
             if (payment.Status == "Succeeded") return false;
-            if (receipt is { FailureReason: "CallbackReceiptMismatch" })
-            {
-                // A quarantined provider receipt stays reviewable; no money is confirmed automatically.
-                return false;
-            }
             var now = clock.GetUtcNow();
             var expired = order.Status == "AwaitingPayment" && order.ReservedUntilUtc <= now;
             if (expired)
@@ -54,6 +49,7 @@ public sealed class OrderZaloPaySettlement(IOrderRepository orders, IInventoryRe
             }
 
             var verified = receipt is { Status: "Succeeded", Purpose: "Order", ProviderTransactionId: not null, VerifiedAtUtc: not null }
+                && receipt.FailureReason != "CallbackReceiptMismatch"
                 && receipt.CustomerId == customerId && receipt.OrderId == orderId
                 && receipt.ExpectedAmountVnd == payment.Amount && receipt.ProviderAmountVnd == payment.Amount
                 && payment.Amount == order.TotalAmount && receipt.MerchantTransactionId == payment.MerchantTransactionId;

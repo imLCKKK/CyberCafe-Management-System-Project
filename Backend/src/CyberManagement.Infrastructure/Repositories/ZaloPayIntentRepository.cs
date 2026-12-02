@@ -285,13 +285,15 @@ public sealed class ZaloPayIntentRepository(ApplicationDbContext database) : IZa
                         row.Status = "Expired";
                         row.RequiresReconciliation = false;
                         row.FailureReason = "ProviderExpired";
-                        row.NextQueryAtUtc = null;
+                        // A reserved Order remains under reconciliation for late money. Schedule
+                        // the next check so expired orders cannot occupy every subsequent batch.
+                        row.NextQueryAtUtc = row.OrderId is not null ? now.AddHours(1) : null;
                         break;
                     case "Failed" when !result.RetryableFailure:
                         row.Status = "Failed";
                         row.RequiresReconciliation = false;
                         row.FailureReason = "ProviderRejected";
-                        row.NextQueryAtUtc = null;
+                        row.NextQueryAtUtc = row.OrderId is not null ? NextQuery(now, row.ExpiresAtUtc) : null;
                         break;
                     case "Pending" when row.Status == "Pending":
                         row.RequiresReconciliation = row.PaymentUrl is null;
