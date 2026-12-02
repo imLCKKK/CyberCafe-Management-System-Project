@@ -75,8 +75,25 @@
 .admin-tabs button[aria-pressed=true] { color: var(--accent); background: var(--panel2); border-color: var(--line); }
 .admin-team-card { padding: 15px; border: 1px solid var(--line); border-radius: 9px; margin-bottom: 12px; }
 .admin-team-card h4 { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+.admin-team-preview-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.admin-team-preview-actions p, .admin-team-preview-heading p { color: var(--muted); font-size: 12px; line-height: 1.7; margin: 0; }
+.admin-team-preview-locked, .admin-team-preview-error { padding: 12px 14px; border-radius: 8px; margin: 14px 0; font-size: 12px; line-height: 1.7; }
+.admin-team-preview-locked { background: var(--panel2); color: var(--muted); }
+.admin-team-preview-error { background: rgba(239, 68, 68, .1); border: 1px solid rgba(239, 68, 68, .18); color: var(--danger); }
+.admin-team-preview { padding-top: 18px; }
+.admin-team-preview-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 12px; }
+.admin-team-preview-heading h3 { margin: 0 0 5px; font-size: 15px; }
+.admin-team-preview-heading > strong { color: var(--accent); font-size: 12px; }
+.admin-team-preview-quality { display: flex; flex-wrap: wrap; gap: 12px 22px; color: var(--muted); font-size: 12px; padding: 12px 14px; background: var(--panel2); border-radius: 8px; margin-bottom: 14px; }
+.admin-team-preview-quality strong { color: var(--text); font-weight: 500; }
+.admin-team-preview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.admin-team-preview-grid .admin-team-card { margin: 0; }
+.admin-team-preview-grid ul { list-style: none; margin: 0; padding: 0; }
+.admin-team-preview-grid li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.admin-team-preview-grid li small { display: block; color: var(--muted); margin-top: 4px; }
+.admin-team-preview-grid li strong { color: var(--accent); font-weight: 500; }
 .admin-product-emoji { font-size: 29px; margin-right: 9px; vertical-align: middle; }
 .admin-report-explanation { padding: 0 24px 20px; color: var(--muted); font-size: 12px; line-height: 1.8; }
 @media (max-width: 1100px) { .admin-grid-two { grid-template-columns: 1fr; } .admin-module .cafe-heading { align-items: flex-start; } }
-@media (max-width: 600px) { .admin-module .cafe-heading { flex-direction: column; } .admin-module .cafe-heading-actions { width: 100%; } .admin-module .cafe-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-toolbar { padding: 0 14px 15px; } .admin-toolbar .cafe-search { flex-basis: 100%; } .admin-toolbar select { flex: 1; min-width: 110px; } .admin-grid-two { gap: 16px; } .admin-details-grid { grid-template-columns: 1fr; } .admin-chart { padding: 0 14px 15px; } .admin-donut { padding: 0 14px 20px; } .admin-date-filter label { width: 100%; justify-content: space-between; } .admin-date-filter input { flex: 1; } .admin-detail-line { flex-wrap: wrap; } .admin-stat-value { white-space: normal; } }
+@media (max-width: 600px) { .admin-module .cafe-heading { flex-direction: column; } .admin-module .cafe-heading-actions { width: 100%; } .admin-module .cafe-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-toolbar { padding: 0 14px 15px; } .admin-toolbar .cafe-search { flex-basis: 100%; } .admin-toolbar select { flex: 1; min-width: 110px; } .admin-grid-two { gap: 16px; } .admin-details-grid { grid-template-columns: 1fr; } .admin-chart { padding: 0 14px 15px; } .admin-donut { padding: 0 14px 20px; } .admin-date-filter label { width: 100%; justify-content: space-between; } .admin-date-filter input { flex: 1; } .admin-detail-line { flex-wrap: wrap; } .admin-stat-value { white-space: normal; } .admin-team-preview-actions, .admin-team-preview-heading { align-items: stretch; flex-direction: column; } .admin-team-preview-grid { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .admin-chart-scroll { overflow-x: auto; } .admin-chart-scroll svg { min-width: 560px; } }

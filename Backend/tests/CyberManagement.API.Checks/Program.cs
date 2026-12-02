@@ -159,6 +159,12 @@ if (args.Contains("--catalog-browser-host"))
     return;
 }
 
+if (args.Contains("--orders-browser-host"))
+{
+    await OrdersBrowserHost.RunAsync();
+    return;
+}
+
 var catalogOnly = args.Contains("--catalog-only");
 var customerOnly = args.Contains("--customer-only");
 var walletOnly = args.Contains("--wallet-only");

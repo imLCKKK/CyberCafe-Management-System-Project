@@ -1,34 +1,150 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Clock3, RotateCcw, ShoppingBag } from 'lucide-react';
-import { orderStatus } from '../../client/shared/demoModel';
-import { useAdminAction } from '../shared/AdminContext';
-import { AdminPage, StatCard, Panel, Table, Toolbar, Filter, Status, Notice, DetailDialog, FormDialog, Row, ExportButton } from '../shared/AdminUI';
-import { collectCashOrder, dateTime, matches, money, processOrderItem, rejectCancellation } from '../shared/adminModel';
-import { DonutChart } from '../shared/Charts';
+import { Banknote, CheckCircle2, Clock3, RefreshCw, ShoppingBag } from 'lucide-react';
+import { AdminPage, StatCard, Panel, Table, Toolbar, Filter, Status, Notice, DetailDialog, Row, ExportButton } from '../shared/AdminUI';
+import { useAuth } from '../../shared/auth/AuthContext';
+import { useRealtime } from '../../shared/realtime/useRealtime';
+import {
+  ADMIN_ORDER_FILTERS, collectCashForOrder, confirmOrderItem, fetchAdminOrder, fetchAdminOrders,
+  orderCanCollectCash, orderCanConfirmItems, orderDate, orderItemStatusLabel, orderMoney,
+  orderPaymentMethodLabel, orderPaymentStatusLabel, orderStatusLabel,
+} from '../../shared/orders/orderApi.js';
+
+const events = ['OrderChanged'];
+const empty = { items: [], totalCount: 0, page: 1, pageSize: 20, loading: true, error: null };
 
 export function OrdersPage() {
   const [params] = useSearchParams();
-  const { db, commit, run, notice, error, clear, setNotice, setError } = useAdminAction();
-  const [query, setQuery] = useState(''), [status, setStatus] = useState('all'), [selected, setSelected] = useState(Number(params.get('order')) || null), [cancelling, setCancelling] = useState(null), [collection, setCollection] = useState(null);
-  const person = (id) => db.accounts.find((account) => account.id === db.customers.find((customer) => customer.id === id)?.account_id)?.display_name || `KH${id}`;
-  const rows = [...db.orders].sort((a, b) => new Date(b.placed_at) - new Date(a.placed_at)).map((order) => ({ ...order, status: orderStatus(db, order.id), items: db.order_items.filter((item) => item.order_id === order.id) }));
-  const filtered = rows.filter((row) => (status === 'all' || status === 'cancel-requests' ? status !== 'cancel-requests' || row.items.some((item) => db.order_item_cancel_requests.some((request) => request.order_item_id === item.id && request.status === 'Pending')) : row.status === status) && matches(query, `GM${row.id}`, person(row.customer_id), ...row.items.map((item) => db.products.find((product) => product.id === item.product_id)?.name)));
-  const detail = rows.find((row) => row.id === selected);
-  const cashTotal = (order) => order.items.filter((item) => item.status !== 'Cancelled').reduce((sum, item) => sum + item.quantity * item.unit_price_snapshot, 0);
-  return <AdminPage title="Quản lý gọi món" description="Xác nhận món, xử lý yêu cầu hủy và theo dõi thanh toán.">
-    <Notice notice={notice} error={error} clear={clear}/>
-    <div className="cafe-stats"><StatCard label="Tổng đơn món" value={rows.length} icon={ShoppingBag}/><StatCard label="Món đang chờ" value={db.order_items.filter((row) => row.status === 'Pending').length} icon={Clock3}/><StatCard label="Món đã xác nhận" value={db.order_items.filter((row) => row.status === 'Confirmed').length} icon={CheckCircle2}/><StatCard label="Yêu cầu hủy chờ duyệt" value={db.order_item_cancel_requests.filter((row) => row.status === 'Pending').length} icon={RotateCcw}/></div>
-    <Panel title="Danh sách đơn món" description="Giá và số lượng theo thời điểm khách đặt món." actions={<ExportButton filename="don-mon.csv" headers={['Mã', 'Khách', 'Thời gian', 'Tổng tiền', 'Trạng thái']} rows={filtered.map((row) => [row.id, person(row.customer_id), dateTime(row.placed_at), row.total_amount, row.status])} onError={setError}/>}>
-      <Toolbar query={query} onQuery={setQuery} placeholder="Tìm mã đơn, tên khách, tên món…" onReset={() => { setQuery(''); setStatus('all'); }}><Filter label="Trạng thái đơn" value={status} onChange={setStatus} options={['all', 'Pending', 'Mixed', 'Confirmed', 'Cancelled', 'cancel-requests'].map((value, index) => [value, ['Tất cả trạng thái', 'Đang chờ', 'Xử lý một phần', 'Đã xác nhận', 'Đã hủy', 'Có yêu cầu hủy'][index]])}/></Toolbar>
-      <Table rows={filtered} resetKey={query + status} columns={[{ key: 'id', label: 'Đơn / Khách', render: (row) => <><button className="admin-link" onClick={() => setSelected(row.id)}>#GM{row.id}</button><small>{person(row.customer_id)} · Phiên #{row.gaming_session_id}</small></> }, { key: 'items', label: 'Món đã đặt', render: (row) => <>{row.items.slice(0, 2).map((item) => <small key={item.id}>{item.quantity} × {db.products.find((product) => product.id === item.product_id)?.name}</small>)}{row.items.length > 2 && <small>+{row.items.length - 2} món khác</small>}</> }, { key: 'time', label: 'Thời gian', render: (row) => dateTime(row.placed_at) }, { key: 'amount', label: 'Tổng tiền', sortValue: (row) => row.total_amount, render: (row) => <>{money(row.total_amount)}<small>{row.payment_method === 'Cash' ? `Tiền mặt · ${row.payment_status === 'Paid' ? 'Đã thu' : 'Chờ thu'}` : 'Đã trừ ví'}</small></> }, { key: 'status', label: 'Trạng thái', render: (row) => <Status value={row.status}/> }, { key: 'action', label: '', render: (row) => <button className="cafe-button" onClick={() => setSelected(row.id)}>Xử lý đơn</button> }]}/>
-    </Panel>
-    <div className="admin-grid-two admin-grid-equal" style={{ marginTop: 22 }}><Panel title="Tiến độ xử lý" description="Trạng thái các dòng món, không tính lặp đơn."><DonutChart label="dòng món" data={['Pending', 'Confirmed', 'Cancelled'].map((value, index) => ({ name: ['Đang chờ', 'Đã xác nhận', 'Đã hủy'][index], value: db.order_items.filter((row) => row.status === value).length }))}/></Panel><Panel title="Yêu cầu hủy món" description="Hủy món đang chờ sẽ hoàn đúng tiền và khôi phục tồn kho."><div className="admin-report-explanation"><p>Giá hoàn lấy từ lúc đặt, không dùng giá bán hiện tại. Đơn tiền mặt chưa thu sẽ giảm số cần thu và không cộng ví.</p><button className="cafe-button" onClick={() => setStatus('cancel-requests')}>Xem yêu cầu chờ duyệt</button></div></Panel></div>
-    {detail && <DetailDialog title={`Xử lý đơn #GM${detail.id}`} onClose={() => setSelected(null)}><Row label="Khách hàng">{person(detail.customer_id)}</Row><Row label="Thời gian đặt">{dateTime(detail.placed_at)}</Row><Row label="Thanh toán">{detail.payment_method === 'Cash' ? (detail.payment_status === 'Paid' ? 'Tiền mặt · Đã thu' : 'Tiền mặt · Chờ thu') : 'Ví NEXORA'}</Row>
-      {detail.items.map((item) => { const request = db.order_item_cancel_requests.find((row) => row.order_item_id === item.id && row.status === 'Pending'); return <div className="admin-detail-line" key={item.id}><div><strong>{item.quantity} × {db.products.find((product) => product.id === item.product_id)?.name}</strong><small>{money(item.unit_price_snapshot)} / phần · {money(item.quantity * item.unit_price_snapshot)}</small><Status value={item.status}/>{request && <small className="admin-low-stock">Khách đã gửi yêu cầu hủy.</small>}</div><div className="admin-actions">{item.status === 'Pending' && <><button className="cafe-button primary" onClick={() => run((data) => processOrderItem(data, item.id, 'confirm'), 'Đã xác nhận món.')}>Xác nhận món</button><button className="cafe-button danger" onClick={() => setCancelling(item)}>{request ? 'Chấp nhận hủy' : 'Hủy món'}</button></>}{request && <button className="cafe-button" onClick={() => run((data) => rejectCancellation(data, request.id), 'Đã từ chối yêu cầu hủy.')}>Từ chối hủy</button>}</div></div>; })}
-      {detail.payment_method === 'Cash' && detail.payment_status !== 'Paid' && cashTotal(detail) > 0 && <div className="cafe-dialog-actions"><span>Chờ thu {money(cashTotal(detail))}</span><button className="cafe-button primary" disabled={detail.items.some((item) => item.status === 'Pending')} onClick={() => setCollection(detail)}>Thu tiền mặt</button></div>}
+  const { principal, accessToken } = useAuth();
+  const [state, setState] = useState(empty);
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState('all');
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState(Number(params.get('order')) || null);
+  const [detail, setDetail] = useState({ loading: false, order: null, error: null });
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const guard = useRef(false);
+  const canView = principal?.type === 'employee' && principal.permissions.includes('order.view');
+  const canUpdate = principal?.type === 'employee' && principal.permissions.includes('order.status.update');
+  const canCollect = principal?.type === 'employee' && principal.permissions.includes('payment.create');
+
+  const reload = useCallback(() => setRevision(value => value + 1), []);
+
+  useEffect(() => {
+    if (!canView) { setState({ ...empty, loading: false }); return undefined; }
+    const controller = new AbortController();
+    let current = true;
+    setState(previous => ({ ...previous, loading: true, error: null }));
+    fetchAdminOrders({ page, pageSize: 20, status: status === 'all' ? undefined : status, signal: controller.signal })
+      .then(result => { if (current) setState({ items: result.items, totalCount: result.totalCount, page: result.page, pageSize: result.pageSize, loading: false, error: null }); })
+      .catch(failure => { if (current && failure.name !== 'AbortError') setState({ ...empty, loading: false, error: failure }); });
+    return () => { current = false; controller.abort(); };
+  }, [canView, page, status, revision]);
+
+  useEffect(() => {
+    if (!selectedId) { setDetail({ loading: false, order: null, error: null }); return undefined; }
+    const controller = new AbortController();
+    let current = true;
+    setDetail({ loading: true, order: null, error: null });
+    fetchAdminOrder(selectedId, { signal: controller.signal })
+      .then(order => { if (current) setDetail({ loading: false, order, error: null }); })
+      .catch(failure => { if (current && failure.name !== 'AbortError') setDetail({ loading: false, order: null, error: failure }); });
+    return () => { current = false; controller.abort(); };
+  }, [selectedId, revision]);
+
+  useRealtime({
+    enabled: canView, accessToken, events,
+    onEvent: reload, onReady: reload,
+  });
+
+  const rows = useMemo(() => state.items.filter(order => {
+    if (status !== 'all' && order.status !== status) return false;
+    const needle = query.trim().toLocaleLowerCase('vi');
+    if (!needle) return true;
+    return `${order.id} ${order.customerId} ${order.items.map(item => item.productNameSnapshot).join(' ')}`
+      .toLocaleLowerCase('vi').includes(needle);
+  }), [state.items, status, query]);
+
+  const pendingItems = rows.reduce((sum, order) => sum + order.items.filter(item => item.status === 'Pending').length, 0);
+  const confirmedItems = rows.reduce((sum, order) => sum + order.items.filter(item => item.status === 'Confirmed').length, 0);
+  const awaitingCash = rows.filter(order => orderCanCollectCash(order)).length;
+  const pages = Math.max(1, Math.ceil(state.totalCount / 20));
+
+  async function run(action, successMessage) {
+    if (guard.current) return null;
+    guard.current = true; setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await action();
+      setNotice(successMessage);
+      reload();
+      return result;
+    } catch (failure) {
+      setError(failure.status === 409
+        ? `${failure.message} Đơn vừa thay đổi; danh sách đã được tải lại.`
+        : failure.message);
+      reload();
+      return null;
+    } finally {
+      guard.current = false; setBusy(false);
+    }
+  }
+
+  const order = detail.order;
+  return <AdminPage title="Quản lý gọi món" description="Xác nhận món, thu tiền mặt và theo dõi thanh toán của khách." live
+    actions={<button className="cafe-button" disabled={state.loading} onClick={reload}><RefreshCw size={16}/>Tải lại</button>}>
+    <Notice notice={notice} error={error} clear={() => { setNotice(''); setError(''); }}/>
+    {!canView ? <div className="cafe-error" role="alert">Bạn không có quyền xem đơn món.</div> : <>
+      <div className="cafe-stats">
+        <StatCard label="Tổng đơn món" value={state.totalCount} icon={ShoppingBag}/>
+        <StatCard label="Món đang chờ" value={pendingItems} icon={Clock3}/>
+        <StatCard label="Món đã xác nhận" value={confirmedItems} icon={CheckCircle2}/>
+        <StatCard label="Đơn chờ thu tiền mặt" value={awaitingCash} icon={Banknote}/>
+      </div>
+      <Panel title="Danh sách đơn món" description="Giá và số lượng theo thời điểm khách đặt món." actions={<ExportButton filename="don-mon.csv" headers={['Mã', 'Khách', 'Thời gian', 'Còn phải thu', 'Trạng thái']} rows={rows.map(row => [row.id, `KH${row.customerId}`, orderDate(row.createdAtUtc), row.payment.outstandingAmount, orderStatusLabel(row.status)])} onError={setError}/>}>
+        <Toolbar query={query} onQuery={setQuery} placeholder="Tìm mã đơn, mã khách, tên món…" onReset={() => { setQuery(''); setStatus('all'); setPage(1); }}>
+          <Filter label="Trạng thái đơn" value={status} onChange={value => { setStatus(value); setPage(1); }} options={[['all', 'Tất cả trạng thái'], ...ADMIN_ORDER_FILTERS.map(value => [value, orderStatusLabel(value)])]}/>
+        </Toolbar>
+        {state.loading ? <p role="status">Đang tải đơn món…</p>
+          : state.error ? <div className="cafe-error" role="alert">{state.error.message}</div>
+            : <Table rows={rows} resetKey={`${query}${status}`} columns={[
+              { key: 'id', label: 'Đơn / Khách', render: row => <><button className="admin-link" onClick={() => setSelectedId(row.id)}>#{row.id}</button><small>KH{row.customerId}{row.gamingSessionId ? ` · Phiên #${row.gamingSessionId}` : ''}</small></> },
+              { key: 'items', label: 'Món đã đặt', render: row => <>{row.items.slice(0, 2).map(item => <small key={item.id}>{item.quantity} × {item.productNameSnapshot}</small>)}{row.items.length > 2 && <small>+{row.items.length - 2} món khác</small>}</> },
+              { key: 'time', label: 'Thời gian', render: row => orderDate(row.createdAtUtc) },
+              { key: 'amount', label: 'Tổng tiền', sortValue: row => row.payableAmount, render: row => <>{orderMoney(row.payableAmount)}<small>{orderPaymentMethodLabel(row.payment.method)} · {orderPaymentStatusLabel(row.payment.paymentStatus)}</small></> },
+              { key: 'status', label: 'Trạng thái', render: row => <Status value={row.status}>{orderStatusLabel(row.status)}</Status> },
+              { key: 'action', label: '', render: row => <button className="cafe-button" onClick={() => setSelectedId(row.id)}>Xử lý đơn</button> },
+            ]}/>}
+        <nav className="admin-pagination" aria-label="Trang đơn món">
+          <span>{state.totalCount ? `${(state.page - 1) * state.pageSize + 1}–${Math.min(state.page * state.pageSize, state.totalCount)}` : '0'} / {state.totalCount} bản ghi</span>
+          <div><button className="cafe-icon-button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Trang trước</button><span>{page} / {pages}</span><button className="cafe-icon-button" disabled={page >= pages} onClick={() => setPage(page + 1)}>Trang sau</button></div>
+        </nav>
+      </Panel>
+    </>}
+    {selectedId && <DetailDialog title={order ? `Xử lý đơn #${order.id}` : `Xử lý đơn #${selectedId}`} onClose={() => setSelectedId(null)}>
+      {detail.loading && <p role="status">Đang tải chi tiết đơn…</p>}
+      {detail.error && <div className="cafe-error" role="alert">{detail.error.message}</div>}
+      {order && <>
+        <Row label="Khách hàng">KH{order.customerId}</Row>
+        <Row label="Thời gian đặt">{orderDate(order.createdAtUtc)}</Row>
+        <Row label="Thanh toán">{orderPaymentMethodLabel(order.payment.method)} · {orderPaymentStatusLabel(order.payment.paymentStatus)}</Row>
+        <Row label="Còn phải thu">{orderMoney(order.payment.outstandingAmount)}</Row>
+        {order.voucher && <Row label="Voucher">{order.voucher.code} (−{orderMoney(order.voucher.discountAmount)})</Row>}
+        {order.items.map(item => <div className="admin-detail-line" key={item.id}>
+          <div><strong>{item.quantity} × {item.productNameSnapshot}</strong><small>{orderMoney(item.unitPrice)} / phần · {orderMoney(item.netAmount)}</small><Status value={item.status}>{orderItemStatusLabel(item.status)}</Status></div>
+          <div className="admin-actions">
+            {canUpdate && item.status === 'Pending' && orderCanConfirmItems(order) && <button className="cafe-button primary" disabled={busy} onClick={() => run(() => confirmOrderItem(order.id, item.id, { expectedVersion: order.version }), `Đã xác nhận món ${item.productNameSnapshot}.`)}>Xác nhận món</button>}
+            {canUpdate && item.status === 'Pending' && !orderCanConfirmItems(order) && <small className="admin-low-stock">Chưa đủ điều kiện nhận món. {order.payment.paymentStatus === 'PendingCollection' ? 'Cần thu tiền mặt trước.' : 'Máy chủ chưa xác minh thanh toán.'}</small>}
+          </div>
+        </div>)}
+        {canCollect && orderCanCollectCash(order) && <div className="cafe-dialog-actions">
+          <span>Chờ thu {orderMoney(order.payment.outstandingAmount)}</span>
+          <button className="cafe-button primary" disabled={busy} onClick={() => run(() => collectCashForOrder(order.id, { expectedVersion: order.version, cashReceived: true }), `Đã ghi nhận thu tiền mặt ${orderMoney(order.payment.outstandingAmount)}.`)}>Thu tiền mặt</button>
+        </div>}
+        {order.payment.requiresReconciliation && <p className="cafe-error" role="alert">Khoản thanh toán đang cần đối soát. Không thu tiền lần hai và không tạo đơn thay thế.</p>}
+      </>}
     </DetailDialog>}
-    {cancelling && <FormDialog title="Xác nhận hủy món" description="Chỉ hủy món đang chờ. Ví được hoàn theo đơn giá đã chụp; số lượng được trả về kho." fields={[{ name: 'reason', label: 'Lý do hủy', type: 'textarea' }]} initial={{ reason: 'Theo yêu cầu khách hàng' }} submit="Hủy món & cập nhật thanh toán" onClose={() => setCancelling(null)} onSave={(form) => { commit((data) => processOrderItem(data, cancelling.id, 'cancel', form.reason)); setNotice('Đã hủy món, cập nhật ví và hoàn tồn kho.'); }}/>}
-    {collection && <FormDialog title={`Thu tiền mặt #GM${collection.id}`} description={`Xác nhận thực nhận ${money(cashTotal(collection))}. Không trừ ví của khách.`} submit="Xác nhận đã thu" onClose={() => setCollection(null)} onSave={() => { commit((data) => collectCashOrder(data, collection.id)); setNotice('Đã ghi nhận thu tiền mặt.'); }}/>}
   </AdminPage>;
 }

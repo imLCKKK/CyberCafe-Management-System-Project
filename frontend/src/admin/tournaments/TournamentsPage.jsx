@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trophy, Users } from 'lucide-react';
 import { useAuth } from '../../shared/auth/AuthContext';
 import { getAccessToken, expireSession } from '../../shared/auth/api';
 import { useRealtime } from '../../shared/realtime/useRealtime';
 import {
   clearTournamentCreateKey, createTournament, getTournamentGames, getTournamentRegistrations, getTournaments,
-  tournamentCreateKey, tournamentTransitionKey, transitionTournament, updateTournament,
+  previewTournamentTeams, tournamentCreateKey, tournamentTransitionKey, transitionTournament, updateTournament,
 } from '../../shared/tournamentApi';
 import { RegistrationStats } from '../../shared/RegistrationStats';
 import { AdminPage, DetailDialog, Filter, FormDialog, Notice, Panel, Row, Status, Table, Toolbar, StatCard } from '../shared/AdminUI';
@@ -25,17 +25,29 @@ export function TournamentsPage() {
   const [status, setStatus] = useState('all');
   const [editing, setEditing] = useState(undefined);
   const [selectedId, setSelectedId] = useState(null);
+  const [teamPreview, setTeamPreview] = useState(null);
+  const [teamPreviewError, setTeamPreviewError] = useState(null);
+  const [teamPreviewLoading, setTeamPreviewLoading] = useState(false);
+  const [teamPreviewLocked, setTeamPreviewLocked] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [previewRefreshVersion, setPreviewRefreshVersion] = useState(0);
+  const teamPreviewRequest = useRef(0);
+  const selected = tournaments.find((row) => row.id === selectedId);
 
-  const reload = useCallback(() => setRefreshVersion((version) => version + 1), []);
+  const reload = useCallback((entityId) => {
+    setRefreshVersion((version) => version + 1);
+    if (entityId == null || String(entityId) === String(selectedId)) {
+      setPreviewRefreshVersion((version) => version + 1);
+    }
+  }, [selectedId]);
   const connectionStatus = useRealtime({
     enabled: principal?.type === 'employee' && principal.permissions?.includes('tournament.view'),
     accessToken,
     events: eventNames,
-    onEvent: reload,
+    onEvent: (_name, event) => reload(event?.entityId),
     onReady: reload,
     onAuthFailure: (code) => {
       if (getAccessToken() !== accessToken) return;
@@ -62,7 +74,15 @@ export function TournamentsPage() {
 
   useEffect(() => {
     setRegistrations([]);
+    setTeamPreviewLocked(false);
+    setTeamPreviewError(null);
   }, [accessToken, selectedId]);
+
+  useEffect(() => {
+    teamPreviewRequest.current += 1;
+    setTeamPreview(null);
+    setTeamPreviewLoading(false);
+  }, [accessToken, selectedId, previewRefreshVersion, selected?.version, selected?.status]);
 
   useEffect(() => {
     if (!selectedId) return undefined;
@@ -75,8 +95,8 @@ export function TournamentsPage() {
 
   const filtered = useMemo(() => tournaments.filter((row) =>
     matches(query, row.name, row.id) && (status === 'all' || row.status === status)), [tournaments, query, status]);
-  const selected = tournaments.find((row) => row.id === selectedId);
   const canManage = principal?.permissions?.includes('tournament.manage') === true;
+  const canAssignTeams = principal?.permissions?.includes('team.assign') === true;
   const fields = [
     { name: 'gameId', label: 'Trò chơi', options: games.filter((game) => game.isActive).map((game) => [game.gameId, game.gameName]) },
     { name: 'name', label: 'Tên giải đấu', maxLength: 150 },
@@ -132,6 +152,49 @@ export function TournamentsPage() {
     } catch (cause) { setError(cause.message); }
   }
 
+  async function requestTeamPreview() {
+    if (!selected || !canAssignTeams || selected.status !== 'RegistrationClosed') return;
+    const requestId = ++teamPreviewRequest.current;
+    const expectedVersion = selected.version;
+    setTeamPreview(null);
+    setTeamPreviewError(null);
+    setTeamPreviewLoading(true);
+    try {
+      const result = await previewTournamentTeams(selected.id, expectedVersion);
+      if (teamPreviewRequest.current !== requestId) return;
+      if (result.version !== expectedVersion) {
+        setTeamPreviewError(new Error('Phiên bản giải đã thay đổi. Hãy tải lại trước khi xem đề xuất.'));
+        reload();
+        return;
+      }
+      setTeamPreview(result);
+    } catch (cause) {
+      if (teamPreviewRequest.current !== requestId) return;
+      setTeamPreviewError(cause);
+      if (cause.code === 'TeamsAlreadyFormed') setTeamPreviewLocked(true);
+      if (cause.code === 'TeamsAlreadyFormed' || cause.code === 'VersionConflict') reload();
+    } finally {
+      if (teamPreviewRequest.current === requestId) setTeamPreviewLoading(false);
+    }
+  }
+
+  function teamPreviewErrorText(cause) {
+    const reasons = {
+      STATS_UNAVAILABLE: 'Thiếu hoặc không hợp lệ dữ liệu OP.GG',
+      STATS_STALE: 'Dữ liệu OP.GG đã quá hạn',
+      STATS_SCOPE_MISMATCH: 'Dữ liệu không thuộc scope model hỗ trợ',
+      MODEL_UNAVAILABLE: 'Model ML chưa sẵn sàng',
+      TeamsAlreadyFormed: 'Giải đã chốt đội; không thể tạo đề xuất mới',
+      VersionConflict: 'Phiên bản giải đã thay đổi',
+      TeamSizeMismatch: 'Số người đăng ký chưa đủ để chia đội',
+      TeamPlanInvalid: 'Dữ liệu đăng ký hoặc snapshot chưa hợp lệ',
+      ROLE_CONSTRAINT_UNSATISFIABLE: 'Danh sách vai trò không thể chia thành hai đội hợp lệ',
+      UNSUPPORTED_GAME_OR_SIZE: 'ML hiện chỉ hỗ trợ VALORANT với 10 người',
+    };
+    const reason = reasons[cause.code] || 'Không thể tạo đề xuất ML';
+    return `${reason}${cause.code ? ` (${cause.code})` : ''}: ${cause.message}`;
+  }
+
   const statusOptions = [
     ['all', 'Tất cả trạng thái'], ['Draft', 'Bản nháp'],
     ['RegistrationOpen', 'Mở đăng ký'], ['RegistrationClosed', 'Đóng đăng ký'],
@@ -179,6 +242,38 @@ export function TournamentsPage() {
           && <button className="cafe-button primary" onClick={() => void changeStatus(selected, 'RegistrationOpen')}>Mở lại đăng ký</button>}
       </div>
       <h3 className="admin-section-title">Người tham gia ({registrations.length})</h3>
+      {canAssignTeams && selected.status === 'RegistrationClosed' && !teamPreviewLocked && <div className="admin-team-preview-actions">
+        <p>Máy chủ tự lấy toàn bộ đăng ký hợp lệ và snapshot OP.GG đã lưu; thao tác này chỉ xem trước, không lưu hoặc thay đổi đội.</p>
+        <button className="cafe-button primary" disabled={teamPreviewLoading} onClick={() => void requestTeamPreview()}>
+          {teamPreviewLoading ? 'Đang suy luận…' : teamPreview ? 'Đề xuất lại' : 'Đề xuất đội ML'}
+        </button>
+      </div>}
+      {canAssignTeams && (selected.status === 'TeamsAssigned' || teamPreviewLocked) && <p className="admin-team-preview-locked" role="status">
+        Giải đã chốt đội. Đề xuất ML bị khóa để không làm thay đổi đội đã lưu.
+      </p>}
+      {teamPreviewError && <div className="admin-team-preview-error" role="alert">{teamPreviewErrorText(teamPreviewError)}</div>}
+      {teamPreview && teamPreview.version === selected.version && selected.status === 'RegistrationClosed' && <section className="admin-team-preview" aria-label="Đề xuất đội ML">
+        <div className="admin-team-preview-heading">
+          <div><h3>Đề xuất đội ML</h3><p>Chỉ là bản xem trước; chưa xác nhận hoặc lưu đội.</p></div>
+          <strong>{teamPreview.modelSource} · model {teamPreview.modelVersion || 'không có phiên bản'}</strong>
+        </div>
+        <div className="admin-team-preview-quality">
+          <span>Xác suất thắng dự đoán (A): <strong>{teamPreview.quality.predictedWinProbabilityA == null
+            ? 'Chưa có' : `${(teamPreview.quality.predictedWinProbabilityA * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`}</strong></span>
+          <span>Chênh lệch dự đoán: <strong>{teamPreview.quality.predictedImbalance == null
+            ? 'Chưa có' : teamPreview.quality.predictedImbalance.toLocaleString('vi-VN', { maximumFractionDigits: 4 })}</strong></span>
+          {teamPreview.warnings?.length > 0 && <span>Cảnh báo: <strong>{teamPreview.warnings.join(', ')}</strong></span>}
+        </div>
+        <div className="admin-team-preview-grid">
+          {teamPreview.teams.map((team) => <article className="admin-team-card" key={team.teamName}>
+            <h4>{team.teamName} · {team.members.length} người</h4>
+            <ul>{team.members.map((member) => <li key={member.registrationId}>
+              <span>{member.customerName}<small>{member.rankName}</small></span>
+              <strong>{member.assignedRole}</strong>
+            </li>)}</ul>
+          </article>)}
+        </div>
+      </section>}
       <Table rows={registrations} idKey="id" columns={[
         { key: 'customerName', label: 'Người chơi' },
         { key: 'riotId', label: 'Riot ID' },
@@ -186,7 +281,10 @@ export function TournamentsPage() {
         { key: 'opgg', label: 'Rank OP.GG', render: (row) => <><strong>{row.opggSnapshot?.stats.rank?.label || '—'}</strong>
           <RegistrationStats key={row.id} audience="admin" tournamentId={selected.id} registrationId={row.id} snapshot={row.opggSnapshot}
             canRefresh={canManage && !!row.riotId && selected.gameName.trim().toLowerCase() === 'valorant' && ['RegistrationOpen', 'RegistrationClosed'].includes(selected.status)}
-            onSaved={(saved) => setRegistrations((rows) => rows.map((item) => item.id === row.id ? { ...item, opggSnapshot: saved } : item))}/></> },
+            onSaved={(saved) => {
+              setRegistrations((rows) => rows.map((item) => item.id === row.id ? { ...item, opggSnapshot: saved } : item));
+              reload();
+            }}/></> },
         { key: 'preferredRole', label: 'Vai trò' },
         { key: 'status', label: 'Trạng thái', render: (row) => <Status value={row.status}/> },
         { key: 'registeredAtUtc', label: 'Thời gian', render: (row) => dateTime(row.registeredAtUtc) },
