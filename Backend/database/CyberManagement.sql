@@ -3789,3 +3789,113 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103000_AddEmployeeRowVersion'
+)
+BEGIN
+    ALTER TABLE [Employees] ADD [Version] rowversion NOT NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103000_AddEmployeeRowVersion'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202103000_AddEmployeeRowVersion', N'10.0.14');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103100_AddEmployeeIdempotency'
+)
+BEGIN
+    ALTER TABLE [Employees] ADD [CreateRequestKey] nvarchar(100) COLLATE Latin1_General_100_BIN2 NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103100_AddEmployeeIdempotency'
+)
+BEGIN
+    ALTER TABLE [Employees] ADD [CreateRequestFingerprint] varchar(64) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103100_AddEmployeeIdempotency'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [IX_Employees_CreateRequestKey] ON [Employees] ([CreateRequestKey]) WHERE [CreateRequestKey] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103100_AddEmployeeIdempotency'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202103100_AddEmployeeIdempotency', N'10.0.14');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    EXEC(N'DROP INDEX [IX_AuditLogs_EmployeeId] ON [AuditLogs]');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    ALTER TABLE [AuditLogs] ADD [RequestFingerprint] varchar(64) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    ALTER TABLE [AuditLogs] ADD [RequestKey] nvarchar(100) COLLATE Latin1_General_100_BIN2 NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    ALTER TABLE [AuditLogs] ADD [ResponseJson] nvarchar(max) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [IX_AuditLogs_EmployeeId_RequestKey] ON [AuditLogs] ([EmployeeId], [RequestKey]) WHERE [RequestKey] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202103200_AddEmployeeMutationIdempotency', N'10.0.14');
+END;
+
+COMMIT;
+GO

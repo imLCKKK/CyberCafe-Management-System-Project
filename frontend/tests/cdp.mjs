@@ -20,7 +20,7 @@ socket.addEventListener('message', ({ data }) => {
   if (message.id && pending.has(message.id)) {
     const task = pending.get(message.id); pending.delete(message.id);
     clearTimeout(task.timeout);
-    message.error ? task.reject(new Error(JSON.stringify(message.error))) : task.resolve(message.result);
+    message.error ? task.reject(new Error(`${method}: ${JSON.stringify(message.error)}`)) : task.resolve(message.result);
   }
 });
 export async function cdp(method, params = {}) {
@@ -84,7 +84,7 @@ export async function setupWorkflowLogin(accountType, { resetDemo = false } = {}
       employeeId: 99,
       username: identifier,
       role: 'Admin',
-      permissions: ['order.view', 'computer.view', 'customer.view', 'product.view', 'stockreceipt.view', 'inventory.adjust', 'invoice.view', 'tournament.view', 'employee.view', 'report.view'],
+      permissions: ['order.view', 'computer.view', 'customer.view', 'product.view', 'stockreceipt.view', 'inventory.adjust', 'invoice.view', 'tournament.view', 'employee.view', 'employee.manage', 'report.view'],
     };
 
   const alreadyAtOrigin = await evaluate(`location.origin === ${JSON.stringify(new URL(origin).origin)}`);

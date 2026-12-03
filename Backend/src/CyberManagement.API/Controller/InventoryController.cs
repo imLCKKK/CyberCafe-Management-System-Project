@@ -3,6 +3,7 @@ using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using CyberManagement.API.Security;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;
@@ -11,7 +12,7 @@ namespace CyberManagement.API.Controller;
 
 [ApiController]
 [Route("api/admin/inventory")]
-[Authorize]
+[Authorize(Policy = ApiPolicies.ActiveAccount)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [ProducesResponseType(StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(StatusCodes.Status403Forbidden)]

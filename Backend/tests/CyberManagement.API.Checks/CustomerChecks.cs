@@ -115,6 +115,26 @@ internal static class CustomerChecks
             Check("New customer wallet returns SQL zero and empty ledger", emptyWallet.RootElement.GetProperty("balance").GetDecimal() == 0
                 && emptyWallet.RootElement.GetProperty("transactions").GetArrayLength() == 0
                 && emptyWallet.RootElement.GetProperty("totalCount").GetInt32() == 0);
+        var update = new { fullName = "  SCRUM-37 Profile  ", email = "  wallet-review@example.test  " };
+        await Expect("Staff cannot edit the customer self-service endpoint", HttpStatusCode.Forbidden,
+            await Request(HttpMethod.Put, own, admin, update));
+        await Expect("Profile update rejects another ID and wallet fields", HttpStatusCode.BadRequest,
+            await Request(HttpMethod.Put, own, login.AccessToken, new { update.fullName, update.email, customerId, walletBalance = 100000 }));
+        await Expect("Profile update rejects an invalid email", HttpStatusCode.BadRequest,
+            await Request(HttpMethod.Put, own, login.AccessToken, new { update.fullName, email = "invalid" }));
+        await Expect("Customer can update own profile", HttpStatusCode.OK,
+            await Request(HttpMethod.Put, own + "?customerId=" + customerId, login.AccessToken, update));
+        using (var edited = await Read(list + "/" + createdId, admin))
+            Check("Edited profile persists for the authenticated account with login phone intact",
+                edited.RootElement.GetProperty("fullName").GetString() == "SCRUM-37 Profile"
+                && edited.RootElement.GetProperty("email").GetString() == "wallet-review@example.test"
+                && edited.RootElement.GetProperty("phone").GetString() == "0900000081");
+        using (var filtered = await Read(list + "?search=wallet-review%40example.test&status=Active", admin))
+            Check("Search by email and status combine before pagination", filtered.RootElement.GetProperty("totalCount").GetInt32() == 1
+                && filtered.RootElement.GetProperty("items")[0].GetProperty("customerId").GetInt32() == createdId);
+        using (var filtered = await Read(list + "?search=wallet-review%40example.test&status=Locked", admin))
+            Check("Status filter excludes the matching active account", filtered.RootElement.GetProperty("totalCount").GetInt32() == 0);
+        await Expect("Invalid customer status filter is rejected", HttpStatusCode.BadRequest, await Send(list + "?status=unknown", admin));
         await using (var scope = services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -142,6 +162,12 @@ internal static class CustomerChecks
             && entries[1].GetProperty("amount").GetDecimal() == -25000m
             && entries[0].GetProperty("balanceAfter").GetDecimal() == 125000m);
         Check("Ledger timestamp explicitly identifies UTC", entries[0].GetProperty("createdAtUtc").GetString()!.EndsWith('Z'));
+        using (var refunds = await Read(own + "/wallet?type=OrderRefund&pageSize=1", customerToken))
+            Check("Wallet type filter preserves total balance and legacy entries",
+                refunds.RootElement.GetProperty("balance").GetDecimal() == 125000m
+                && refunds.RootElement.GetProperty("totalCount").GetInt32() == 1
+                && refunds.RootElement.GetProperty("transactions")[0].GetProperty("type").GetString() == "OrderRefund"
+                && refunds.RootElement.GetProperty("transactions")[0].GetProperty("originalDebitId").ValueKind == JsonValueKind.Null);
         using (var page2 = await Read(own + "/wallet?page=2&pageSize=2", customerToken))
             Check("Ledger page two is stable", page2.RootElement.GetProperty("transactions").GetArrayLength() == 1
                 && page2.RootElement.GetProperty("transactions")[0].GetProperty("amount").GetDecimal() == 100000m);
@@ -171,6 +197,8 @@ internal static class CustomerChecks
         }
         await Expect("Previously issued token cannot read a now-locked customer's profile", HttpStatusCode.Forbidden, await Send(own, customerToken));
         await Expect("Previously issued token cannot read a now-locked customer's wallet", HttpStatusCode.Forbidden, await Send(own + "/wallet", customerToken));
+        await Expect("Previously issued token cannot edit a now-locked customer's profile", HttpStatusCode.Forbidden,
+            await Request(HttpMethod.Put, own, customerToken, update));
         await using (var scope = services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -186,7 +214,7 @@ internal static class CustomerChecks
         {
             using var request = new HttpRequestMessage(method, path);
             if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            if (method == HttpMethod.Post) request.Content = JsonContent.Create(body);
+            if (method == HttpMethod.Post || method == HttpMethod.Put) request.Content = JsonContent.Create(body);
             return await client.SendAsync(request);
         }
         async Task<JsonDocument> Read(string path, string token)

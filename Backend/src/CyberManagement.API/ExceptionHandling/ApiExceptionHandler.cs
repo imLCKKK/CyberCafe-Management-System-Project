@@ -40,6 +40,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
             PaymentUnavailableException => StatusCodes.Status503ServiceUnavailable,
             EntityNotFoundException => StatusCodes.Status404NotFound,
             BusinessRuleException => StatusCodes.Status409Conflict,
+            ConflictException => StatusCodes.Status409Conflict,
             ValidationException => StatusCodes.Status400BadRequest,
             ArgumentException => StatusCodes.Status400BadRequest,
             UnauthorizedAccessException => context.User.Identity?.IsAuthenticated == true

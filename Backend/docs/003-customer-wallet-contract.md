@@ -35,6 +35,7 @@ Các path dưới đây có tiền tố `/api`. Request yêu cầu JWT; không c
 | GET `/admin/customers/{customerId}` | `customer.view` | 200 CustomerProfile |
 | GET `/admin/customers/{customerId}/wallet?page=1&pageSize=20` | `wallet.view` | 200 CustomerWallet |
 | GET `/customers/me` | role Customer, claim hợp lệ, khách còn Active trong SQL | 200 CustomerProfile |
+| PUT `/customers/me` | chính khách Active, lấy ID từ JWT | 200 CustomerProfile đã lưu |
 | GET `/customers/me/wallet?page=1&pageSize=20` | như trên | 200 CustomerWallet |
 
 Theo catalog hiện tại: Admin/Manager/Cashier tạo khách và xem ví; Waiter chỉ xem hồ sơ;
@@ -48,7 +49,8 @@ CreateCustomer = { fullName, phone, email?, password }
 CustomerProfile = { customerId, fullName, phone, email, status, createdAtUtc }
 CustomerPage = { items: CustomerProfile[], page, pageSize, totalCount }
 CustomerWallet = { customerId, balance, transactions: WalletEntry[], page, pageSize, totalCount }
-WalletEntry = { transactionId, amount, balanceAfter, type, description, createdAtUtc }
+WalletEntry = { transactionId, amount, balanceAfter, type, description, createdAtUtc,
+  kind?, sourceType?, sourceId?, originalDebitId? }
 ```
 
 - Tạo khách: trim tên 1..150 ký tự; phone gồm 8..20 chữ số ASCII, có thể có `+` đầu chuỗi,
@@ -353,3 +355,69 @@ LAN hoặc mục tiêu dưới hai giây. SCRUM-21 không hiện thực worker/�
 các owner phải nối shared writer/Payment/settlement đúng transaction và kiểm thử luồng của họ.
 Hoàn thành riêng nạp quầy không đồng nghĩa các giao điểm credit/debit/refund khác đã được nghiệm thu.
 Giữ checklist chưa tick cho tới khi đủ bằng chứng và **Trưởng nhóm** quyết định duyệt/Done.
+
+## 8. Giao điểm SCRUM-37 cho Phúc và Khang
+
+### Hồ sơ và lịch sử
+
+Khách sửa họ tên và email qua `PUT /api/customers/me` với `{fullName, email}`.
+Tên trim 1–150 ký tự, email hợp lệ tối đa 150 ký tự. Email để trống được lưu thành null.
+ID do JWT xác định. Snapshot trạng thái được kiểm tra dưới khóa trước khi ghi.
+Điện thoại là định danh đăng nhập. Đổi điện thoại hoặc mật khẩu đi theo luồng tài khoản riêng.
+
+Admin tìm theo tên, điện thoại hoặc email, kết hợp `status=Active|Locked|Inactive`.
+Khách và nhân viên có quyền xem ví lọc theo `type`. Bộ lọc áp dụng trước count/phân trang,
+số dư vẫn lấy từ khách trong cùng snapshot SQL. Lịch sử hiển thị tham chiếu nguồn và debit gốc
+khi ledger có metadata. Ledger trước migration vẫn hiển thị theo ID, loại, thời điểm và số tiền đã lưu.
+
+### Phí phiên và thanh toán đơn
+
+- **Phúc** tiếp tục dùng `ISessionRepository.SettleInTransactionAsync` trong transaction nguồn.
+  `SessionCharge` liên kết với ledger Debit/GamingCharge và Payment Wallet đã thu. Cùng mốc thu
+  giữ một khoản phí. Đóng phiên không tự hoàn phí theo [contract chứng từ mục 6.4](../../docs/contracts/inventory-invoice-voucher.md#64-khoản-hoàn-là-dòng-riêng-trong-payments).
+  Điều chỉnh phí phiên đã thu cần quyết định duyệt riêng.
+- **Khang** dùng luồng Checkout Wallet hiện tại. Quyết toán phiên trước khi xét số dư,
+  sau đó ghi Debit/OrderPayment và Payment Wallet trong transaction cùng đơn/tồn/voucher.
+  Checkout thiếu tiền trả conflict và rollback.
+- **Hoàn ví khi hủy dòng**: trong transaction của hủy, khóa Customer rồi nguồn phiên liên quan
+  nếu có, khóa Order và các nguồn tiếp theo theo contract checkout. Sau khi xác minh quyền,
+  version, trạng thái hủy, lưu dòng Cancelled và các thay đổi tồn/voucher, gọi
+  `OrderWalletRefunds.RecordCancelledLinesAsync(orderId, detailIds, employeeId, reason, ct)`.
+  Service yêu cầu `order.cancel` và `wallet.refund`, tính tiền từ net snapshot từng dòng, xác minh
+  Payment gốc và ledger trừ ví đúng đơn/khách, tạo ledger Credit hoàn cùng Payment Refund.
+  Dòng net 0 không phát sinh bản ghi tiền. Khóa `OrderRefund:{orderId}:{detailId}` trỏ đúng nguồn,
+  replay trả danh sách rỗng khi đã có cặp Payment/ledger khớp. Service lưu trong transaction của caller.
+  Caller gọi `IInvoiceService.RecordCancelledOrderLinesAsync` và `ApplyFinancialChangeAsync`
+  cho đơn trong cùng transaction rồi commit. Phát WalletChanged sau commit khi danh sách trả về có khoản mới.
+  Route hủy thực tế, version, tồn, voucher và publish thuộc caller S3-K-1.
+
+### Hoàn ZaloPay
+
+Áp dụng [quy định checkout mục 7.2](004-order-checkout-contract.md#72-zalopay-sandbox).
+Hoàn về phương thức gốc. Luồng tích hợp hiện có ghi khoản thu muộn với Refund Pending chưa duyệt,
+giữ đơn hết hạn và giữ nguồn đã giải phóng. Khoản chờ duyệt hoặc chưa rõ kết quả vẫn giữ hạn mức hoàn.
+Khang nối duyệt theo `payment.refund` và version. Adapter hoàn chỉ gửi sau duyệt với mã attempt bền vững,
+tra cứu mã cũ khi timeout. Chỉ xác minh provider thành công mới ghi Succeeded. Khi provider từ chối
+hoàn từng phần dứt khoát, giữ nghĩa vụ chưa hoàn để đối soát theo policy. Quy trình duyệt và gửi
+hoàn Sandbox cần caller/adapter tương ứng trước khi kiểm thử giao dịch provider thật.
+
+`--orders-only` kiểm tra checkout ví thật và điểm gọi hoàn trên dòng hủy fixture trong SQL,
+gồm quyền, rollback, Payment/ledger cùng nguồn và replay đồng thời.
+`--sessions-only` kiểm phí phiên và đóng phiên khi thiếu tiền. `--wallet-only` kiểm nạp quầy,
+chống âm ví và hạn mức hoàn. `--order-zalopay-only` dùng fixture provider cho khoản thu muộn và nghĩa vụ hoàn.
+
+Kiểm tra trên nền `dev` tại `72a60f2`, SQL Server Express với database thử riêng:
+
+| Bộ kiểm tra | Kết quả |
+| --- | --- |
+| Build đầy đủ solution .NET | 0 lỗi, 0 cảnh báo |
+| API SQL tổng | 1.341 ca pass |
+| `--customer-only` | 331 ca pass |
+| `--wallet-only` | 537 ca pass |
+| `--sessions-only` | 73 ca pass |
+| `--orders-only` | 85 ca pass |
+| `--order-zalopay-only` | 35 ca pass, provider fixture |
+| Frontend | Build pass, 39 ca auth/khách/ví/nạp quầy/ZaloPay pass |
+
+Các suite có ca trùng nhau. Log SQL nằm trong `.tools/*-only.log` và `.tools/full-sql.log` của checkout.
+Không có migration mới trong SCRUM-37. Lượt này chưa có kết quả hoàn Sandbox từ provider thật.

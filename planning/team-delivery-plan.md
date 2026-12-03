@@ -1,12 +1,12 @@
-# Kế hoạch bàn giao — 4 sprint, 31/10–21/11/2026
+# Kế hoạch bàn giao — S1, S2 và sprint cuối đã gộp, 31/10–21/11/2026
 
 **Danh tính xác nhận ngày 17/11/2026:** người dùng hiện tại là **Khang, đồng thời là Trưởng nhóm**. Khang nhận SCRUM-34 từ Phúc và trực tiếp thực hiện cả phần ảnh/component lẫn điểm nối sản phẩm; quyền duyệt cuối thuộc Khang với vai trò Trưởng nhóm. AI hỗ trợ thực hiện và tự kiểm tra, không tự duyệt Task.
 
 Cập nhật: 31/10/2026. Đây là baseline phân công của nhóm sau khi xác nhận phạm vi với người dùng. Các task dưới đây là công việc cần triển khai; việc dọn thư mục không đồng nghĩa ứng dụng đã có API nghiệp vụ, realtime hoặc thanh toán.
 
-Cập nhật UI ngày 09/11/2026: Trưởng nhóm trực tiếp thực hiện S1-U-1 và cung cấp logo NEXORA CYBER; S2-U-1 / SCRUM-34 chuyển từ Phúc sang Trưởng nhóm theo xác nhận trực tiếp ngày 17/11/2026; người dùng đã trao đổi nhận lại Task với Phúc. Giữ lịch baseline và tổng 55 Task.
+Cập nhật UI ngày 09/11/2026: Trưởng nhóm trực tiếp thực hiện S1-U-1 và cung cấp logo NEXORA CYBER; S2-U-1 / SCRUM-34 chuyển từ Phúc sang Trưởng nhóm theo xác nhận trực tiếp ngày 17/11/2026; người dùng đã trao đổi nhận lại Task với Phúc. Giữ lịch baseline; Sprint 3+4 đã gộp ngày 01/12/2026, tổng còn 41 Task.
 
-Để đưa lên Jira, dùng [backlog 55 Task độc lập](../codex/SPRINT_TASKS.md): 53 Task đã gom, chủ yếu 2–3 Task/người/sprint, và 2 Task UI: S1-U-1 do Trưởng nhóm thực hiện, S2-U-1 do Trưởng nhóm thực hiện (nhận lại từ Phúc ngày 17/11/2026). Mỗi Task có Summary tiếng Anh nối bằng dấu gạch ngang, Description, Dependencies và Done khi. Sprint, người phụ trách và reviewer ghi ở đầu phần/nhóm, không lặp lại trong từng thẻ; không cần trường Branch riêng. Đã giữ đủ 100 việc nhỏ cũ trong các checklist. Đại và Trường ở S2 có 4 Task vì các API/UI cần bàn giao riêng trước bước tích hợp/đối chiếu. Phúc có 3 Task ở S1 và 3 Task ở S2, ưu tiên bàn giao contract/hook, không bỏ phần ML/realtime. Khang (Trưởng nhóm) nhận thêm S2-U-1 / SCRUM-34 ở S2 và trực tiếp tích hợp ảnh với sản phẩm. Các gói S1-D…S4-T trong tài liệu này chỉ tổng hợp phạm vi theo người, không tạo thành Task cha/Sub-task trên Jira.
+Để đưa lên Jira, dùng [backlog 41 Task độc lập](../codex/SPRINT_TASKS.md): 13 Task S1, 18 Task S2 và 10 Task sprint cuối sau khi gộp S3+S4 (quyết định 01/12/2026), trong đó 2 Task UI: S1-U-1 do Trưởng nhóm thực hiện, S2-U-1 do Trưởng nhóm thực hiện (nhận lại từ Phúc ngày 17/11/2026). Mỗi Task có Summary tiếng Anh nối bằng dấu gạch ngang, Description, Dependencies và Done khi. Sprint, người phụ trách và reviewer ghi ở đầu phần/nhóm, không lặp lại trong từng thẻ; không cần trường Branch riêng. Đã giữ đủ 100 việc nhỏ cũ trong các checklist. Đại và Trường ở S2 có 4 Task vì các API/UI cần bàn giao riêng trước bước tích hợp/đối chiếu. Phúc có 3 Task ở S1 và 3 Task ở S2, ưu tiên bàn giao contract/hook, không bỏ phần ML/realtime. Khang (Trưởng nhóm) nhận thêm S2-U-1 / SCRUM-34 ở S2 và trực tiếp tích hợp ảnh với sản phẩm. Các gói S1-D…S3-T trong tài liệu này chỉ tổng hợp phạm vi theo người, không tạo thành Task cha/Sub-task trên Jira.
 
 **Reviewer duy nhất là Trưởng nhóm**, người dùng đã yêu cầu lập kế hoạch này và trực tiếp duyệt thay đổi. Các thành viên được ghi ở phần phối hợp chỉ hỗ trợ đối chiếu nghiệp vụ/tích hợp. AI hỗ trợ kiểm tra theo [hướng dẫn review](../codex/REVIEW_GUIDE.md); quyết định duyệt và Done cần phản ánh quyết định thực tế của Trưởng nhóm, không suy ra từ test pass.
 
@@ -14,18 +14,18 @@ Cập nhật UI ngày 09/11/2026: Trưởng nhóm trực tiếp thực hiện S1
 
 - **Stack:** React/Vite + ASP.NET Core API + Entity Framework Core + SQL Server.
 - **Nhóm:** Đại, Minh, Phúc, Khang, Trường; năng lực tương đương. Mỗi người sở hữu cả UI, API, dữ liệu và kiểm tra của phần được giao. Trưởng nhóm trực tiếp thực hiện S1-U-1 theo cập nhật ngày 09/11/2026 và S2-U-1 / SCRUM-34 theo xác nhận ngày 17/11/2026.
-- **Lịch:** bắt đầu 31/10/2026, hạn 21/11/2026. Bốn sprint trải từ 31/10 đến 19/11 (20 ngày lịch); ngày 10/11 và 15/11 là mốc bàn giao chung giữa hai sprint liền kề. Dự phòng 20–21/11; không coi số ngày lịch là ngày làm việc toàn thời gian.
+- **Lịch:** bắt đầu 31/10/2026, hạn 21/11/2026. Sprint 1 và Sprint 2 theo lịch baseline; Sprint 3+4 đã gộp thành sprint cuối theo quyết định 01/12/2026 với thời gian thực hiện đến deadline nộp đồ án do Trưởng nhóm chốt. Dự phòng 20–21/11; không coi số ngày lịch là ngày làm việc toàn thời gian.
 - **Phạm vi:** toàn bộ chức năng hiện có, gồm các trang đang là placeholder: đăng nhập/quyền, nhân viên, khách/tài khoản, máy/phiên/tiền giờ, Home/dashboard, sản phẩm/menu/đơn/gợi ý món, ví, kho, hóa đơn/báo cáo, giải đấu/OP.GG và khuyến mãi. Bổ sung bắt buộc **ML hỗ trợ chia đội giải đấu, do Phúc phụ trách**.
 - **Khuyến mãi đã duyệt:** voucher cho đơn món ăn, giảm theo phần trăm hoặc số tiền cố định, ngày hiệu lực, giá trị đơn tối thiểu và giới hạn sử dụng. Không áp voucher này vào tiền giờ.
 - **Demo:** hai máy mở web trong LAN, cùng dùng API và SQL Server, đồng bộ bằng SignalR. Không xây agent hay điều khiển Windows.
 - **Thanh toán:** ZaloPay **sandbox chính thức** cho nạp ví và thanh toán đơn món ăn, không giao dịch tiền thật; giữ các luồng ví/tiền mặt/nạp tại quầy của ứng dụng.
 - **Thời gian làm:** các thành viên linh hoạt để bám hạn; chưa định lượng giờ. Không tiếp tục hỏi lại số giờ, không coi linh hoạt là công suất vô hạn hoặc bảo đảm chắc chắn kịp hạn.
 
-Mục tiêu là **đủ chức năng cuối S3 ngày 15/11** để bàn giao sang S4. S4 dùng để chạy lại, sửa lỗi, kiểm tra hai máy và bàn giao. Không tự bỏ giải đấu, ML chia đội, OP.GG, khuyến mãi hoặc ZaloPay khỏi phạm vi khi chậm; đưa việc chậm lên bảng phụ thuộc, chia người hỗ trợ và báo ảnh hưởng lịch ngay.
+Mục tiêu là **đủ chức năng và bàn giao trong sprint cuối** (gộp S3+S4 ngày 01/12/2026): hoàn thiện chức năng, chạy lại, sửa lỗi, kiểm tra hai máy và bàn giao. Không tự bỏ giải đấu, ML chia đội, OP.GG, khuyến mãi hoặc ZaloPay khỏi phạm vi khi chậm; đưa việc chậm lên bảng phụ thuộc, chia người hỗ trợ và báo ảnh hưởng lịch ngay.
 
 ## 2. Tận dụng code và làm rõ cấu trúc
 
-Quyết định mới ngày 02/11/2026 của Trưởng nhóm: dùng **CyberManagement và DB SQL Server mới 35 bảng**, thay nền CyberCafe 19 bảng trong bản mô tả 31/10. Giữ stack, 55 task, owner và lịch đã chốt; rà ước lượng nếu code/contract bị ảnh hưởng.
+Quyết định mới ngày 02/11/2026 của Trưởng nhóm: dùng **CyberManagement và DB SQL Server mới 35 bảng**, thay nền CyberCafe 19 bảng trong bản mô tả 31/10. Giữ stack, 41 task, owner và lịch đã chốt; rà ước lượng nếu code/contract bị ảnh hưởng.
 
 | Nguồn | Phần dùng tiếp | Cách phối hợp |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ Nguồn triển khai: [ZaloPay — hướng dẫn bắt đầu](https://develope
 
 Đại điều phối tích hợp; từng owner sửa lỗi module mình. Trường điều phối migration nhưng không viết thay entity của cả nhóm. Trưởng nhóm review và duyệt; luồng tiền/tồn cần bằng chứng và giải thích từ owner liên quan, không chỉ kiểm tra giao diện.
 
-**Phân công frontend cập nhật ngày 17/11/2026:** **Trưởng nhóm** trực tiếp thực hiện S1-U-1: nhận diện NEXORA CYBER, logo và theme cyan–tím–đen; **Khang (Trưởng nhóm, người dùng trực tiếp thực hiện)** nhận S2-U-1 / SCRUM-34 từ Phúc: ảnh món và component thẻ món theo theme mới. Giữ mã U để tra liên kết. Bảng màu giữ nguyên: nền `#0B0F14`, tím `#A855F7`, cyan `#22D3EE`, chữ `#E5F0FF`. Logo do Trưởng nhóm cung cấp ngày 09/11/2026 được lưu tại [frontend/public/branding/nexora-cyber.png](../frontend/public/branding/nexora-cyber.png), biểu tượng N neon cyan–tím trên nền đen kèm chữ NEXORA CYBER. Trưởng nhóm triển khai token/layout và tích hợp logo; không đổi màu trạng thái nghiệp vụ hàng loạt. Khang giữ logic vòng quay/checkout trong S2-K-3, hồi quy S3-K-2, phối hợp dữ liệu ảnh và nối component Trưởng nhóm bàn giao. S1-U-1 và S2-U-1 được tính vào tải Trưởng nhóm; tổng 55 Task và quyền duyệt cuối của Trưởng nhóm giữ nguyên.
+**Phân công frontend cập nhật ngày 17/11/2026:** **Trưởng nhóm** trực tiếp thực hiện S1-U-1: nhận diện NEXORA CYBER, logo và theme cyan–tím–đen; **Khang (Trưởng nhóm, người dùng trực tiếp thực hiện)** nhận S2-U-1 / SCRUM-34 từ Phúc: ảnh món và component thẻ món theo theme mới. Giữ mã U để tra liên kết. Bảng màu giữ nguyên: nền `#0B0F14`, tím `#A855F7`, cyan `#22D3EE`, chữ `#E5F0FF`. Logo do Trưởng nhóm cung cấp ngày 09/11/2026 được lưu tại [frontend/public/branding/nexora-cyber.png](../frontend/public/branding/nexora-cyber.png), biểu tượng N neon cyan–tím trên nền đen kèm chữ NEXORA CYBER. Trưởng nhóm triển khai token/layout và tích hợp logo; không đổi màu trạng thái nghiệp vụ hàng loạt. Khang giữ logic vòng quay/checkout trong S2-K-3, hồi quy S3-K-2 (mã kế hoạch mới của sprint cuối), phối hợp dữ liệu ảnh và nối component Trưởng nhóm bàn giao. S1-U-1 và S2-U-1 được tính vào tải Trưởng nhóm; tổng 41 Task và quyền duyệt cuối của Trưởng nhóm giữ nguyên.
 
 ## 5. Lịch và mốc giao hàng
 
@@ -113,13 +113,12 @@ Nguồn triển khai: [ZaloPay — hướng dẫn bắt đầu](https://develope
 | --- | --- | --- |
 | S1 | 31/10–05/11 | Chốt schema/contracts đủ mọi chức năng; login và các luồng đọc qua DB; một thay đổi máy đồng bộ LAN; kiểm kê dữ liệu/model ML, chốt tiêu chí đánh giá; credentials/callback sandbox được kiểm tra hoặc ghi rõ blocker |
 | S2 | 06–10/11 | Mỗi họ chức năng có đường chạy tích hợp: phiên, ví/sandbox, đơn, kho/chứng từ, đăng ký giải/OP.GG, model ML và đề xuất đội đầu tiên, CRUD và áp voucher |
-| S3 | 10–15/11 | Hoàn thành toàn bộ chức năng đã chốt; đầy đủ luồng admin/client; giao dịch và realtime được kiểm tra xuyên module |
-| S4 | 15–19/11 | Hồi quy, sửa lỗi, kiểm tra quyền/mạng/retry, chạy từ DB mới, đo LAN, tài liệu và diễn tập |
+| Sprint cuối (gộp S3+S4) | Theo deadline nộp đồ án do Trưởng nhóm chốt | Hoàn thành toàn bộ chức năng đã chốt; đầy đủ luồng admin/client; giao dịch và realtime được kiểm tra xuyên module; hồi quy, sửa lỗi, kiểm tra quyền/mạng/retry, chạy từ DB mới, đo LAN, tài liệu và diễn tập |
 | Dự phòng | 20–21/11 | Sửa lỗi chặn nghiệm thu và đóng gói; không xếp tính năng mới |
 
 Ngày 10/11 và 15/11 là mốc bàn giao giữa hai sprint cùng diễn ra trên lịch. Mỗi Task thuộc một sprint; kết quả/PR của sprint trước cần sẵn sàng để người ở sprint sau tích hợp trong ngày giao nhau.
 
-Mốc là mục tiêu kế hoạch, không bảo đảm tiến độ khi giờ thực tế chưa đo và phụ thuộc ngoài chưa sẵn sàng. Đầu mỗi ngày nhìn phần còn lại và phụ thuộc để chia hỗ trợ; không âm thầm dồn tính năng chưa làm sang S4 hoặc hai ngày dự phòng.
+Mốc là mục tiêu kế hoạch, không bảo đảm tiến độ khi giờ thực tế chưa đo và phụ thuộc ngoài chưa sẵn sàng. Đầu mỗi ngày nhìn phần còn lại và phụ thuộc để chia hỗ trợ; không âm thầm dồn tính năng chưa làm sang sprint cuối hoặc hai ngày dự phòng.
 
 ## 6. Sprint 1 — 31/10 đến 05/11
 
@@ -231,121 +230,78 @@ Mốc là mục tiêu kế hoạch, không bảo đảm tiến độ khi giờ t
 
 **Cổng S2:** demo khách → nạp ví/sandbox → mở phiên → gọi món có voucher → xử lý → đóng phiên → chứng từ; thêm một đơn thanh toán trực tiếp bằng ZaloPay sandbox và luồng tạo/đăng ký giải/OP.GG/đề xuất đội ML. Mọi họ chức năng đã có đường chạy, không để giải đấu/promo bắt đầu ở S3.
 
-## 8. Sprint 3 — 10 đến 15/11: hoàn thành chức năng
+## 8. Sprint cuối (gộp Sprint 3 + Sprint 4): tích hợp, hồi quy và bàn giao
 
-### S3-D — Đại: đủ luồng quyền, nhân viên, giải đấu và promo UI
+**Quyết định gộp ngày 01/12/2026.** 24 task cũ (S3-*, S4-*) gộp thành **10 task**, mỗi người 2 task; Sprint 1 và Sprint 2 giữ nguyên. Mã S3 trong phần này là **mã kế hoạch mới**, không phải Jira key; tra cứu task gốc qua dòng "Gộp từ" trong [backlog](../codex/SPRINT_TASKS.md). Phạm vi nghiệp vụ và checklist nghiệm thu của task gốc được giữ nguyên: gộp thẻ để giảm số lần nghiệm thu riêng, không giảm khối lượng triển khai. Lịch baseline 10–19/11 đã qua; hạn theo deadline nộp đồ án do Trưởng nhóm chốt, không tự đặt ngày kết thúc mới. Không có task slide báo cáo.
 
-**Reviewer:** Trưởng nhóm. **Phối hợp:** Minh và Phúc; Trường đối chiếu voucher. **Phụ thuộc:** S2-D, adapter OP.GG và rule promo.
+Các mục dưới đây là **cụm phạm vi theo người** để đọc; mã Task Jira độc lập nằm ở [backlog](../codex/SPRINT_TASKS.md).
+
+### S3-D — Đại: quyền, giải đấu, voucher và bản nộp
+
+**Reviewer:** Trưởng nhóm. **Phối hợp:** Minh và Phúc; Trường đối chiếu voucher. **Phụ thuộc:** S2-D, adapter OP.GG, rule promo.
 
 1. Hoàn thiện trạng thái giải, đăng ký/hủy theo policy và màn hình quản trị/client; tích hợp đề xuất ML của Phúc, cho xem/xác nhận đội, lưu kết quả và đồng bộ sau commit.
 2. Hoàn thiện tài khoản/nhân viên, lỗi form và màn hình voucher; loại placeholder khỏi các luồng bắt buộc.
 3. Kiểm tra quyền dữ liệu chéo tài khoản, hành vi giải trùng/đóng đăng ký và đồng bộ hai máy.
+4. Hồi quy ma trận quyền auth/staff/client, đăng ký/hủy/đóng giải, đề xuất/xác nhận đội và UI voucher; đối chiếu SQL/hai máy, sửa và kiểm tra lại lỗi chặn.
 
 **Nghiệm thu:** toàn bộ auth/staff/tournament/promo UI đã dùng API; giải hoạt động theo policy đã chốt; không có thao tác admin chỉ được bảo vệ bằng ẩn nút.
 
-### S3-M — Minh: hoàn chỉnh ví, đối soát và độ tin cậy sandbox
+### S3-M — Minh: ví, ZaloPay, đối soát và bàn giao sandbox
 
-**Reviewer:** Trưởng nhóm. **Phối hợp:** Trường và Đại. **Phụ thuộc:** các transaction phiên/đơn/hủy và sandbox S2-M.
+**Reviewer:** Trưởng nhóm. **Phối hợp:** Trường, Khang và Đại. **Phụ thuộc:** các transaction phiên/đơn/hủy và sandbox S2-M.
 
 1. Hoàn thiện trừ/hoàn ví, lịch sử/bộ lọc và hồ sơ; đối chiếu mọi nguồn phát sinh.
 2. Xử lý callback trễ/lặp, sai chữ ký/số tiền, truy vấn đồng thời và restart theo trạng thái đã lưu cho cả nạp ví và thanh toán đơn; phối hợp Khang xử lý hết hạn/hủy/hoàn gateway theo policy.
 3. Kiểm tra ví/ledger cùng giao dịch, phân quyền dữ liệu và realtime số dư; thu bằng chứng sandbox chính thức.
+4. Hồi quy nạp tại quầy, thanh toán ví, refund, callback sai/lặp/trễ, query, restart và provider lỗi; đối soát số dư–ledger–gateway–đơn/chứng từ kể cả hoàn/hết hạn.
+5. Bàn giao cấu hình sandbox, kịch bản tái hiện, log đã che secret và trạng thái cần xử lý nếu provider lỗi.
 
-**Nghiệm thu:** không cộng/trừ/hoàn hai lần; không âm ví; giao dịch lỗi không cập nhật nửa chừng; đầy đủ trạng thái nạp ví và checkout sandbox cùng khả năng đối soát.
+**Nghiệm thu:** không cộng/trừ/hoàn hai lần; không âm ví; giao dịch lỗi không cập nhật nửa chừng; đầy đủ trạng thái nạp ví và checkout sandbox cùng khả năng đối soát; người khác chạy lại được theo hướng dẫn.
 
-### S3-P — Phúc: hoàn thiện ML chia đội, Home/dashboard, phiên và realtime
+### S3-P — Phúc: phiên, realtime, OP.GG và ML
 
 **Reviewer:** Trưởng nhóm. **Phối hợp:** Đại và Minh; Trường đối chiếu báo cáo. **Phụ thuộc:** dữ liệu API của cả nhóm.
 
 1. Hoàn thiện Home/dashboard, tiền giờ, phiên/bảo trì và hành vi khi restart/hết tiền theo policy.
 2. Hoàn thiện OP.GG, refresh/lỗi và tích hợp thống kê giải; hoàn thiện model/chia đội theo tiêu chí S1, phối hợp Đại lưu phiên bản/snapshot/kết quả và xử lý dữ liệu thiếu.
 3. Chạy đo LAN cho đủ các luồng đại diện; kiểm tra nhóm nhận quyền, reconnect và refetch; sửa nguyên nhân chậm/mất trạng thái.
+4. Hồi quy máy/phiên/Home/OP.GG, trạng thái provider lỗi và UI responsive; bàn giao IP/cổng/CORS và quy trình khởi động hai máy.
+5. Chạy đánh giá ML cuối và các ca thiếu người/dữ liệu, vai trò lệch, model lỗi; đóng gói model cùng hướng dẫn huấn luyện/suy luận, dữ liệu đánh giá và giới hạn kết quả. Diễn tập chia đội với Đại trên hai máy.
 
-**Nghiệm thu:** mọi màn hình phụ trách dùng dữ liệu API; hai máy đạt mục tiêu 2 giây theo phép đo; reconnect khôi phục trạng thái đúng, không dựa vào storage event. ML đạt tiêu chí đánh giá đã chốt; chia đội đúng ràng buộc, không trùng/thiếu người; luồng đề xuất–xác nhận–lưu–đồng bộ chạy đầu-cuối.
+**Nghiệm thu:** mọi màn hình phụ trách dùng dữ liệu API; hai máy đạt mục tiêu 2 giây theo phép đo; reconnect khôi phục trạng thái đúng, không dựa vào storage event. ML đạt tiêu chí đánh giá đã chốt; chia đội đúng ràng buộc, không trùng/thiếu người; luồng đề xuất–xác nhận–lưu–đồng bộ chạy đầu-cuối; có model/version và giới hạn được ghi đúng.
 
-### S3-K — Khang: đủ vòng đời đơn, voucher và gợi ý món
+### S3-K — Khang: vòng đời đơn, voucher, menu và demo
 
 **Reviewer:** Trưởng nhóm. **Phối hợp:** Trường và Minh. **Phụ thuộc:** rule voucher/hoàn lượt, refund ví, tồn và chứng từ.
 
 1. Hoàn thiện xử lý/hủy từng món hoặc đơn theo policy, thu tiền mặt, hoàn ví/tồn/lượt voucher và trạng thái khách/admin.
 2. Hoàn thiện tìm/lọc/menu/gợi ý/giỏ; giữ snapshot giá/giảm giá, chặn thao tác sai trạng thái và gửi lặp.
 3. Kiểm tra hai request tranh tồn/lượt voucher cuối, lỗi giữa transaction, retry mạng, checkout ZaloPay chờ/hết hạn/callback trễ và đối chiếu hóa đơn.
+4. Hồi quy đặt/hủy/thu/hoàn xuyên UI–API–SQL, ca tranh tồn/lượt, double click/retry và sửa giá client; lập bảng đối chiếu đơn–ví–tồn–chứng từ dùng chung với Minh/Trường.
+5. Chuẩn bị bộ menu demo có chủ đích và kịch bản khách–admin dựa trên API thật; hồi quy ảnh món/vòng quay sau tích hợp.
 
-**Nghiệm thu:** toàn bộ luồng đơn và voucher hoạt động đầu-cuối; không vượt tồn/hạn mức; tổng thu/hoàn đúng snapshot; lỗi không tạo đơn hay thu tiền trùng.
+**Nghiệm thu:** toàn bộ luồng đơn và voucher hoạt động đầu-cuối; không vượt tồn/hạn mức; tổng thu/hoàn đúng snapshot; lỗi không tạo đơn hay thu tiền trùng; bằng chứng admin nhận đơn và khách nhận trạng thái.
 
-### S3-T — Trường: đủ kho, hóa đơn, báo cáo và voucher
+### S3-T — Trường: kho, chứng từ, voucher, báo cáo và gói DB
 
 **Reviewer:** Trưởng nhóm. **Phối hợp:** Khang và Minh; Phúc đối chiếu hiển thị. **Phụ thuộc:** nguồn giao dịch đã ổn định từ phiên/đơn/ví.
 
 1. Hoàn thiện kho/lịch sử; hóa đơn admin/client, chi tiết, lọc, in/xuất và báo cáo như các chức năng hiện có.
 2. Hoàn thiện rule/CRUD voucher, hạn mức đồng thời, snapshot và chính sách hủy đã chốt; phối hợp UI với Đại.
 3. Đối chiếu doanh thu/hoàn tiền/giảm giá, tách nạp ví khỏi doanh thu; cập nhật DBML/SQL mô tả theo migration.
+4. Hồi quy kho/hóa đơn/báo cáo/voucher với dữ liệu nghiệm thu; tạo DB thử mới từ migrations/seed; đóng gói dữ liệu demo và bảng đối chiếu tiền/tồn/giảm giá.
 
-**Nghiệm thu:** đủ kho/chứng từ/báo cáo/promo backend; báo cáo khớp khoản thu theo policy; chứng từ không thay đổi theo giá/voucher sửa sau này; không còn luồng cần dữ liệu demo.
+**Nghiệm thu:** đủ kho/chứng từ/báo cáo/promo backend; báo cáo khớp khoản thu theo policy; chứng từ không thay đổi theo giá/voucher sửa sau này; không còn luồng cần dữ liệu demo; cài từ DB thử mới được và tài liệu khớp schema, không ghi đè dữ liệu môi trường dùng chung.
 
-**Cổng S3 ngày 15/11:** mọi họ chức năng đều hoàn thành API–UI–SQL, có kiểm tra nghiệp vụ tương ứng và một lượt demo hai máy. Task chưa đạt giữ trạng thái chưa đạt và báo ảnh hưởng; không đổi nhãn thành “mở rộng tùy chọn”.
-
-## 9. Sprint 4 — 15 đến 19/11: hồi quy và bàn giao
-
-### S4-D — Đại: quyền, giải đấu và điều phối bản nộp
-
-**Reviewer:** Trưởng nhóm. **Phối hợp:** Minh và Phúc. **Phụ thuộc:** cổng S3, danh sách lỗi chung.
-
-1. Chạy lại ma trận quyền/auth/staff/giải/promo UI và lỗi dữ liệu chéo tài khoản.
-2. Sửa lỗi thuộc module, review cấu hình/secret và phối hợp hướng dẫn khởi chạy.
-3. Chạy kịch bản thuyết trình toàn hệ thống; ghi bằng chứng, giới hạn và trạng thái kiểm tra thật.
-
-**Nghiệm thu:** không còn lỗi chặn quyền/giải/UI phụ trách; bản demo và tài liệu mô tả đúng kết quả đã kiểm tra.
-
-### S4-M — Minh: hồi quy ví/ZaloPay và chứng cứ sandbox
-
-**Reviewer:** Trưởng nhóm. **Phối hợp:** Đại và Trường. **Phụ thuộc:** sandbox/callback còn hoạt động, dữ liệu nghiệm thu.
-
-1. Chạy lại nạp tại quầy, thanh toán ví, refund và cả nạp ví/checkout qua ZaloPay sandbox, gồm callback sai/lặp/trễ.
-2. Đối chiếu số dư–ledger–giao dịch gateway; sửa lỗi và kiểm tra lại sau restart.
-3. Chuẩn bị cấu hình sandbox/hướng dẫn tái hiện, log đã che secret và trạng thái cần xử lý nếu provider lỗi.
-
-**Nghiệm thu:** có giao dịch sandbox chính thức tái hiện được; không tiền thật; không coi redirect/fixture là chứng cứ; ví/ledger đối chiếu được.
-
-### S4-P — Phúc: nghiệm thu ML, LAN và khả năng phục hồi
-
-**Reviewer:** Trưởng nhóm. **Phối hợp:** Đại; các owner xác nhận event của mình. **Phụ thuộc:** bản tích hợp S3 và hai máy demo.
-
-1. Chạy bộ đo 10 lượt mỗi luồng theo tiêu chí 2 giây, kèm ngắt/kết nối lại và restart.
-2. Kiểm tra Home/dashboard/máy/phiên/OP.GG, trạng thái provider lỗi và UI responsive.
-3. Sửa lỗi realtime; ghi IP/cổng/cấu hình LAN và quy trình khởi động hai máy.
-4. Chạy lại đánh giá ML và các trường hợp thiếu dữ liệu, không đủ người, vai trò lệch, model lỗi; đóng gói model cùng hướng dẫn huấn luyện/suy luận, dữ liệu đánh giá và giới hạn kết quả. Diễn tập chia đội với Đại trên hai máy.
-
-**Nghiệm thu:** báo cáo thời gian từng lượt, dữ liệu đúng sau reconnect; không lộ event khác quyền; người khác làm theo hướng dẫn chạy được hai máy. Có model/version, báo cáo đánh giá ML và hướng dẫn tái hiện chia đội; giới hạn và luồng dự phòng được ghi đúng.
-
-### S4-K — Khang: hồi quy đơn/menu/voucher
-
-**Reviewer:** Trưởng nhóm. **Phối hợp:** Minh và Trường. **Phụ thuộc:** ví/tồn/voucher/chứng từ tích hợp.
-
-1. Chạy lại đặt/hủy/thu/hoàn, gợi ý món, giỏ và các bộ lọc.
-2. Chạy ca tranh tồn/lượt voucher, double click/retry, sửa giá client và lỗi giữa giao dịch.
-3. Sửa lỗi, đối chiếu receipt; chuẩn bị sản phẩm/đơn demo và bằng chứng luồng khách–admin.
-
-**Nghiệm thu:** đơn–ví–tồn–lượt voucher–chứng từ nhất quán; toàn bộ hành vi bắt buộc có kết quả kiểm tra.
-
-### S4-T — Trường: dữ liệu, báo cáo và gói DB bàn giao
-
-**Reviewer:** Trưởng nhóm. **Phối hợp:** Khang và Minh; Phúc đối chiếu biểu đồ. **Phụ thuộc:** số liệu các luồng và migrations đã merge.
-
-1. Chạy lại kho/hóa đơn/in/xuất/báo cáo/promo rule với dữ liệu nghiệm thu.
-2. Tạo DB thử mới từ migrations/seed; đối chiếu số liệu và cập nhật ERD/hướng dẫn.
-3. Sửa lỗi, đóng gói dữ liệu demo và bảng đối chiếu tiền/tồn/giảm giá để cả nhóm giải thích được.
-
-**Nghiệm thu:** cài từ DB thử mới được; số liệu có nguồn kiểm chứng; tài liệu khớp schema và không ghi đè dữ liệu môi trường dùng chung.
-
-**Ngày 20–21/11:** cả nhóm xử lý lỗi chặn còn lại, chạy lại phần bị tác động, đóng gói và diễn tập lần cuối. Không thêm tính năng mới.
+**Dự phòng 20–21/11:** cả nhóm xử lý lỗi chặn còn lại, chạy lại phần bị tác động, đóng gói và diễn tập lần cuối. Không thêm tính năng mới.
 
 ## 10. Quy trình task, PR và kiểm tra
 
-1. Mỗi gói S1-D…S4-T là một cụm phạm vi để đọc. Mỗi mục Task có mã như S1-D-1 trong [backlog chi tiết](../codex/SPRINT_TASKS.md) là một thẻ Jira độc lập, gán sprint/người phụ trách và nhận issue key thực tế khi tạo. Các bước nhỏ là checklist trong thẻ; không tạo Task cha/Sub-task hay issue cho từng bước.
+1. Mỗi gói S1-D…S3-T là một cụm phạm vi để đọc. Mỗi mục Task có mã như S1-D-1 trong [backlog chi tiết](../codex/SPRINT_TASKS.md) là một thẻ Jira độc lập, gán sprint/người phụ trách và nhận issue key thực tế khi tạo. Các bước nhỏ là checklist trong thẻ; không tạo Task cha/Sub-task hay issue cho từng bước.
 2. Nhánh theo thẻ Jira từ nhánh tích hợp mới nhất, ví dụ `feat/SCRUM-123-zalopay-callback` (key minh họa). PR nhỏ, tách di chuyển thư mục khỏi thay đổi nghiệp vụ; không giữ một nhánh cá nhân suốt lịch rồi merge một lần.
 3. Trước khi sửa giao điểm, ghi endpoint/payload/trạng thái/lỗi và event. Contract đủ rõ mới để hai người triển khai song song.
-4. PR chạy build/check liên quan. Tiền/quyền/tồn/promo/gateway cần kiểm tra nghiệp vụ và API/DB có ý nghĩa; browser smoke bảo vệ luồng đã tích hợp. Không đợi S4 mới kiểm thử. Một Task có thể chia commit/PR nhỏ để bàn giao sớm; gửi kết quả review tổng hợp theo Task trực tiếp trong chat theo mẫu tin nhắn ở mục 6 của [hướng dẫn review](../codex/REVIEW_GUIDE.md), chỉ tạo file báo cáo khi người dùng yêu cầu rõ. Không tách một thẻ chỉ vì có thêm bước test hoặc tài liệu.
+4. PR chạy build/check liên quan. Tiền/quyền/tồn/promo/gateway cần kiểm tra nghiệp vụ và API/DB có ý nghĩa; browser smoke bảo vệ luồng đã tích hợp. Không đợi sang sprint sau mới kiểm thử. Một Task có thể chia commit/PR nhỏ để bàn giao sớm; gửi kết quả review tổng hợp theo Task trực tiếp trong chat theo mẫu tin nhắn ở mục 6 của [hướng dẫn review](../codex/REVIEW_GUIDE.md), chỉ tạo file báo cáo khi người dùng yêu cầu rõ. Không tách một thẻ chỉ vì có thêm bước test hoặc tài liệu.
 5. Trường điều phối thứ tự migration; owner module viết entity/config của mình, Trưởng nhóm review và duyệt. Không sửa/xóa migration đã áp dụng ở DB chung; tạo migration tiếp theo.
 6. Đầu ngày cập nhật đã xong/vướng/phụ thuộc. Cuối ngày có thay đổi thì kiểm tra bản tích hợp; ưu tiên lỗi chặn người khác. Chuyển hỗ trợ theo tải quan sát được, không dựa vào số lượng tên task.
 7. Routes/layout/provider là phần chung có reviewer. Mỗi người chịu tích hợp module mình, không đẩy tất cả cho Đại hoặc Phúc.

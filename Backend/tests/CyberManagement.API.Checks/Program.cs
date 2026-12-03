@@ -159,12 +159,19 @@ if (args.Contains("--catalog-browser-host"))
     return;
 }
 
+if (args.Contains("--orders-browser-host"))
+{
+    await OrdersBrowserHost.RunAsync();
+    return;
+}
+
 var catalogOnly = args.Contains("--catalog-only");
 var customerOnly = args.Contains("--customer-only");
 var walletOnly = args.Contains("--wallet-only");
+var employeesOnly = args.Contains("--employees-only");
 var gatewayOnly = args.Contains("--gateway-only");
 var settlementOnly = args.Contains("--settlement-only");
-if (new[] { catalogOnly, customerOnly, walletOnly, gatewayOnly, settlementOnly }.Count(value => value) > 1)
+if (new[] { catalogOnly, customerOnly, walletOnly, employeesOnly, gatewayOnly, settlementOnly }.Count(value => value) > 1)
     throw new ArgumentException("Select one focused check mode at a time.");
 if ((walletOnly || gatewayOnly || settlementOnly) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION")))
     throw new ArgumentException("Wallet/gateway persistence checks require AUTH_CHECKS_SQL_CONNECTION.");
@@ -191,12 +198,17 @@ var opggChecks = opggLive || args.Contains("--opgg-checks");
 if (opggLive && databaseFixture.Provider != "SQL Server")
     throw new ArgumentException("--opgg-live requires AUTH_CHECKS_SQL_CONNECTION for an isolated SQL database.");
 var realtimeSaveFailure = new RealtimeSaveFailure();
+var employeeAuditSaveFailure = new EmployeeAuditSaveFailure();
+var adminInvariantLockBarrier = new AdminInvariantLockBarrier();
+var employeeMutationReadBarrier = new EmployeeMutationReadBarrier();
+builder.Services.AddSingleton(adminInvariantLockBarrier);
 builder.Services.AddScoped<SessionCommitEvents>();
 builder.Services.AddScoped<ISessionRepository, SessionRepository>();
 builder.Services.AddDbContext<ApplicationDbContext>((provider, options) =>
 {
     databaseFixture.Configure(options);
-    options.AddInterceptors(realtimeSaveFailure);
+    options.AddInterceptors(realtimeSaveFailure, employeeAuditSaveFailure, adminInvariantLockBarrier,
+        employeeMutationReadBarrier);
     options.AddInterceptors(provider.GetRequiredService<SessionCommitEvents>());
 });
 builder.Services.AddApplicationServices();
@@ -398,7 +410,14 @@ try
         return;
     }
 
-    if (!catalogOnly && !customerOnly && !walletOnly && !gatewayOnly && !settlementOnly)
+    if (!catalogOnly && !customerOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
+    {
+        checks += await EmployeeAccessChecks.RunAsync(
+            app.Services, client, staffTokens, customer.AccessToken, adminInvariantLockBarrier);
+        checks += await EmployeeAuditChecks.RunAsync(app.Services, client, staffTokens, employeeAuditSaveFailure,
+            employeeMutationReadBarrier);
+    }
+    if (!catalogOnly && !customerOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
     {
         checks += await ComputerChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
         checks += await RealtimeChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
@@ -408,18 +427,18 @@ try
         checks += await SessionSchemaChecks.RunSqlAsync(sessionSchemaScope.ServiceProvider.GetRequiredService<ApplicationDbContext>());
         checks += await TournamentChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
     }
-    if (!customerOnly && !walletOnly && !gatewayOnly && !settlementOnly)
+    if (!customerOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
         checks += await CatalogChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
-    if (!catalogOnly && !walletOnly && !gatewayOnly && !settlementOnly)
+    if (!catalogOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
         checks += await CustomerChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
-    if (!catalogOnly && !customerOnly && !gatewayOnly && !settlementOnly && databaseFixture.Provider == "SQL Server")
+    if (!catalogOnly && !customerOnly && !employeesOnly && !gatewayOnly && !settlementOnly && databaseFixture.Provider == "SQL Server")
     {
         checks += await CounterTopUpChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
         checks += await WalletLedgerChecks.RunAsync(app.Services);
     }
-    if (!catalogOnly && !customerOnly && !walletOnly && !settlementOnly && databaseFixture.Provider == "SQL Server")
+    if (!catalogOnly && !customerOnly && !walletOnly && !employeesOnly && !settlementOnly && databaseFixture.Provider == "SQL Server")
         checks += await ZaloPayPaymentChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
-    if (!catalogOnly && !customerOnly && !walletOnly && !gatewayOnly && databaseFixture.Provider == "SQL Server")
+    if (!catalogOnly && !customerOnly && !walletOnly && !employeesOnly && !gatewayOnly && databaseFixture.Provider == "SQL Server")
         checks += await ZaloPaySettlementChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
 
     await CheckStatus("Expired token is rejected", HttpStatusCode.Unauthorized,

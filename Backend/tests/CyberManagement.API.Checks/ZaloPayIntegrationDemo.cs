@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using CyberManagement.API;
 using CyberManagement.API.Controller;
 using CyberManagement.API.Realtime;
+using CyberManagement.API.Services;
 using CyberManagement.Application;
 using CyberManagement.Application.DTOs.Identity;
 using CyberManagement.Application.Interfaces.Services;
@@ -64,6 +65,11 @@ internal static class ZaloPayIntegrationDemo
         builder.Services.AddApiServices(builder.Configuration);
         builder.Services.AddInfrastructureServices(builder.Configuration);
         builder.Services.AddZaloPayGateway(builder.Configuration, "Development", enableWorker: !prepareOrder);
+        if (!prepareOrder)
+        {
+            builder.Services.AddHostedService<OrderCheckoutWorker>();
+            builder.Services.AddHostedService<OrderGatewayRecoveryWorker>();
+        }
         builder.Services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
         await using var app = builder.Build();
         app.Use(async (context, next) =>

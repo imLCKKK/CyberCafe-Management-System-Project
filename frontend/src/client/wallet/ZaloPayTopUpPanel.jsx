@@ -8,7 +8,7 @@ import { beginZaloPayTopUpIntent, clearZaloPayTopUpIntent, createZaloPayTopUp, g
 import { ZaloPayPaymentCard } from './ZaloPayPaymentCard';
 import './zalopay-payments.css';
 
-const events = ['ZaloPayPaymentChanged'];
+const events = ['ZaloPayPaymentChanged', 'OrderChanged'];
 const presets = [10000, 20000, 30000, 50000, 100000];
 function initialIntent(customerId) {
   try { return { intent: readZaloPayTopUpIntent(customerId), error: '' }; }

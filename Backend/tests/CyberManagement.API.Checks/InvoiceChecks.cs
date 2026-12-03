@@ -528,13 +528,17 @@ internal static class InvoiceChecks
                 await using var oldDb=new ApplicationDbContext(options.Options);
                 await upgradeFixture.InitializeAsync(oldDb);
                 await oldDb.GetService<IMigrator>().MigrateAsync("20261114071953_AddInventoryMovementOperationKey");
-                var oldCustomer=new Customer{FullName="Historical invoice",Phone="0900319999"};
-                var oldEmployee=new Employee{Username="historical-invoice",FullName="Historical employee",PasswordHash="test-only-no-login",Role=new Role{RoleName="HistoricalRole"}};
-                oldDb.AddRange(oldCustomer,oldEmployee);await oldDb.SaveChangesAsync();
-                await oldDb.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO dbo.Invoices (CustomerId, EmployeeId, InvoiceDate, Subtotal, Discount, TotalAmount, Status) VALUES ({oldCustomer.CustomerId}, {oldEmployee.EmployeeId}, {DateTime.UtcNow}, {1000m}, {0m}, {1000m}, N'Unpaid')");
+                // Chèn dữ liệu lịch sử bằng SQL thuần tương thích schema cũ (trước các cột mới của Employee).
+                await oldDb.Database.ExecuteSqlRawAsync("INSERT INTO dbo.Customers (FullName, Phone, WalletBalance, Status, CreatedAt) VALUES (N'Historical invoice', N'0900319999', 0, N'Active', SYSUTCDATETIME())");
+                await oldDb.Database.ExecuteSqlRawAsync("INSERT INTO dbo.Roles (RoleName) VALUES (N'HistoricalRole')");
+                var oldCustomerId=await oldDb.Database.SqlQueryRaw<int>("SELECT CustomerId AS Value FROM dbo.Customers WHERE Phone = N'0900319999'").SingleAsync();
+                var oldRoleId=await oldDb.Database.SqlQueryRaw<int>("SELECT RoleId AS Value FROM dbo.Roles WHERE RoleName = N'HistoricalRole'").SingleAsync();
+                await oldDb.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO dbo.Employees (RoleId, FullName, Username, PasswordHash, IsActive, CreatedAt) VALUES ({oldRoleId}, N'Historical employee', N'historical-invoice', N'test-only-no-login', 1, SYSUTCDATETIME())");
+                var oldEmployeeId=await oldDb.Database.SqlQueryRaw<int>("SELECT EmployeeId AS Value FROM dbo.Employees WHERE Username = N'historical-invoice'").SingleAsync();
+                await oldDb.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO dbo.Invoices (CustomerId, EmployeeId, InvoiceDate, Subtotal, Discount, TotalAmount, Status) VALUES ({oldCustomerId}, {oldEmployeeId}, {DateTime.UtcNow}, {1000m}, {0m}, {1000m}, N'Unpaid')");
                 await oldDb.Database.MigrateAsync();
                 var historical=await oldDb.Invoices.AsNoTracking().SingleAsync();
-                Check("Upgrade preserves historical money and employee",historical.TotalAmount==1000&&historical.EmployeeId==oldEmployee.EmployeeId&&historical.ActorType=="Staff");
+                Check("Upgrade preserves historical money and employee",historical.TotalAmount==1000&&historical.EmployeeId==oldEmployeeId&&historical.ActorType=="Staff");
                 Check("Model and migration are synchronized",!oldDb.Database.HasPendingModelChanges());
             }
             finally{await upgradeFixture.CleanupAsync();}
