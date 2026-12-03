@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CyberManagement.Application.DTOs.Invoices;
@@ -15,11 +17,15 @@ public sealed class InvoiceService(IInvoiceRepository repository, IInvoiceUnitOf
     private const decimal MaxMoney = 999999999999999999m;
     private const string AutoIssueReason = "InsufficientBalance";
 
-    public async Task<IReadOnlyList<InvoiceDto>> GetAllAsync(int employeeId, CancellationToken ct = default)
+    public Task<IReadOnlyList<InvoiceDto>> GetAllAsync(int employeeId, CancellationToken ct = default) =>
+        GetAllAsync(employeeId, new InvoiceFilter(), ct);
+
+    public async Task<IReadOnlyList<InvoiceDto>> GetAllAsync(int employeeId, InvoiceFilter filter, CancellationToken ct = default)
     {
         await AuthorizeEmployeeAsync(employeeId, "invoice.view", ct);
-        var data = await repository.ReadAsync(null, null, ct);
-        return data.Invoices.Select(x => InvoiceAccounting.ToDto(x, data.Payments, data.Ledgers, data.CancelledDetailIds)).ToArray();
+        var normalized = NormalizeFilter(filter, allowCustomerId: true);
+        var data = await repository.ReadAsync(normalized.CustomerId, null, normalized, ct);
+        return ApplyPostFilters(data.Invoices.Select(x => InvoiceAccounting.ToDto(x, data.Payments, data.Ledgers, data.CancelledDetailIds)), normalized);
     }
 
     public async Task<InvoiceDto> GetByIdAsync(int invoiceId, int employeeId, CancellationToken ct = default)
@@ -29,11 +35,15 @@ public sealed class InvoiceService(IInvoiceRepository repository, IInvoiceUnitOf
         return await ReadOneAsync(invoiceId, null, ct);
     }
 
-    public async Task<IReadOnlyList<InvoiceDto>> GetOwnAsync(int customerId, CancellationToken ct = default)
+    public Task<IReadOnlyList<InvoiceDto>> GetOwnAsync(int customerId, CancellationToken ct = default) =>
+        GetOwnAsync(customerId, new InvoiceFilter(), ct);
+
+    public async Task<IReadOnlyList<InvoiceDto>> GetOwnAsync(int customerId, InvoiceFilter filter, CancellationToken ct = default)
     {
         Positive(customerId);
-        var data = await repository.ReadAsync(customerId, null, ct);
-        return data.Invoices.Select(x => InvoiceAccounting.ToDto(x, data.Payments, data.Ledgers, data.CancelledDetailIds)).ToArray();
+        var normalized = NormalizeFilter(filter, allowCustomerId: false);
+        var data = await repository.ReadAsync(customerId, null, normalized, ct);
+        return ApplyPostFilters(data.Invoices.Select(x => InvoiceAccounting.ToDto(x, data.Payments, data.Ledgers, data.CancelledDetailIds)), normalized);
     }
 
     public Task<InvoiceDto> GetOwnByIdAsync(int invoiceId, int customerId, CancellationToken ct = default)
@@ -114,11 +124,11 @@ public sealed class InvoiceService(IInvoiceRepository repository, IInvoiceUnitOf
             ?? throw new EntityNotFoundException("Không tìm thấy hóa đơn nguồn.");
         var selected = sources.Payments.Where(x => orderId.HasValue ? x.OrderId == orderId : x.SessionChargeId == sessionChargeId).ToArray();
         LinkPayments(invoice, selected);
-        // Hủy toàn đơn trước/sau phát hành đều giữ nguyên giá và giảm gốc.
+        // Hủy/hết hạn toàn đơn trước/sau phát hành đều giữ nguyên giá và giảm gốc.
         if (orderId.HasValue)
         {
             var cancelledSourceOrder = sources.Orders.Single();
-            var detailIds = cancelledSourceOrder.Details.Where(x => cancelledSourceOrder.Status == "Cancelled" || x.Status == "Cancelled").Select(x => x.OrderDetailId).ToArray();
+            var detailIds = cancelledSourceOrder.Details.Where(x => cancelledSourceOrder.Status is "Cancelled" or "Expired" || x.Status == "Cancelled").Select(x => x.OrderDetailId).ToArray();
             foreach (var line in invoice.Details.Where(x => x.OrderDetailId != null && detailIds.Contains(x.OrderDetailId.Value)))
                 line.CancelledAmount = line.Amount;
         }
@@ -182,7 +192,7 @@ public sealed class InvoiceService(IInvoiceRepository repository, IInvoiceUnitOf
                     {
                         OrderDetailId = detail.OrderDetailId, ItemType = "Food", Description = detail.ProductNameSnapshot,
                         Quantity = detail.Quantity, UnitPrice = detail.UnitPrice, Amount = net,
-                        CancelledAmount = order.Status == "Cancelled" || detail.Status == "Cancelled" ? net : 0,
+                        CancelledAmount = order.Status is "Cancelled" or "Expired" || detail.Status == "Cancelled" ? net : 0,
                         VoucherCodeSnapshot = order.VoucherCodeSnapshot,
                         VoucherDiscountTypeSnapshot = order.VoucherDiscountTypeSnapshot,
                         VoucherDiscountValueSnapshot = order.VoucherDiscountValueSnapshot
@@ -297,6 +307,96 @@ public sealed class InvoiceService(IInvoiceRepository repository, IInvoiceUnitOf
             || (staff && (key.StartsWith("SessionAutoInvoice:", StringComparison.OrdinalIgnoreCase)
                 || key.StartsWith("SessionAutoClose:", StringComparison.OrdinalIgnoreCase))))
             throw new ArgumentException("Khóa phát hành sai định dạng hoặc thuộc tiền tố dành riêng cho hệ thống.");
+    }
+
+    private static InvoiceFilter NormalizeFilter(InvoiceFilter? filter, bool allowCustomerId)
+    {
+        if (filter is null) return new InvoiceFilter();
+        string? status = null;
+        if (!string.IsNullOrWhiteSpace(filter.Status))
+        {
+            status = filter.Status.Trim().ToUpperInvariant() switch
+            {
+                "PENDING" => "Pending",
+                "PAID" => "Paid",
+                "CANCELLED" => "Cancelled",
+                _ => throw new ArgumentException("Trạng thái hóa đơn lọc chỉ hỗ trợ Pending, Paid hoặc Cancelled.")
+            };
+        }
+        string? kind = null;
+        if (!string.IsNullOrWhiteSpace(filter.Kind))
+        {
+            kind = filter.Kind.Trim().ToUpperInvariant() switch
+            {
+                "ORDERS" => "Orders",
+                "SESSION" => "Session",
+                _ => throw new ArgumentException("Loại hóa đơn lọc chỉ hỗ trợ Orders hoặc Session.")
+            };
+        }
+        if (filter.From.HasValue && filter.To.HasValue && filter.From.Value > filter.To.Value)
+            throw new ArgumentException("Ngày bắt đầu phải bằng hoặc trước ngày kết thúc.");
+        int? customerId = null;
+        if (allowCustomerId && filter.CustomerId.HasValue)
+        {
+            Positive(filter.CustomerId.Value);
+            customerId = filter.CustomerId.Value;
+        }
+        var query = string.IsNullOrWhiteSpace(filter.Query) ? null : filter.Query.Trim();
+        if (query is { Length: > 100 })
+            throw new ArgumentException("Từ khóa tìm kiếm tối đa 100 ký tự.");
+        return new InvoiceFilter
+        {
+            Status = status, Kind = kind, From = filter.From, To = filter.To,
+            HasRefund = filter.HasRefund, CustomerId = customerId, Query = query
+        };
+    }
+
+    private static IReadOnlyList<InvoiceDto> ApplyPostFilters(IEnumerable<InvoiceDto> invoices, InvoiceFilter filter)
+    {
+        var result = invoices;
+        if (filter.Status is not null)
+            result = result.Where(x => x.Status == filter.Status);
+        if (filter.HasRefund.HasValue)
+            result = result.Where(x => (x.RefundAmount > 0 || x.Payments.Any(p => p.Type == "Refund" && p.Status is "Pending" or "Succeeded")) == filter.HasRefund.Value);
+        if (filter.Query is not null)
+        {
+            var term = NormalizeSearch(filter.Query);
+            result = result.Where(x => MatchesQuery(x, term));
+        }
+        return result.ToArray();
+    }
+
+    private static bool MatchesQuery(InvoiceDto invoice, string normalizedTerm)
+    {
+        var haystack = new StringBuilder();
+        haystack.Append('#').Append(invoice.Id).Append(' ')
+            .Append(invoice.Id).Append(' ')
+            .Append("KH").Append(invoice.CustomerId).Append(' ')
+            .Append(invoice.CustomerName).Append(' ')
+            .Append(invoice.IssuedBy).Append(' ');
+        foreach (var orderId in invoice.OrderIds)
+            haystack.Append("#GM").Append(orderId).Append(' ').Append(orderId).Append(' ');
+        if (invoice.GamingSessionId is int sessionId)
+            haystack.Append("#PC").Append(sessionId).Append(' ').Append(sessionId).Append(' ');
+        foreach (var line in invoice.Lines)
+        {
+            haystack.Append(line.Description).Append(' ');
+            if (!string.IsNullOrWhiteSpace(line.VoucherCode))
+                haystack.Append(line.VoucherCode).Append(' ');
+        }
+        return NormalizeSearch(haystack.ToString()).Contains(normalizedTerm, StringComparison.Ordinal);
+    }
+
+    private static string NormalizeSearch(string value)
+    {
+        var decomposed = value.Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(decomposed.Length);
+        foreach (var ch in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark) continue;
+            builder.Append(ch switch { 'đ' or 'Đ' => 'd', _ => char.ToLowerInvariant(ch) });
+        }
+        return Regex.Replace(builder.ToString(), "\\s+", " ").Trim();
     }
 
     private static string Hash(object value) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));

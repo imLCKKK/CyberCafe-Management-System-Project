@@ -8,13 +8,16 @@ không đọc lại giá hoặc tên sản phẩm khi xem/in. Bản in là chứ
 
 | Method | Route | Quyền |
 | --- | --- | --- |
-| GET | /api/admin/invoices | invoice.view; tối đa 500 mới nhất |
+| GET | /api/admin/invoices | invoice.view; tối đa 500 mới nhất; hỗ trợ query `status`, `kind` (`Orders`/`Session`), `from`, `to` (`YYYY-MM-DD`, +07:00), `hasRefund`, `customerId`, `query` |
+| GET | /api/admin/invoices/export | invoice.view; xuất CSV UTF-8 BOM theo cùng bộ lọc (chống formula injection) |
 | GET | /api/admin/invoices/{id} | invoice.view |
-| GET | /api/admin/invoices/{id}/print | invoice.view; HTML UTF-8, nội dung được encode |
+| GET | /api/admin/invoices/{id}/print | invoice.view; HTML UTF-8, nội dung được encode, ngày giờ UTC+07:00 và nhãn tiếng Việt |
+| GET | /api/admin/invoices/{id}/export | invoice.view; xuất TXT UTF-8 BOM dùng chung snapshot với màn hình và bản in |
 | POST | /api/admin/invoices | invoice.create; header Idempotency-Key |
-| GET | /api/client/invoices | Customer; tối đa 200 của chính mình |
+| GET | /api/client/invoices | Customer; tối đa 200 của chính mình; hỗ trợ `status`, `kind`, `from`, `to`, `hasRefund`, `query` (bỏ qua `customerId` nếu client truyền) |
 | GET | /api/client/invoices/{id} | Customer sở hữu; người khác nhận 404 |
 | GET | /api/client/invoices/{id}/print | Customer sở hữu; người khác nhận 404 |
+| GET | /api/client/invoices/{id}/export | Customer sở hữu; TXT UTF-8 BOM; người khác nhận 404 |
 
 Admin/Manager/Cashier theo catalog hiện tại có invoice.view/invoice.create. Waiter/Technician không có quyền.
 Service còn kiểm tra Employee.IsActive và quyền hiện tại trong SQL, kể cả replay một khóa cũ.

@@ -1,3 +1,4 @@
+using CyberManagement.Application.DTOs.Invoices;
 using CyberManagement.Domain.Entities;
 
 namespace CyberManagement.Application.Interfaces.Repositories;
@@ -18,6 +19,7 @@ public interface IInvoiceRepository
     Task<InvoiceSources> LockSourcesAsync(int customerId, int? sessionId, IReadOnlyList<int> orderIds, CancellationToken ct);
     Task<InvoiceIssueRequest?> GetIssueRequestAsync(string key, CancellationToken ct);
     Task<InvoiceReadSet> ReadAsync(int? customerId, int? invoiceId, CancellationToken ct);
+    Task<InvoiceReadSet> ReadAsync(int? customerId, int? invoiceId, InvoiceFilter? filter, CancellationToken ct);
     Task<Invoice?> LockInvoiceAsync(int invoiceId, CancellationToken ct);
     Task AddAsync(Invoice invoice, InvoiceIssueRequest request, AuditLog audit, CancellationToken ct);
     Task<int?> FindInvoiceForSourceAsync(int? orderId, int? chargeId, CancellationToken ct);

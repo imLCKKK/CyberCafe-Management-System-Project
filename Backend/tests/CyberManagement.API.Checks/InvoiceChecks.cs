@@ -83,7 +83,13 @@ internal static class InvoiceChecks
                 {
                     await using var scope=app.Services.CreateAsyncScope(); var db=Db(scope);
                     var product=await db.Products.SingleAsync(x=>x.ProductId==productId);
-                    product.ProductName="Changed after issue"; product.Price=999999; await db.SaveChangesAsync();
+                    product.ProductName="Changed after issue"; product.Price=999999;
+                    var promo=await db.Promotions.SingleOrDefaultAsync(x=>x.Code=="SALE10");
+                    if(promo is null)
+                        db.Promotions.Add(new Promotion{Code="SALE10",PromoName="Changed voucher",DiscountType="Percent",DiscountValue=50,
+                            StartDate=DateTimeOffset.UtcNow.AddDays(-1),EndDate=DateTimeOffset.UtcNow.AddDays(1),IsActive=false});
+                    else { promo.DiscountType="Percent"; promo.DiscountValue=50; promo.IsActive=false; }
+                    await db.SaveChangesAsync();
                     return new {product.ProductId,product.Price};
                 }).RequireAuthorization("permission:invoice.create");
                 await app.StartAsync();
@@ -338,11 +344,169 @@ internal static class InvoiceChecks
 
             checks += await InvoiceReadConsistencyChecks.RunAsync(app.Services, readGate, employeeId, customerA, productId);
 
+            // SCRUM-43: Bộ lọc server-side, xuất TXT/CSV, snapshot khi sửa Product + Voucher (trước & sau phát hành) và đối chiếu 3 nơi.
+            {
+                int snapVoucherId;
+                int snapProductId;
+                int snapOrderId;
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var cat = await db.Categories.FirstAsync();
+                    var prod = new Product { ProductName = "Mì đặc biệt snapshot", Price = 80000, Stock = 10, IsActive = true, CategoryId = cat.CategoryId };
+                    var promo = new Promotion
+                    {
+                        Code = "SNAPVOUCHER", PromoName = "Giảm cố định ban đầu", DiscountType = "Fixed", DiscountValue = 15000,
+                        MinOrderAmount = 50000, StartDate = DateTimeOffset.UtcNow.AddDays(-1), EndDate = DateTimeOffset.UtcNow.AddDays(1), IsActive = true
+                    };
+                    db.Products.Add(prod);
+                    db.Promotions.Add(promo);
+                    await db.SaveChangesAsync();
+                    snapProductId = prod.ProductId;
+                    snapVoucherId = promo.PromotionId;
+
+                    var ord = new Order { CustomerId = customerA, EmployeeId = employeeId, TotalAmount = 80000m };
+                    ord.Details.Add(new OrderDetail { ProductId = prod.ProductId, ProductNameSnapshot = prod.ProductName, UnitPrice = 80000m, Quantity = 1, LineNumber = 1 });
+                    db.Orders.Add(ord);
+                    await db.SaveChangesAsync();
+                    snapOrderId = ord.OrderId;
+
+                    await scope.ServiceProvider.GetRequiredService<IVoucherUnitOfWork>().ExecuteAsync(async () =>
+                    {
+                        await db.Customers.FromSqlInterpolated($"SELECT * FROM [dbo].[Customers] WITH (UPDLOCK, HOLDLOCK) WHERE [CustomerId] = {customerA}").AsNoTracking().SingleAsync();
+                        return await scope.ServiceProvider.GetRequiredService<IVoucherService>().ValidateAndUseAsync(snapOrderId, "SNAPVOUCHER", customerA);
+                    });
+                    await AddCash(snapOrderId, 65000, true);
+
+                    // Sửa Product & Voucher TRƯỚC khi phát hành hóa đơn.
+                    var pEdit = await db.Products.SingleAsync(x => x.ProductId == snapProductId);
+                    pEdit.ProductName = "Mì đã đổi trước phát hành"; pEdit.Price = 123000m;
+                    var vEdit = await db.Promotions.SingleAsync(x => x.PromotionId == snapVoucherId);
+                    vEdit.DiscountValue = 40000m; vEdit.IsActive = false;
+                    await db.SaveChangesAsync();
+                }
+
+                var snapInvoice = await Issue(Orders(snapOrderId), "scrum43-voucher-snapshot");
+                Check("Invoice keeps order/voucher snapshot even when product & voucher changed before issue",
+                    snapInvoice.Subtotal == 80000 && snapInvoice.Discount == 15000 && snapInvoice.GrossAmount == 65000
+                    && snapInvoice.PaidAmount == 65000 && snapInvoice.Status == "Paid"
+                    && snapInvoice.Lines[0].Description == "Mì đặc biệt snapshot"
+                    && snapInvoice.Lines[0].VoucherCode == "SNAPVOUCHER"
+                    && snapInvoice.Lines[0].VoucherDiscountValue == 15000);
+
+                // Sửa Product & Voucher SAU khi phát hành hóa đơn lần nữa.
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var pEdit = await db.Products.SingleAsync(x => x.ProductId == snapProductId);
+                    pEdit.ProductName = "Mì đã đổi sau phát hành"; pEdit.Price = 777000m;
+                    var vEdit = await db.Promotions.SingleAsync(x => x.PromotionId == snapVoucherId);
+                    vEdit.DiscountType = "Percent"; vEdit.DiscountValue = 90m; vEdit.IsActive = true;
+                    await db.SaveChangesAsync();
+                }
+
+                // Đối chiếu DTO = Print HTML = Export TXT = Export CSV.
+                var dtoAfter = await Read(snapInvoice.Id);
+                using (var printResp = await Send(HttpMethod.Get, $"{route}/{snapInvoice.Id}/print", admin))
+                {
+                    await Status("Print after product+voucher edits", HttpStatusCode.OK, printResp);
+                    var html = WebUtility.HtmlDecode(await printResp.Content.ReadAsStringAsync());
+                    Check("Print uses UTC+07:00, Vietnamese labels and immutable snapshot",
+                        html.Contains("UTC+07:00") && !html.Contains(" UTC</p>")
+                        && html.Contains("Đã thanh toán") && html.Contains("Mì đặc biệt snapshot")
+                        && html.Contains("SNAPVOUCHER") && html.Contains("65.000 đ") && html.Contains("15.000 đ")
+                        && !html.Contains("Mì đã đổi") && !html.Contains("777.000"));
+                }
+                using (var txtAdmin = await Send(HttpMethod.Get, $"{route}/{snapInvoice.Id}/export", admin))
+                {
+                    await Status("Admin TXT export", HttpStatusCode.OK, txtAdmin);
+                    var bytes = await txtAdmin.Content.ReadAsByteArrayAsync();
+                    var txt = System.Text.Encoding.UTF8.GetString(bytes);
+                    Check("Admin TXT export has UTF-8 BOM and matches DTO/Print snapshot",
+                        bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
+                        && txt.Contains($"#{dtoAfter.Id}") && txt.Contains("UTC+07:00") && txt.Contains("Đã thanh toán")
+                        && txt.Contains("Mì đặc biệt snapshot") && txt.Contains("SNAPVOUCHER")
+                        && txt.Contains("65.000 đ") && txt.Contains("15.000 đ")
+                        && !txt.Contains("Mì đã đổi") && !txt.Contains("777.000"));
+                }
+                using (var txtClient = await Send(HttpMethod.Get, $"/api/client/invoices/{snapInvoice.Id}/export", customerTokens[0]))
+                {
+                    await Status("Client own TXT export", HttpStatusCode.OK, txtClient);
+                    var txt = await txtClient.Content.ReadAsStringAsync();
+                    Check("Client TXT export matches snapshot", txt.Contains("SNAPVOUCHER") && txt.Contains("65.000 đ"));
+                }
+                await ExpectHttp("Other customer cannot export invoice TXT", HttpStatusCode.NotFound,
+                    HttpMethod.Get, $"/api/client/invoices/{snapInvoice.Id}/export", customerTokens[1]);
+                await ExpectHttp("Waiter cannot export admin invoice TXT", HttpStatusCode.Forbidden,
+                    HttpMethod.Get, $"{route}/{snapInvoice.Id}/export", tokens["waiter01"]);
+                await ExpectHttp("Technician cannot export admin CSV", HttpStatusCode.Forbidden,
+                    HttpMethod.Get, $"{route}/export", tokens["tech01"]);
+                await ExpectHttp("Customer cannot export admin CSV", HttpStatusCode.Forbidden,
+                    HttpMethod.Get, $"{route}/export", customerTokens[0]);
+
+                // Kiểm tra bộ lọc server-side (status, kind, hasRefund, from/to +07:00, query không dấu, customerId).
+                var vnToday = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime)
+                    .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                using (var qSearch = await Send(HttpMethod.Get, $"{route}?query=mi%20dac%20biet&kind=Orders&status=Paid&from={vnToday}&to={vnToday}", admin))
+                {
+                    await Status("Filtered admin list (diacritic-insensitive + kind + status + VN date)", HttpStatusCode.OK, qSearch);
+                    var rows = (await qSearch.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Filtered admin list finds exact snapshot invoice", rows.Length == 1 && rows[0].Id == snapInvoice.Id);
+                }
+                using (var qVoucher = await Send(HttpMethod.Get, $"/api/client/invoices?query=snapvoucher&customerId={customerB}", customerTokens[0]))
+                {
+                    await Status("Client filtered list ignores customerId query param", HttpStatusCode.OK, qVoucher);
+                    var rows = (await qVoucher.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Client filter searches voucher snapshot and stays scoped to own customer", rows.Length == 1 && rows[0].Id == snapInvoice.Id);
+                }
+                using (var qSession = await Send(HttpMethod.Get, $"{route}?kind=Session", admin))
+                {
+                    await Status("Kind=Session filter", HttpStatusCode.OK, qSession);
+                    var rows = (await qSession.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Kind=Session returns only session invoices", rows.Length >= 1 && rows.All(x => x.OrderIds.Count == 0 && x.GamingSessionId is not null));
+                }
+                using (var qRefund = await Send(HttpMethod.Get, $"{route}?hasRefund=true", admin))
+                {
+                    await Status("hasRefund=true filter", HttpStatusCode.OK, qRefund);
+                    var rows = (await qRefund.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("hasRefund=true returns only invoices with refund records", rows.Length >= 1 && rows.All(x => x.RefundAmount > 0 || x.Payments.Any(p => p.Type == "Refund")));
+                }
+                using (var qEmptyDate = await Send(HttpMethod.Get, $"{route}?from=2000-01-01&to=2000-01-02", admin))
+                {
+                    await Status("Past date filter returns empty", HttpStatusCode.OK, qEmptyDate);
+                    Check("Past date filter returns empty array", (await qEmptyDate.Content.ReadFromJsonAsync<InvoiceDto[]>())!.Length == 0);
+                }
+                using (var csvResp = await Send(HttpMethod.Get, $"{route}/export?query=snapvoucher", admin))
+                {
+                    await Status("Filtered admin CSV export", HttpStatusCode.OK, csvResp);
+                    var csvBytes = await csvResp.Content.ReadAsByteArrayAsync();
+                    var csv = System.Text.Encoding.UTF8.GetString(csvBytes);
+                    Check("Admin CSV export has UTF-8 BOM and exact filtered row",
+                        csvBytes.Length >= 3 && csvBytes[0] == 0xEF && csvBytes[1] == 0xBB && csvBytes[2] == 0xBF
+                        && csv.Contains($"#{snapInvoice.Id}") && csv.Contains("SNAPVOUCHER") && csv.Contains("65000") && csv.Contains("15000"));
+                }
+                foreach (var badFilter in new[]
+                {
+                    $"{route}?from=2026-12-02&to=2026-12-01",
+                    $"{route}?from=bad-date",
+                    $"{route}?status=Unknown",
+                    $"{route}?kind=Mixed",
+                    $"{route}?customerId=0",
+                    "/api/client/invoices?from=2026-12-02&to=2026-12-01"
+                })
+                {
+                    await ExpectHttp("Invalid invoice filter " + badFilter, HttpStatusCode.BadRequest, HttpMethod.Get, badFilter,
+                        badFilter.StartsWith("/api/client") ? customerTokens[0] : admin);
+                }
+            }
+
             await using(var scope=app.Services.CreateAsyncScope())
             {
                 var db=Db(scope);var employee=await db.Employees.SingleAsync(x=>x.EmployeeId==employeeId);employee.IsActive=false;await db.SaveChangesAsync();
             }
             await ExpectHttp("Current disabled employee denied despite JWT",HttpStatusCode.Forbidden,HttpMethod.Get,route,admin);
+            await ExpectHttp("Disabled employee denied on TXT export",HttpStatusCode.Forbidden,HttpMethod.Get,$"{route}/{invoice.Id}/export",admin);
+            await ExpectHttp("Disabled employee denied on CSV export",HttpStatusCode.Forbidden,HttpMethod.Get,$"{route}/export",admin);
             await ExpectHttp("Replay still checks current permission",HttpStatusCode.Forbidden,HttpMethod.Post,route,admin,request,"issue:original");
             await using(var scope=app.Services.CreateAsyncScope())
             {

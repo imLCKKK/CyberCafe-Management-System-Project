@@ -12,7 +12,8 @@ namespace CyberManagement.Application.Services;
 public sealed class VoucherService(
     IVoucherRepository voucherRepository,
     IPromotionUsageRepository usageRepository,
-    IVoucherUnitOfWork unitOfWork) : IVoucherService
+    IVoucherUnitOfWork unitOfWork,
+    TimeProvider clock) : IVoucherService
 {
     private const decimal MaxMoney = 999999999999999999m;
 
@@ -109,7 +110,7 @@ public sealed class VoucherService(
 
         var promotion = await voucherRepository.GetByCodeAsync(code, cancellationToken)
             ?? throw new EntityNotFoundException($"Không tìm thấy voucher {code}.");
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.GetUtcNow();
         await ValidateAvailabilityAsync(promotion, customerId, subtotal, now, cancellationToken);
         var discount = CalculateDiscount(promotion, subtotal);
         return new VoucherPreviewDto(promotion.Code, subtotal, discount, subtotal - discount);
@@ -132,16 +133,16 @@ public sealed class VoucherService(
         var existing = await usageRepository.GetByOrderIdAsync(orderId, cancellationToken);
         if (existing is not null)
         {
-            if (existing.ReleasedAt is not null || order.Status == "Cancelled")
-                throw new BusinessRuleException("Đơn đã hoàn lượt hoặc đã hủy, không thể áp lại voucher.");
+            if (existing.ReleasedAt is not null || order.Status is "Cancelled" or "Expired")
+                throw new BusinessRuleException("Đơn đã hoàn lượt, đã hủy hoặc hết hạn, không thể áp lại voucher.");
             if (existing.CustomerId != customerId || order.VoucherCodeSnapshot != normalizedCode)
                 throw new BusinessRuleException("Đơn đã sử dụng một voucher khác.");
             // Retry đọc snapshot cũ, kể cả voucher hiện đã sửa hoặc hết hạn.
             return ReadApplicationResult(order, existing.PromotionId);
         }
 
-        if (order.Status != "Pending")
-            throw new BusinessRuleException("Chỉ áp voucher khi tạo đơn đang chờ xử lý.");
+        if (order.Status is not ("Pending" or "AwaitingPayment"))
+            throw new BusinessRuleException("Chỉ áp voucher khi tạo đơn đang chờ xử lý hoặc chờ thanh toán.");
         if (order.VoucherCodeSnapshot is not null || order.VoucherDiscountTypeSnapshot is not null
             || order.VoucherDiscountValueSnapshot is not null || order.DiscountAmount != 0
             || order.Details.Any(x => x.DiscountAmount != 0))
@@ -150,7 +151,7 @@ public sealed class VoucherService(
         var subtotal = GetSubtotal(order);
         var promotion = await voucherRepository.GetByCodeForUpdateAsync(normalizedCode, cancellationToken)
             ?? throw new EntityNotFoundException($"Không tìm thấy voucher {normalizedCode}.");
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.GetUtcNow();
         await ValidateAvailabilityAsync(promotion, customerId, subtotal, now, cancellationToken);
         var discount = CalculateDiscount(promotion, subtotal);
         var allocations = AllocateDiscount(order, subtotal, discount);
@@ -188,7 +189,7 @@ public sealed class VoucherService(
             throw new BusinessRuleException("Lượt voucher không khớp khách hàng của đơn.");
         _ = await voucherRepository.GetByIdForUpdateAsync(usage.PromotionId, cancellationToken)
             ?? throw NotFound(usage.PromotionId);
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.GetUtcNow();
         return await usageRepository.ReleaseAsync(usage.PromotionUsageId,
             now < usage.UsedAt ? usage.UsedAt : now, cancellationToken);
     }

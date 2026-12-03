@@ -1,4 +1,4 @@
-﻿using CyberManagement.Application.DTOs.Inventory;
+using CyberManagement.Application.DTOs.Inventory;
 using CyberManagement.Application.Exceptions;
 using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Application.Interfaces.Services;
@@ -12,6 +12,7 @@ namespace CyberManagement.Application.Services
 {
     public sealed class InventoryService : IInventoryService
     {
+        private const int MaxManualDelta = 1_000_000;
         private readonly IInventoryRepository _inventoryRepository;
         private readonly IInventoryMovementRepository _movementRepository;
         private readonly IInventoryUnitOfWork _unitOfWork;
@@ -27,6 +28,15 @@ namespace CyberManagement.Application.Services
         public Task<IReadOnlyList<InventoryMovementDto>> GetMovementsAsync(CancellationToken cancellationToken = default)
         {
             return _movementRepository.GetRecentAsync(cancellationToken);
+        }
+
+        // Đọc lịch sử biến động kho theo bộ lọc đã kiểm tra.
+        public Task<IReadOnlyList<InventoryMovementDto>> GetMovementsAsync(
+            InventoryMovementFilter filter,
+            CancellationToken cancellationToken = default)
+        {
+            var normalized = NormalizeFilter(filter);
+            return _movementRepository.GetRecentAsync(normalized, cancellationToken);
         }
 
         // Nhập hoặc điều chỉnh tồn thủ công.
@@ -372,7 +382,71 @@ namespace CyberManagement.Application.Services
             // Lưu cả tồn và lịch sử, đồng thời lấy ID do SQL tạo.
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-            return ToMovementDto(movement);
+            var employeeName = employeeId is int empId
+                ? await _inventoryRepository.GetEmployeeFullNameAsync(empId, cancellationToken)
+                : null;
+
+            return ToMovementDto(movement, product.ProductName, employeeName);
+        }
+
+        // Kiểm tra bộ lọc lịch sử biến động kho.
+        private static InventoryMovementFilter NormalizeFilter(InventoryMovementFilter? filter)
+        {
+            if (filter is null)
+            {
+                return new InventoryMovementFilter();
+            }
+
+            if (filter.ProductId is <= 0)
+            {
+                throw new ValidationException("ID sản phẩm lọc phải lớn hơn 0.");
+            }
+
+            if (filter.OrderId is <= 0)
+            {
+                throw new ValidationException("ID đơn hàng lọc phải lớn hơn 0.");
+            }
+
+            if (filter.OrderItemId is <= 0)
+            {
+                throw new ValidationException("ID dòng món lọc phải lớn hơn 0.");
+            }
+
+            string? type = null;
+            if (!string.IsNullOrWhiteSpace(filter.Type))
+            {
+                type = filter.Type.Trim().ToUpperInvariant() switch
+                {
+                    "RECEIVE" => "Receive",
+                    "ADJUST" => "Adjust",
+                    "SALE" => "Sale",
+                    "RETURN" => "Return",
+                    _ => throw new ValidationException(
+                        "Loại biến động lọc chỉ hỗ trợ Receive, Adjust, Sale hoặc Return.")
+                };
+            }
+
+            if (filter.From.HasValue && filter.To.HasValue && filter.From.Value > filter.To.Value)
+            {
+                throw new ValidationException("Ngày bắt đầu phải bằng hoặc trước ngày kết thúc.");
+            }
+
+            var query = string.IsNullOrWhiteSpace(filter.Query) ? null : filter.Query.Trim();
+            if (query is { Length: > 100 })
+            {
+                throw new ValidationException("Từ khóa tìm kiếm tối đa 100 ký tự.");
+            }
+
+            return new InventoryMovementFilter
+            {
+                ProductId = filter.ProductId,
+                Type = type,
+                OrderId = filter.OrderId,
+                OrderItemId = filter.OrderItemId,
+                From = filter.From,
+                To = filter.To,
+                Query = query
+            };
         }
 
         // Kiểm tra dữ liệu nhập/điều chỉnh thủ công.
@@ -402,6 +476,12 @@ namespace CyberManagement.Application.Services
             {
                 throw new ValidationException(
                     "Số lượng thay đổi phải khác 0.");
+            }
+
+            if (request.QuantityDelta is < -MaxManualDelta or > MaxManualDelta)
+            {
+                throw new ValidationException(
+                    "Số lượng thay đổi phải nằm trong khoảng từ -1000000 đến 1000000.");
             }
 
             if (request.Type == "Receive" && request.QuantityDelta < 0)
@@ -486,7 +566,9 @@ namespace CyberManagement.Application.Services
 
         // Chuyển lịch sử sang DTO trả về.
         private static InventoryMovementDto ToMovementDto(
-            InventoryTransaction movement)
+            InventoryTransaction movement,
+            string? productName = null,
+            string? employeeName = null)
         {
             return new InventoryMovementDto(
                 movement.InvTransId,
@@ -497,7 +579,12 @@ namespace CyberManagement.Application.Services
                 movement.Reason,
                 movement.OrderDetailId,
                 movement.EmployeeId,
-                movement.CreatedAt);
+                movement.CreatedAt,
+                movement.OrderId,
+                movement.Before,
+                movement.ReferenceType,
+                productName ?? movement.Product?.ProductName,
+                employeeName ?? movement.Employee?.FullName);
         }
 
         // Chuyển sản phẩm sang DTO tồn kho.

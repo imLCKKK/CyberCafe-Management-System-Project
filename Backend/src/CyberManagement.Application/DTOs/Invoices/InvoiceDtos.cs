@@ -24,6 +24,17 @@ public sealed record InvoicePaymentDto(int Id, string Type, string Method, strin
     public DateTimeOffset? PaymentTime => PaidAt;
 }
 
+public sealed record InvoiceFilter
+{
+    public string? Status { get; init; }
+    public string? Kind { get; init; }
+    public DateOnly? From { get; init; }
+    public DateOnly? To { get; init; }
+    public bool? HasRefund { get; init; }
+    public int? CustomerId { get; init; }
+    public string? Query { get; init; }
+}
+
 public sealed record InvoiceDto(int Id, int CustomerId, string CustomerName,
     IReadOnlyList<int> OrderIds, int? GamingSessionId, string ActorType, int? EmployeeId,
     string IssuedBy, DateTimeOffset IssuedAt, decimal Subtotal, decimal Discount,

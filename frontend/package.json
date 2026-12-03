@@ -23,6 +23,7 @@
     "test:client": "node --test src/client/shared/demoModel.test.js src/client/ordering/recommendation.test.js src/client/invoices/invoiceModel.test.js",
     "test:admin": "node --test src/admin/shared/adminModel.test.js",
     "test:admin:render": "node src/admin/shared/render-smoke.mjs",
+    "test:inventory": "node --test src/admin/inventory/inventoryApi.test.js",
     "test:inventory:sql": "node tests/run.mjs inventory-sql",
     "test:invoices:sql": "node tests/run-invoices-live.mjs",
     "test:invoices": "node --test src/shared/invoices/invoiceApi.test.js",

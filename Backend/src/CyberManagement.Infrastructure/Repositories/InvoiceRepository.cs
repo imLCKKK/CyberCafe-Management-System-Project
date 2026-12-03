@@ -1,4 +1,5 @@
 using System.Globalization;
+using CyberManagement.Application.DTOs.Invoices;
 using CyberManagement.Application.Exceptions;
 using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Domain.Entities;
@@ -9,6 +10,7 @@ namespace CyberManagement.Infrastructure.Repositories;
 
 public sealed class InvoiceRepository(ApplicationDbContext db) : IInvoiceRepository
 {
+    private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
     public Task<Employee?> GetEmployeeAsync(int employeeId, CancellationToken ct) => db.Employees.AsNoTracking()
         .Include(x => x.Role).ThenInclude(x => x.RolePermissions).ThenInclude(x => x.Permission)
         .SingleOrDefaultAsync(x => x.EmployeeId == employeeId, ct);
@@ -90,7 +92,10 @@ public sealed class InvoiceRepository(ApplicationDbContext db) : IInvoiceReposit
         db.InvoiceIssueRequests.AsNoTracking().SingleOrDefaultAsync(x => x.OperationKey == key, ct);
 
     // Khóa khách trước khi đọc nhiều bảng để thu/hoàn không chen giữa các truy vấn.
-    public async Task<InvoiceReadSet> ReadAsync(int? customerId, int? invoiceId, CancellationToken ct)
+    public Task<InvoiceReadSet> ReadAsync(int? customerId, int? invoiceId, CancellationToken ct) =>
+        ReadAsync(customerId, invoiceId, null, ct);
+
+    public async Task<InvoiceReadSet> ReadAsync(int? customerId, int? invoiceId, InvoiceFilter? filter, CancellationToken ct)
     {
         // Chỉ kết thúc transaction do lần đọc này mở; giữ nguyên transaction của caller.
         await using var transaction = db.Database.CurrentTransaction is null
@@ -98,6 +103,23 @@ public sealed class InvoiceRepository(ApplicationDbContext db) : IInvoiceReposit
         var selection = db.Invoices.AsNoTracking().AsQueryable();
         if (customerId.HasValue) selection = selection.Where(x => x.CustomerId == customerId);
         if (invoiceId.HasValue) selection = selection.Where(x => x.InvoiceId == invoiceId);
+        if (filter is not null && !invoiceId.HasValue)
+        {
+            if (filter.From.HasValue)
+            {
+                var fromUtc = new DateTimeOffset(filter.From.Value.Year, filter.From.Value.Month, filter.From.Value.Day, 0, 0, 0, VietnamOffset).UtcDateTime;
+                selection = selection.Where(x => x.InvoiceDate >= fromUtc);
+            }
+            if (filter.To.HasValue)
+            {
+                var toExclusiveUtc = new DateTimeOffset(filter.To.Value.Year, filter.To.Value.Month, filter.To.Value.Day, 0, 0, 0, VietnamOffset).AddDays(1).UtcDateTime;
+                selection = selection.Where(x => x.InvoiceDate < toExclusiveUtc);
+            }
+            if (filter.Kind == "Orders")
+                selection = selection.Where(x => x.InvoiceOrders.Any());
+            else if (filter.Kind == "Session")
+                selection = selection.Where(x => !x.InvoiceOrders.Any() && x.GamingSessionId != null);
+        }
         // Chốt tập ID trước khi khóa, tránh kéo thêm hóa đơn của khách chưa được khóa.
         var selected = await selection.OrderByDescending(x => x.InvoiceDate).ThenByDescending(x => x.InvoiceId)
             .Take(invoiceId.HasValue ? 1 : customerId.HasValue ? 200 : 500)
@@ -129,7 +151,7 @@ public sealed class InvoiceRepository(ApplicationDbContext db) : IInvoiceReposit
             || (x.SessionChargeId != null && chargeIds.Contains(x.SessionChargeId.Value))).ToListAsync(ct);
         var detailIds = invoices.SelectMany(x => x.Details).Where(x => x.OrderDetailId != null).Select(x => x.OrderDetailId!.Value).ToArray();
         var cancelledIds = await db.OrderDetails.AsNoTracking().Where(x => detailIds.Contains(x.OrderDetailId)
-            && (x.Status == "Cancelled" || x.Order.Status == "Cancelled")).Select(x => x.OrderDetailId).ToListAsync(ct);
+            && (x.Status == "Cancelled" || x.Order.Status == "Cancelled" || x.Order.Status == "Expired")).Select(x => x.OrderDetailId).ToListAsync(ct);
         return new(invoices, payments, await ReadLedgersAsync(orderIds, chargeIds, payments, ct), cancelledIds);
     }
 
