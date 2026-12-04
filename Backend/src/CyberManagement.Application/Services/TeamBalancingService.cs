@@ -6,6 +6,14 @@ namespace CyberManagement.Application.Services;
 
 public sealed class TeamBalancingService(ITeamBalanceScorer? scorer = null) : ITeamBalancingService
 {
+    public void ValidateArtifact(TeamBalanceProposal proposal)
+    {
+        if (proposal.Method != "ml") return;
+        if (scorer is null) throw new TeamBalanceException("MODEL_UNAVAILABLE", "Model đã dùng cho đề xuất hiện chưa sẵn sàng.");
+        if (proposal.ModelVersion != scorer.ModelVersion || proposal.ModelSha256 != scorer.ModelSha256 || proposal.DatasetVersion != scorer.DatasetVersion)
+            throw new TeamBalanceException("TeamPlanInvalid", "Phiên bản model hoặc dataset đã thay đổi.");
+    }
+
     public TeamBalanceProposal Propose(TeamBalanceInput input)
     {
         var stats = TeamBalanceValidation.Roster(input);
@@ -45,10 +53,18 @@ public sealed class TeamBalancingService(ITeamBalanceScorer? scorer = null) : IT
             AssignRoles(g, i < 26 ? ((char)('A' + i)).ToString() : $"Team{i + 1}")).ToArray();
     }
 
-    // Both callers validate the ten-player roster and build the same feature vectors before optimizing.
+    // Preview and offline evaluation build the same feature vectors before optimizing.
     public static (TeamBalanceTeam[] Teams, double ProbabilityA) Optimize(IReadOnlyList<(int RegistrationId, string PreferredRole)> roster,
         IReadOnlyDictionary<int, double[]> features, Func<IReadOnlyList<double[]>, double[]> predict)
     {
+        if (roster.Count != 10)
+            throw new TeamBalanceException("TeamSizeMismatch", "Cần đúng 10 người để tối ưu hai đội 5 người.");
+        if (roster.Any(p => p.RegistrationId <= 0) || roster.Select(p => p.RegistrationId).Distinct().Count() != roster.Count)
+            throw new TeamBalanceException("ValidationError", "Mã đăng ký phải dương và duy nhất.");
+        if (roster.Any(p => !TeamBalanceValidation.Roles.Contains(p.PreferredRole)))
+            throw new TeamBalanceException("TeamPlanInvalid", "Vai trò đăng ký thiếu hoặc không được hỗ trợ.");
+        if (roster.Any(p => !features.TryGetValue(p.RegistrationId, out var values) || values is not { Length: 10 } || values.Any(v => !double.IsFinite(v))))
+            throw new TeamBalanceException("STATS_UNAVAILABLE", "Thiếu dữ liệu đầu vào hợp lệ của người chơi.");
         var players = roster.OrderBy(p => p.RegistrationId).ToArray();
         var candidates = new List<(TeamBalanceTeam[] Teams, double[] Difference)>(126);
         // Enumerate in lexicographic order, fixing player 0 in A. Stable ordering resolves exact ties.
@@ -61,8 +77,13 @@ public sealed class TeamBalancingService(ITeamBalanceScorer? scorer = null) : IT
                 a.Select(p => features[p.RegistrationId]).ToArray(), other.Select(p => features[p.RegistrationId]).ToArray())));
         }
         if (candidates.Count == 0) throw new TeamBalanceException("ROLE_CONSTRAINT_UNSATISFIABLE", "Không có hai đội phủ đủ bốn vai trò.");
-        var probabilities = predict(candidates.Select(c => c.Difference).ToArray());
-        if (probabilities.Length != candidates.Count || probabilities.Any(p => !double.IsFinite(p) || p < 0 || p > 1))
+        double[] probabilities;
+        try { probabilities = predict(candidates.Select(c => c.Difference).ToArray()); }
+        catch (Exception error) when (error is InvalidOperationException or InvalidDataException or ArithmeticException or ArgumentException)
+        {
+            throw new TeamBalanceException("MODEL_UNAVAILABLE", "Model không thể suy luận với dữ liệu đã kiểm tra.");
+        }
+        if (probabilities is null || probabilities.Length != candidates.Count || probabilities.Any(p => !double.IsFinite(p) || p < 0 || p > 1))
             throw new TeamBalanceException("MODEL_UNAVAILABLE", "Model trả xác suất không hợp lệ.");
         var best = Enumerable.Range(0, candidates.Count).OrderBy(i => Math.Abs(probabilities[i] - .5))
             .ThenBy(i => Math.Abs(candidates[i].Teams[0].Members.Sum(m => features[m.RegistrationId][0])

@@ -12,6 +12,15 @@
 
 **SCRUM-25 / S2-P-2:** API danh sách đăng ký trả snapshot OP.GG đã lưu trong SQL. Khách và quản trị refresh qua API đăng ký với quyền tương ứng. Xem [contract nguồn, thời điểm, hash và cách kiểm tra](../integrations/opgg/README.md#scrum-25--thống-kê-theo-đăng-ký).
 
+**SCRUM-40:** Hai route POST/GET đội quản trị dùng version của giải và lưu snapshot
+một lần trong `Tournaments.PlanSnapshot` theo migration `20261203090000_ConfirmTournamentTeams`.
+POST kiểm tra nhân viên có quyền, token, roster, nguồn và vai trò. Bỏ trường
+`assignedRole` thì giữ vai trò từ đề xuất. Gửi `null` hoặc vai trò ngoài danh sách
+trả 400. Vai trò hợp lệ nhưng khác đề xuất trả 409. Đổi tên hoặc
+đổi thứ tự mảng được chấp nhận. Biên nhận gửi lại và đội được ghi cùng transaction.
+GET phân trang theo thứ tự nhóm A/B của đề xuất gốc. Preview giải đã chốt trả bản lưu.
+Các route chỉnh tay, xóa đội và đội của khách thuộc phạm vi lifecycle của S3-D-1.
+
 **Cập nhật triển khai S2-D-2 (15/11/2026):** Đăng ký có phí qua Wallet đã được nối vào API và UI. Khi có phiên hợp lệ, server quyết toán phí phiên trước rồi trừ phí giải, lưu snapshot phí và liên kết ledger trong cùng transaction; thiếu tiền hoặc dữ liệu phiên không đủ để đối soát trả lỗi và rollback. Phí 0 không tạo ledger. Team, hủy đăng ký/hoàn phí, export và lưu snapshot OP.GG vẫn ngoài phạm vi triển khai này.
 
 Các endpoint giải đấu phía nhân viên kiểm tra `IsActive` từ DB; các thao tác ghi kiểm tra trong transaction. Tạo giải yêu cầu `Idempotency-Key`, lưu fingerprint theo nhân viên và replay 200 với header `Idempotency-Replayed`; sửa giải yêu cầu `expectedVersion` từ DTO và trả 409 khi version cũ. Chuyển trạng thái yêu cầu cả key và `expectedVersion`: cùng nhân viên, giải, key và nội dung replay kết quả ban đầu kèm header `Idempotency-Replayed: true`, kể cả khi giải đã chuyển tiếp; key cũ với nội dung khác hoặc key mới với version cũ trả 409. UI đọc lại trạng thái hiện tại sau mỗi thành công, không coi response replay là trạng thái mới nhất. Dữ liệu retry lưu bền vững ở bảng `TournamentTransitions`; rollback migration bị chặn khi đã có biên nhận. Đăng ký có phí yêu cầu `expectedVersion` từ giải đang hiển thị; đăng ký miễn phí có thể bỏ qua trường này, nhưng nếu gửi thì cũng kiểm tra version. Đăng ký trùng trả 409, không thu lại. Event ví và đăng ký phát sau commit.

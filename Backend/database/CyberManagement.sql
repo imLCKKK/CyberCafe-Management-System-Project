@@ -3899,3 +3899,24 @@ END;
 
 COMMIT;
 GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203090000_ConfirmTournamentTeams'
+)
+BEGIN
+    ALTER TABLE [Tournaments] ADD [PlanSnapshot] nvarchar(max) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203090000_ConfirmTournamentTeams'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261203090000_ConfirmTournamentTeams', N'10.0.14');
+END;
+
+COMMIT;
+GO

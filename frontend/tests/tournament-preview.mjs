@@ -15,6 +15,7 @@ try {
     }));
     window.__teamPreviewBodies = [];
     window.__teamPreviewCalls = 0;
+    const savedTeams = () => JSON.parse(sessionStorage.getItem('fixture.confirmedTeams') || 'null');
     window.fetch = async (request, options = {}) => {
       const url = typeof request === 'string' ? request : request.url;
       const path = new URL(url, location.href).pathname;
@@ -25,7 +26,8 @@ try {
         principal.permissions.push('team.assign');
         return Response.json(principal);
       }
-      if (path === '/api/admin/tournaments' && method === 'GET') return Response.json(tournaments);
+      if (path === '/api/admin/tournaments' && method === 'GET') return Response.json(savedTeams()
+        ? [{...tournaments[0],status:'TeamsAssigned',version:'AAAAAAAAAAI='}] : tournaments);
       if (path === '/api/admin/games') return Response.json([{gameId:1,gameName:'VALORANT',teamSize:5,isActive:true}]);
       if (path === '/api/admin/tournaments/7/registrations') {
         return Response.json(Array.from({length:10}, (_, index) => ({
@@ -39,22 +41,30 @@ try {
         if (window.__teamPreviewCalls === 1) return Response.json({
           status:422, title:'Dữ liệu không hợp lệ', detail:'Cần rank tier hợp lệ và ít nhất 10 trận.', code:'STATS_UNAVAILABLE',
         }, {status:422});
-        if (window.__teamPreviewCalls === 3) {
-          tournaments[0].status = 'TeamsAssigned';
-          return Response.json({
-            status:409, title:'Không thể thực hiện thao tác', detail:'Giải đã có đội.', code:'TeamsAlreadyFormed',
-          }, {status:409});
-        }
+        if (window.__teamPreviewCalls === 3) return Response.json({
+          detail:'Model chưa sẵn sàng.', code:'MODEL_UNAVAILABLE',
+        }, {status:503});
+        const balanced = JSON.parse(options.body).strategy === 'Balanced';
         return Response.json({
           version:'AAAAAAAAAAE=', rosterVersion:'sha256:roster', proposalId:'sha256:proposal',
-          modelSource:'ML', modelVersion:'valorant-win-model-v1', baselineVersion:null, planToken:'00000000-0000-0000-0000-000000000001',
-          expiresAtUtc:'2026-10-01T00:10:00Z', unassigned:[], scoreSpread:0,
-          quality:{predictedWinProbabilityA:0.51,predictedImbalance:0.02,rankMeanGap:1,roleCoverageValid:true},
+          modelSource:balanced?'Balanced':'ML', modelVersion:balanced?null:'valorant-win-model-v1', baselineVersion:balanced?'rank-snake-v1':null,
+          planToken:'00000000-0000-0000-0000-000000000001', expiresAtUtc:new Date(Date.now()+600000), unassigned:[], scoreSpread:0,
+          quality:{predictedWinProbabilityA:balanced?null:0.51,predictedImbalance:balanced?null:0.01,rankMeanGap:1,roleCoverageValid:true},
           warnings:[], teams:[
             {teamName:'Đội A',avgSkillScore:15,members:members(1)},
             {teamName:'Đội B',avgSkillScore:15,members:members(6)},
           ],
         });
+      }
+      if (path === '/api/admin/tournaments/7/teams') {
+        if (method === 'GET') return Response.json(savedTeams());
+        const body = JSON.parse(options.body);
+        window.__confirmRequest = {body,key:new Headers(options.headers).get('Idempotency-Key')};
+        const items = body.teams.map((team,i) => ({id:i+1,name:team.teamName,modelSource:'Balanced',baselineVersion:'rank-snake-v1',
+          members:team.members.map(m => ({...m,displayName:'Player '+m.registrationId}))}));
+        const saved = {items,page:1,pageSize:20,totalCount:items.length};
+        sessionStorage.setItem('fixture.confirmedTeams',JSON.stringify(saved));
+        return Response.json(saved,{status:201});
       }
       return previousFetch(request, options);
     };
@@ -73,18 +83,31 @@ try {
   assert.ok(await evaluate("document.querySelector('.admin-team-preview').textContent.includes('Đội B')"));
   assert.ok(await evaluate("document.querySelector('.admin-team-preview').textContent.includes('Chỉ là bản xem trước; chưa xác nhận hoặc lưu đội.')"));
   await click('Đề xuất lại');
-  await until('window.__teamPreviewCalls === 3');
+  await until("document.querySelector('[role=alert]')?.textContent.includes('MODEL_UNAVAILABLE')");
+  assert.equal(await evaluate('window.__teamPreviewCalls'), 3);
+  await click('Dự phòng theo hạng');
+  await until("document.querySelector('.admin-team-preview')?.textContent.includes('Balanced · rank-snake-v1')");
   assert.deepEqual(await evaluate('window.__teamPreviewBodies'), [
     {strategy:'ML',expectedVersion:'AAAAAAAAAAE='},
     {strategy:'ML',expectedVersion:'AAAAAAAAAAE='},
     {strategy:'ML',expectedVersion:'AAAAAAAAAAE='},
+    {strategy:'Balanced',expectedVersion:'AAAAAAAAAAE='},
   ]);
+  await click('Xác nhận và lưu đội');
+  await until("document.querySelector('[aria-label=\"Đội đã chốt\"]')?.textContent.includes('Player 10')");
+  const {body,key} = await evaluate('window.__confirmRequest');
+  assert.equal(key, body.planToken);
+  assert.deepEqual(Object.keys(body).sort(), ['expectedVersion','planToken','teams']);
+  assert.equal(body.teams.length,2);
+  assert.deepEqual(body.teams.flatMap(t => t.members.map(m => m.registrationId)), Array.from({length:10},(_,i) => i+1));
+  assert.deepEqual(Object.keys(body.teams[0].members[0]).sort(), ['assignedRole','registrationId']);
+  await go('/admin/tournaments'); await click('Quản lý');
+  await until("document.querySelector('[aria-label=\"Đội đã chốt\"]')?.textContent.includes('rank-snake-v1')");
   assert.deepEqual(errors, []);
   await until("Boolean(document.querySelector('dialog[open] .admin-team-preview-locked'))");
-  assert.ok(await evaluate("document.querySelector('[role=alert]')?.textContent.includes('TeamsAlreadyFormed')"));
   assert.equal(await evaluate("Array.from(document.querySelectorAll('dialog[open] button')).some(button => button.textContent.includes('Đề xuất'))"), false);
-  assert.equal(await evaluate('window.__teamPreviewCalls'), 3);
-  console.log('PASS tournament ML preview: missing-data error, model/team display, repeat preview, and confirmed-team protection.');
+  assert.equal(await evaluate('window.__teamPreviewCalls'), 0);
+  console.log('PASS HTTP fixtures: missing data, ML preview and failure, explicit Balanced preview, confirm payload and persisted team reread.');
 } finally {
   socket.close();
 }

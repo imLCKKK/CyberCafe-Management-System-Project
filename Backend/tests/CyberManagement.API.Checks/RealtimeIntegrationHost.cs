@@ -27,7 +27,7 @@ using Microsoft.Extensions.Logging;
 // Test assembly only: real Kestrel/SQL/Hub, isolated database, no production test endpoints.
 internal static class RealtimeIntegrationHost
 {
-    public static async Task RunAsync()
+    public static async Task RunAsync(bool teamDemo = false)
     {
         var serverConnection = Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION");
         if (string.IsNullOrWhiteSpace(serverConnection))
@@ -69,6 +69,8 @@ internal static class RealtimeIntegrationHost
                 builder.Services.AddScoped<ICustomerIdentityRepository, CustomerIdentityRepository>();
                 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
                 builder.Services.AddScoped<ITournamentRepository, TournamentRepository>();
+                if (teamDemo)
+                    builder.Services.AddScoped<ITeamPreviewRosterReader, CyberManagement.Infrastructure.TeamBalancing.TeamPreviewRosterReader>();
                 builder.Services.AddScoped<ICounterTopUpRepository, CounterTopUpRepository>();
                 builder.Services.AddScoped<IWalletLedgerWriter, WalletLedgerWriter>();
                 builder.Services.AddScoped<ISessionSettlement, SessionSettlement>();
@@ -100,6 +102,7 @@ internal static class RealtimeIntegrationHost
                         role => (string?)$"{role.Name}-check-password-2026!");
                     await scope.ServiceProvider.GetRequiredService<IIdentitySeeder>()
                         .SeedAsync(new IdentitySeedOptions(true, passwords), CancellationToken.None);
+                    if (teamDemo) await TeamPreviewChecks.SeedAsync(database);
                     var customer = new Customer { FullName = "Realtime check customer", Phone = "0900000010", Status = "Active" };
                     customer.PasswordHash = scope.ServiceProvider.GetRequiredService<ICustomerPasswordHasher>()
                         .HashPassword(customer, "Customer-check-password-2026!");

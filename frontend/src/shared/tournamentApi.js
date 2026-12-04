@@ -10,12 +10,25 @@ export const getTournament = (audience, tournamentId, signal) =>
 export const getTournamentRegistrations = (audience, tournamentId, signal) =>
   apiRequest(`/${audience}/tournaments/${tournamentId}/registrations`, { signal });
 
-export const previewTournamentTeams = (tournamentId, expectedVersion, signal) =>
+export const previewTournamentTeams = (tournamentId, expectedVersion, signal, strategy = 'ML') =>
   apiRequest(`/admin/tournaments/${tournamentId}/teams/preview`, {
     method: 'POST',
-    body: { strategy: 'ML', expectedVersion },
+    body: { strategy, expectedVersion },
     signal,
   });
+
+export const getConfirmedTeams = (tournamentId, page, signal) =>
+  apiRequest(`/admin/tournaments/${tournamentId}/teams?page=${page}&pageSize=20`, { signal });
+
+export function confirmTournamentTeams(tournamentId, plan) {
+  // A token identifies exactly one immutable preview. A lost response can be retried with the same key.
+  return apiRequest(`/admin/tournaments/${tournamentId}/teams`, {
+    method: 'POST', headers: { 'Idempotency-Key': plan.planToken },
+    body: { planToken: plan.planToken, expectedVersion: plan.version, teams: plan.teams.map(team => ({
+      teamName: team.teamName, members: team.members.map(({ registrationId, assignedRole }) => ({ registrationId, assignedRole })),
+    })) },
+  });
+}
 
 export const getTournamentGames = (audience, signal) =>
   apiRequest(`/${audience}/games`, { signal });

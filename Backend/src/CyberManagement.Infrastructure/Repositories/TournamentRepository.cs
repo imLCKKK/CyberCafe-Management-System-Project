@@ -5,6 +5,7 @@ using System.Text.Json;
 using CyberManagement.Application.DTOs.Tournaments;
 using CyberManagement.Application.Exceptions;
 using CyberManagement.Application.Interfaces.Repositories;
+using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.Wallets;
 using CyberManagement.Domain.Entities;
 using CyberManagement.Infrastructure.Persistance;
@@ -14,8 +15,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CyberManagement.Infrastructure.Repositories;
 
-public sealed class TournamentRepository(
-    ApplicationDbContext database, IWalletLedgerWriter wallet, ISessionSettlement settlement) : ITournamentRepository
+public sealed partial class TournamentRepository(
+    ApplicationDbContext database, IWalletLedgerWriter wallet, ISessionSettlement settlement, ITeamBalancingService balancing) : ITournamentRepository
 {
     public async Task<IReadOnlyList<GameDto>> GetGamesAsync(bool includeInactive, CancellationToken cancellationToken) =>
         await database.Games.AsNoTracking()

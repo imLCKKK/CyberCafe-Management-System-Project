@@ -25,6 +25,7 @@ public class Tournament
     public string? CreateRequestKey { get; set; }
 
     public string? CreateRequestFingerprint { get; set; }
+    public string? PlanSnapshot { get; set; }
 
     public Game Game { get; set; } = null!;
 

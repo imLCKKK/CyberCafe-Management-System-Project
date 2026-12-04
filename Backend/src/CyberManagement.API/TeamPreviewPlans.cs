@@ -7,13 +7,11 @@ namespace CyberManagement.API;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TeamPreviewRequest(string Strategy, string ExpectedVersion);
 
-public sealed record TeamPreviewMember(int RegistrationId, string CustomerName, int SkillScore, string RankName, string AssignedRole);
-public sealed record TeamPreviewTeam(string TeamName, double AvgSkillScore, TeamPreviewMember[] Members);
-public sealed record TeamPlanDto(string Version, string RosterVersion, string ProposalId, Guid PlanToken,
-    DateTimeOffset ExpiresAtUtc, string ModelSource, string? ModelVersion, string? BaselineVersion,
-    TeamPreviewTeam[] Teams, int[] Unassigned, double ScoreSpread, TeamBalanceQuality Quality, IReadOnlyList<string> Warnings);
-
-public sealed record TeamPlanBinding(int EmployeeId, TeamBalanceInput Input, TeamBalanceProposal Proposal, DateTimeOffset ExpiresAtUtc);
+public sealed record TeamPreviewMember(int RegistrationId, string CustomerName, int? SkillScore, string? RankName, string? AssignedRole);
+public sealed record TeamPreviewTeam(string TeamName, double? AvgSkillScore, TeamPreviewMember[] Members);
+public sealed record TeamPlanDto(string Version, string? RosterVersion, string? ProposalId, Guid? PlanToken,
+    DateTimeOffset? ExpiresAtUtc, string? ModelSource, string? ModelVersion, string? BaselineVersion,
+    TeamPreviewTeam[] Teams, int[] Unassigned, double? ScoreSpread, TeamBalanceQuality? Quality, IReadOnlyList<string> Warnings);
 
 public sealed class TeamPreviewPlans : IDisposable
 {
@@ -36,4 +34,5 @@ public sealed class TeamPreviewPlans : IDisposable
             && binding.Input.TournamentId == tournamentId ? binding : null;
 
     public void Dispose() => cache.Dispose();
+    public void Consume(Guid token) => cache.Remove(token);
 }

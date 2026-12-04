@@ -29,7 +29,7 @@ public static class DependencyInjection
             {
                 var result = original(context);
                 if (context.ActionDescriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor
-                    { ControllerTypeInfo: var type, ActionName: nameof(Controller.TournamentsController.PreviewTeams) }
+                    { ControllerTypeInfo: var type, ActionName: nameof(Controller.TournamentsController.PreviewTeams) or nameof(Controller.TournamentsController.ConfirmTeams) }
                     && type.AsType() == typeof(Controller.TournamentsController)
                     && result is Microsoft.AspNetCore.Mvc.ObjectResult { Value: Microsoft.AspNetCore.Mvc.ProblemDetails problem })
                     problem.Extensions["code"] = "ValidationError";

@@ -26,7 +26,10 @@ function middleware(service, allowCapture) {
     }
     catch (error) {
       res.statusCode = error.status || 502;
-      if (res.statusCode === 429) res.setHeader('Retry-After', '60');
+      if (Number.isFinite(error.retryAt)) {
+        const deadline = Math.ceil(error.retryAt / 1000) * 1000;
+        res.setHeader('Retry-After', new Date(deadline).toUTCString());
+      } else if (res.statusCode === 429) res.setHeader('Retry-After', '60');
       res.end(JSON.stringify({ message: error.status ? error.message : 'Dịch vụ OP.GG tạm thời không khả dụng.' }));
     }
   };

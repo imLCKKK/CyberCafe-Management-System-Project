@@ -550,6 +550,7 @@ Table dbo.Tournaments {
   CreatedBy int [not null]
   EntryFee decimal(12,2) [not null]
   GameId int [not null]
+  PlanSnapshot nvarchar(max) [null]
   RegistrationEnd datetime2 [not null]
   RegistrationStart datetime2 [not null]
   StartTime datetime2 [not null]
