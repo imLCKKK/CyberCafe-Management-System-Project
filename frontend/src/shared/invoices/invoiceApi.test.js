@@ -110,10 +110,21 @@ test('export endpoints call authenticated text/csv routes with filters and rejec
     return new Response('\uFEFFNEXORA CYBER', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } });
   };
   const txt = await invoiceApi.exportInvoiceText(false, 9);
-  const csv = await invoiceApi.exportInvoicesCsv({ status: 'Paid', kind: 'Orders', from: '2026-11-01', to: '2026-11-30' });
+  const csv = await invoiceApi.exportInvoicesCsv({ status: 'Paid', kind: 'Orders', from: '2026-11-01', to: '2026-11-30', query: 'mi dac biet' });
   assert.ok(txt.includes('NEXORA CYBER'));
   assert.ok(csv.includes('NEXORA CYBER'));
   assert.equal(calls[0].url, '/api/client/invoices/9/export');
-  assert.equal(calls[1].url, '/api/admin/invoices/export?status=Paid&kind=Orders&from=2026-11-01&to=2026-11-30');
+  assert.equal(calls[1].url, '/api/admin/invoices/export?status=Paid&kind=Orders&from=2026-11-01&to=2026-11-30&query=mi+dac+biet');
   assert.equal(calls[0].auth, 'Bearer invoice-test-token');
+});
+
+test('listInvoices forwards server-side status, hasRefund and query filters', async () => {
+  const calls = [];
+  globalThis.fetch = async url => { calls.push(url); return Response.json([fixture()]); };
+  await listInvoices(true, undefined, { status: 'Pending', hasRefund: 'yes', query: '  snapvoucher  ' });
+  await listInvoices(false, undefined, { status: 'Paid', customerId: 99, query: 'mi dac biet' });
+  assert.deepEqual(calls, [
+    '/api/admin/invoices?status=Pending&hasRefund=true&query=snapvoucher',
+    '/api/client/invoices?status=Paid&query=mi+dac+biet',
+  ]);
 });

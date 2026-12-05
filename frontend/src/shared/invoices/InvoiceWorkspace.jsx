@@ -89,11 +89,19 @@ export default function InvoiceWorkspace({ admin = false }) {
   const [detail, setDetail] = useState({ loading: false, invoice: null, error: '' });
   const [refresh, setRefresh] = useState(0);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [page, setPage] = useState(1);
   const [issuing, setIssuing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    const trimmed = filters.query.trim();
+    if (!trimmed) { setDebouncedQuery(''); return undefined; }
+    const timer = setTimeout(() => setDebouncedQuery(trimmed), 250);
+    return () => clearTimeout(timer);
+  }, [filters.query]);
 
   const invalidRange = Boolean(filters.from && filters.to && filters.from > filters.to);
   const hasFilters = Object.keys(DEFAULT_FILTERS).some(key => filters[key] !== DEFAULT_FILTERS[key]);
@@ -103,6 +111,7 @@ export default function InvoiceWorkspace({ admin = false }) {
     hasRefund: filters.hasRefund,
     from: filters.from,
     to: filters.to,
+    query: debouncedQuery,
   };
   const serverFilterKey = JSON.stringify(serverFilters);
 

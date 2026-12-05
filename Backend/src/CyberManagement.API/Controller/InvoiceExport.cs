@@ -121,7 +121,9 @@ internal static class InvoiceExport
     private static string CsvCell(string? value)
     {
         var text = value ?? "";
-        if (text.Length > 0 && text[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+        var trimmed = text.TrimStart();
+        if ((text.Length > 0 && text[0] is '\t' or '\r' or '\n')
+            || (trimmed.Length > 0 && trimmed[0] is '=' or '+' or '-' or '@'))
         {
             text = "'" + text;
         }

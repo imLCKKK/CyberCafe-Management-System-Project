@@ -2,6 +2,7 @@ using System.Globalization;
 using CyberManagement.Application.DTOs.Invoices;
 using CyberManagement.Application.Exceptions;
 using CyberManagement.Application.Interfaces.Repositories;
+using CyberManagement.Application.Services;
 using CyberManagement.Domain.Entities;
 using CyberManagement.Infrastructure.Persistance;
 using Microsoft.EntityFrameworkCore;
@@ -103,6 +104,7 @@ public sealed class InvoiceRepository(ApplicationDbContext db) : IInvoiceReposit
         var selection = db.Invoices.AsNoTracking().AsQueryable();
         if (customerId.HasValue) selection = selection.Where(x => x.CustomerId == customerId);
         if (invoiceId.HasValue) selection = selection.Where(x => x.InvoiceId == invoiceId);
+        string? normalizedQuery = null;
         if (filter is not null && !invoiceId.HasValue)
         {
             if (filter.From.HasValue)
@@ -119,11 +121,46 @@ public sealed class InvoiceRepository(ApplicationDbContext db) : IInvoiceReposit
                 selection = selection.Where(x => x.InvoiceOrders.Any());
             else if (filter.Kind == "Session")
                 selection = selection.Where(x => !x.InvoiceOrders.Any() && x.GamingSessionId != null);
+
+            if (filter.Status is not null)
+            {
+                // Cột Status trong SQL lưu "Unpaid" cho trạng thái hiển thị "Pending".
+                selection = filter.Status == "Pending"
+                    ? selection.Where(x => x.Status == "Unpaid" || x.Status == "Pending")
+                    : selection.Where(x => x.Status == filter.Status);
+            }
+
+            if (filter.HasRefund.HasValue)
+            {
+                // Hoàn tiền Pending chưa gán InvoiceId, nên đối chiếu đủ cả InvoiceId, OrderId và SessionChargeId.
+                selection = filter.HasRefund.Value
+                    ? selection.Where(x => db.Payments.Any(p =>
+                        p.Type == "Refund"
+                        && (p.Status == "Pending" || p.Status == "Succeeded")
+                        && (p.InvoiceId == x.InvoiceId
+                            || (p.OrderId != null && x.InvoiceOrders.Any(o => o.OrderId == p.OrderId.Value))
+                            || (p.SessionChargeId != null && x.Details.Any(d => d.SessionChargeId == p.SessionChargeId.Value)))))
+                    : selection.Where(x => !db.Payments.Any(p =>
+                        p.Type == "Refund"
+                        && (p.Status == "Pending" || p.Status == "Succeeded")
+                        && (p.InvoiceId == x.InvoiceId
+                            || (p.OrderId != null && x.InvoiceOrders.Any(o => o.OrderId == p.OrderId.Value))
+                            || (p.SessionChargeId != null && x.Details.Any(d => d.SessionChargeId == p.SessionChargeId.Value)))));
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.Query))
+            {
+                var term = InvoiceSearch.Normalize(filter.Query);
+                if (!string.IsNullOrEmpty(term)) normalizedQuery = term;
+            }
         }
+        var limit = invoiceId.HasValue ? 1 : customerId.HasValue ? 200 : 500;
         // Chốt tập ID trước khi khóa, tránh kéo thêm hóa đơn của khách chưa được khóa.
-        var selected = await selection.OrderByDescending(x => x.InvoiceDate).ThenByDescending(x => x.InvoiceId)
-            .Take(invoiceId.HasValue ? 1 : customerId.HasValue ? 200 : 500)
-            .Select(x => new { x.InvoiceId, x.CustomerId }).ToListAsync(ct);
+        var selected = normalizedQuery is null
+            ? await selection.OrderByDescending(x => x.InvoiceDate).ThenByDescending(x => x.InvoiceId)
+                .Take(limit)
+                .Select(x => new SelectedInvoice(x.InvoiceId, x.CustomerId)).ToListAsync(ct)
+            : await SelectMatchingQueryAsync(selection, normalizedQuery, limit, ct);
         foreach (var id in selected.Select(x => x.CustomerId).Distinct().Order())
             await db.Customers.FromSqlInterpolated(
                 $"SELECT * FROM [dbo].[Customers] WITH (UPDLOCK, HOLDLOCK) WHERE [CustomerId] = {id}")
@@ -133,6 +170,83 @@ public sealed class InvoiceRepository(ApplicationDbContext db) : IInvoiceReposit
         if (transaction is not null) await transaction.CommitAsync(ct);
         return data;
     }
+
+    // Quét keyset theo lô nhẹ trước khi khóa để giữ tìm không dấu tiếng Việt mà không bị cắt ở mốc Take(500).
+    private async Task<List<SelectedInvoice>> SelectMatchingQueryAsync(
+        IQueryable<Invoice> baseSelection,
+        string normalizedTerm,
+        int limit,
+        CancellationToken ct)
+    {
+        const int batchSize = 500;
+        var matches = new List<SelectedInvoice>(Math.Min(limit, 64));
+        DateTime? cursorDate = null;
+        int? cursorId = null;
+
+        while (matches.Count < limit)
+        {
+            var pageQuery = baseSelection;
+            if (cursorDate.HasValue && cursorId.HasValue)
+            {
+                var lastDate = cursorDate.Value;
+                var lastId = cursorId.Value;
+                pageQuery = pageQuery.Where(x =>
+                    x.InvoiceDate < lastDate
+                    || (x.InvoiceDate == lastDate && x.InvoiceId < lastId));
+            }
+
+            var batch = await pageQuery
+                .OrderByDescending(x => x.InvoiceDate)
+                .ThenByDescending(x => x.InvoiceId)
+                .Take(batchSize)
+                .AsSplitQuery()
+                .Select(x => new
+                {
+                    x.InvoiceId,
+                    x.CustomerId,
+                    x.InvoiceDate,
+                    CustomerName = x.Customer.FullName,
+                    x.ActorType,
+                    x.EmployeeId,
+                    EmployeeName = x.Employee != null ? x.Employee.FullName : null,
+                    x.GamingSessionId,
+                    OrderIds = x.InvoiceOrders.Select(o => o.OrderId).ToList(),
+                    Details = x.Details.Select(d => new { d.Description, d.VoucherCodeSnapshot }).ToList()
+                })
+                .ToListAsync(ct);
+
+            if (batch.Count == 0) break;
+
+            foreach (var row in batch)
+            {
+                var issuedBy = row.ActorType == "System"
+                    ? "Hệ thống"
+                    : row.EmployeeName ?? $"NV{row.EmployeeId}";
+                if (InvoiceSearch.Matches(
+                    row.InvoiceId,
+                    row.CustomerId,
+                    row.CustomerName,
+                    issuedBy,
+                    row.OrderIds,
+                    row.GamingSessionId,
+                    row.Details.Select(d => (d.Description, d.VoucherCodeSnapshot)),
+                    normalizedTerm))
+                {
+                    matches.Add(new SelectedInvoice(row.InvoiceId, row.CustomerId));
+                    if (matches.Count >= limit) break;
+                }
+            }
+
+            if (batch.Count < batchSize) break;
+            var last = batch[^1];
+            cursorDate = last.InvoiceDate;
+            cursorId = last.InvoiceId;
+        }
+
+        return matches;
+    }
+
+    private readonly record struct SelectedInvoice(int InvoiceId, int CustomerId);
 
     private async Task<InvoiceReadSet> ReadSelectedAsync(int[] selectedIds, int? customerId, CancellationToken ct)
     {

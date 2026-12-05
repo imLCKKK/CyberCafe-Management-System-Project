@@ -498,6 +498,132 @@ internal static class InvoiceChecks
                     await ExpectHttp("Invalid invoice filter " + badFilter, HttpStatusCode.BadRequest, HttpMethod.Get, badFilter,
                         badFilter.StartsWith("/api/client") ? customerTokens[0] : admin);
                 }
+
+                // Kiểm tra P3: CSV chống formula injection kể cả khi có khoảng trắng hoặc xuống dòng đứng trước =, +, -, @.
+                int formulaOrder1;
+                int formulaOrder2;
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var c1 = new Customer { FullName = " -1+1", Phone = "0900319801", Status = "Active" };
+                    var c2 = new Customer { FullName = "\n=SUM(A1,B1)", Phone = "0900319802", Status = "Active" };
+                    db.Customers.AddRange(c1, c2);
+                    await db.SaveChangesAsync();
+
+                    var o1 = new Order
+                    {
+                        CustomerId = c1.CustomerId, EmployeeId = employeeId, TotalAmount = 900, DiscountAmount = 100,
+                        VoucherCodeSnapshot = " =1+1", VoucherDiscountTypeSnapshot = "Fixed", VoucherDiscountValueSnapshot = 100
+                    };
+                    o1.Details.Add(new OrderDetail { ProductId = productId, ProductNameSnapshot = "FormulaCheck1", Quantity = 1, UnitPrice = 1000, DiscountAmount = 100 });
+
+                    var o2 = new Order { CustomerId = c2.CustomerId, EmployeeId = employeeId, TotalAmount = 1000, DiscountAmount = 0 };
+                    o2.Details.Add(new OrderDetail { ProductId = productId, ProductNameSnapshot = "FormulaCheck2", Quantity = 1, UnitPrice = 1000, DiscountAmount = 0 });
+
+                    db.Orders.AddRange(o1, o2);
+                    await db.SaveChangesAsync();
+                    formulaOrder1 = o1.OrderId;
+                    formulaOrder2 = o2.OrderId;
+                }
+                var formulaInvoice1 = await Issue(Orders(formulaOrder1), "scrum43-formula-1");
+                var formulaInvoice2 = await Issue(Orders(formulaOrder2), "scrum43-formula-2");
+                using (var csvFormula1 = await Send(HttpMethod.Get, $"{route}/export?query=FormulaCheck1", admin))
+                {
+                    await Status("CSV formula injection with leading whitespace", HttpStatusCode.OK, csvFormula1);
+                    var csv = await csvFormula1.Content.ReadAsStringAsync();
+                    Check("CSV escapes leading-whitespace '-' and '=' formulas",
+                        csv.Contains($"#{formulaInvoice1.Id}") && csv.Contains(",' -1+1,") && csv.Contains(",' =1+1"));
+                }
+                using (var csvFormula2 = await Send(HttpMethod.Get, $"{route}/export?query=FormulaCheck2", admin))
+                {
+                    await Status("CSV formula injection with leading newline", HttpStatusCode.OK, csvFormula2);
+                    var csv = await csvFormula2.Content.ReadAsStringAsync();
+                    Check("CSV escapes leading-newline formula and quotes cell",
+                        csv.Contains($"#{formulaInvoice2.Id}") && csv.Contains("\"\'\n=SUM(A1,B1)\""));
+                }
+
+                // Kiểm tra P1: hóa đơn cũ nằm ngoài mốc Take(500) admin / Take(200) client vẫn tìm được khi lọc status/hasRefund/query.
+                var pendingRefundOrder = await NewOrder(customerA, 30000);
+                var pendingRefundPayment = await AddCash(pendingRefundOrder, 30000, true);
+                var pendingRefundInvoice = await Issue(Orders(pendingRefundOrder), "scrum43-pending-refund-beyond-500");
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var detailId = await db.OrderDetails.Where(x => x.OrderId == pendingRefundOrder).Select(x => x.OrderDetailId).SingleAsync();
+                    db.Payments.Add(new Payment
+                    {
+                        OrderId = pendingRefundOrder, OrderDetailId = detailId, RefundOfPaymentId = pendingRefundPayment,
+                        Type = "Refund", Method = "Cash", Amount = 10000, Status = "Pending",
+                        Reason = "Pending refund beyond 500", OperationKey = "refund:scrum43-pending-beyond-500"
+                    });
+                    await db.SaveChangesAsync();
+                }
+                await Financial(pendingRefundOrder);
+
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var futureBase = DateTime.UtcNow.AddMinutes(30);
+                    var fillers = new List<Invoice>(510);
+                    for (var i = 0; i < 510; i++)
+                    {
+                        fillers.Add(new Invoice
+                        {
+                            CustomerId = i < 205 ? customerA : customerB,
+                            EmployeeId = employeeId,
+                            ActorType = "Staff",
+                            InvoiceDate = futureBase.AddSeconds(i),
+                            Subtotal = 0, Discount = 0, TotalAmount = 0,
+                            Status = "Cancelled"
+                        });
+                    }
+                    db.Invoices.AddRange(fillers);
+                    await db.SaveChangesAsync();
+                }
+
+                using (var oldPending = await Send(HttpMethod.Get, $"{route}?status=Pending", admin))
+                {
+                    await Status("Admin status=Pending beyond 500", HttpStatusCode.OK, oldPending);
+                    var rows = (await oldPending.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Admin status=Pending finds old Unpaid invoice beyond Take(500)", rows.Any(x => x.Id == invoice.Id));
+                }
+                using (var oldPaid = await Send(HttpMethod.Get, $"{route}?status=Paid", admin))
+                {
+                    await Status("Admin status=Paid beyond 500", HttpStatusCode.OK, oldPaid);
+                    var rows = (await oldPaid.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Admin status=Paid finds old invoice beyond Take(500)", rows.Any(x => x.Id == snapInvoice.Id));
+                }
+                using (var oldRefund = await Send(HttpMethod.Get, $"{route}?hasRefund=true", admin))
+                {
+                    await Status("Admin hasRefund=true beyond 500", HttpStatusCode.OK, oldRefund);
+                    var rows = (await oldRefund.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Admin hasRefund=true finds both Pending and Succeeded refunds beyond Take(500)",
+                        rows.Any(x => x.Id == pendingRefundInvoice.Id) && rows.Any(x => x.Id == lateInvoice.Id));
+                }
+                using (var oldQuery = await Send(HttpMethod.Get, $"{route}?query=mi%20dac%20biet", admin))
+                {
+                    await Status("Admin diacritic-insensitive query beyond 500", HttpStatusCode.OK, oldQuery);
+                    var rows = (await oldQuery.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Admin query finds old Vietnamese invoice beyond Take(500)", rows.Length == 1 && rows[0].Id == snapInvoice.Id);
+                }
+                using (var oldCsv = await Send(HttpMethod.Get, $"{route}/export?query=snapvoucher", admin))
+                {
+                    await Status("Admin CSV export query beyond 500", HttpStatusCode.OK, oldCsv);
+                    var csv = await oldCsv.Content.ReadAsStringAsync();
+                    Check("Admin CSV export finds old voucher invoice beyond Take(500)", csv.Contains($"#{snapInvoice.Id}") && csv.Contains("SNAPVOUCHER"));
+                }
+                using (var clientOldQuery = await Send(HttpMethod.Get, "/api/client/invoices?status=Paid&query=mi%20dac%20biet", customerTokens[0]))
+                {
+                    await Status("Client status+query beyond 200", HttpStatusCode.OK, clientOldQuery);
+                    var rows = (await clientOldQuery.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Client filter finds own old invoice beyond Take(200)", rows.Length == 1 && rows[0].Id == snapInvoice.Id);
+                }
+                using (var clientOldRefund = await Send(HttpMethod.Get, "/api/client/invoices?hasRefund=true", customerTokens[0]))
+                {
+                    await Status("Client hasRefund=true beyond 200", HttpStatusCode.OK, clientOldRefund);
+                    var rows = (await clientOldRefund.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Client hasRefund=true finds pending refund beyond Take(200)", rows.Any(x => x.Id == pendingRefundInvoice.Id));
+                }
             }
 
             await using(var scope=app.Services.CreateAsyncScope())

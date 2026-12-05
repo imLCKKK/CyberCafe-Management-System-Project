@@ -1,6 +1,4 @@
-using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CyberManagement.Application.DTOs.Invoices;
@@ -360,43 +358,10 @@ public sealed class InvoiceService(IInvoiceRepository repository, IInvoiceUnitOf
             result = result.Where(x => (x.RefundAmount > 0 || x.Payments.Any(p => p.Type == "Refund" && p.Status is "Pending" or "Succeeded")) == filter.HasRefund.Value);
         if (filter.Query is not null)
         {
-            var term = NormalizeSearch(filter.Query);
-            result = result.Where(x => MatchesQuery(x, term));
+            var term = InvoiceSearch.Normalize(filter.Query);
+            result = result.Where(x => InvoiceSearch.Matches(x, term));
         }
         return result.ToArray();
-    }
-
-    private static bool MatchesQuery(InvoiceDto invoice, string normalizedTerm)
-    {
-        var haystack = new StringBuilder();
-        haystack.Append('#').Append(invoice.Id).Append(' ')
-            .Append(invoice.Id).Append(' ')
-            .Append("KH").Append(invoice.CustomerId).Append(' ')
-            .Append(invoice.CustomerName).Append(' ')
-            .Append(invoice.IssuedBy).Append(' ');
-        foreach (var orderId in invoice.OrderIds)
-            haystack.Append("#GM").Append(orderId).Append(' ').Append(orderId).Append(' ');
-        if (invoice.GamingSessionId is int sessionId)
-            haystack.Append("#PC").Append(sessionId).Append(' ').Append(sessionId).Append(' ');
-        foreach (var line in invoice.Lines)
-        {
-            haystack.Append(line.Description).Append(' ');
-            if (!string.IsNullOrWhiteSpace(line.VoucherCode))
-                haystack.Append(line.VoucherCode).Append(' ');
-        }
-        return NormalizeSearch(haystack.ToString()).Contains(normalizedTerm, StringComparison.Ordinal);
-    }
-
-    private static string NormalizeSearch(string value)
-    {
-        var decomposed = value.Normalize(NormalizationForm.FormD);
-        var builder = new StringBuilder(decomposed.Length);
-        foreach (var ch in decomposed)
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark) continue;
-            builder.Append(ch switch { 'đ' or 'Đ' => 'd', _ => char.ToLowerInvariant(ch) });
-        }
-        return Regex.Replace(builder.ToString(), "\\s+", " ").Trim();
     }
 
     private static string Hash(object value) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
