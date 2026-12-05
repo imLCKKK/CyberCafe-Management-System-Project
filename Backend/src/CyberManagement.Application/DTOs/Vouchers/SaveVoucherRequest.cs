@@ -31,5 +31,7 @@ namespace CyberManagement.Application.DTOs.Vouchers
         public required int? PerCustomerUsageLimit { get; init; }
 
         public required bool IsActive { get; init; }
+
+        public string? ExpectedVersion { get; init; }
     }
 }

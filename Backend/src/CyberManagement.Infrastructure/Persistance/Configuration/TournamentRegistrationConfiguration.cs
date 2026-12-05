@@ -16,6 +16,9 @@ public class TournamentRegistrationConfiguration : IEntityTypeConfiguration<Tour
         builder.Property(x => x.WinRate).HasPrecision(5, 2);
         builder.Property(x => x.SkillScore).HasPrecision(6, 2);
         builder.Property(x => x.FeeCharged).HasPrecision(18, 0);
+        builder.Property(x => x.FeeRefunded).HasPrecision(18, 0);
+        builder.Property(x => x.Version).IsRowVersion();
+        builder.Property(x => x.CancelReason).HasMaxLength(250);
         builder.Property(x => x.Status).HasMaxLength(50).IsRequired();
 
         builder.HasIndex(x => new { x.TournamentId, x.CustomerId }).IsUnique();

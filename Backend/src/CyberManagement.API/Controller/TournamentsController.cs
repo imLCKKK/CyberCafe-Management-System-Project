@@ -51,6 +51,17 @@ public sealed class TournamentsController(ITournamentService tournaments) : Cont
             tournamentId, GetOwnCustomerId(), request, cancellationToken);
         return CreatedAtAction(nameof(GetClientRegistrations), new { tournamentId }, registration);
     }
+
+    [HttpPost("client/registrations/{registrationId:int}/cancel")]
+    [Authorize(Roles = "Customer")]
+    public async Task<IActionResult> CancelRegistration(int registrationId,
+        [FromBody] CancelTournamentRegistrationRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken cancellationToken)
+    {
+        var result = await tournaments.CancelRegistrationAsync(registrationId, GetOwnCustomerId(), key, request, cancellationToken);
+        if (result.Replayed) Response.Headers["Idempotency-Replayed"] = "true";
+        return Ok(result.Registration);
+    }
     [HttpGet("admin/games")]
     [Authorize(Policy = ApiPolicies.ActiveAccount)]
     [Authorize(Policy = ApiPolicies.TournamentView)]

@@ -14,6 +14,7 @@ public sealed record TournamentDto(
     string Name,
     DateTime RegistrationStartUtc,
     DateTime RegistrationEndUtc,
+    DateTime FullRefundBeforeUtc,
     DateTime StartTimeUtc,
     decimal EntryFee,
     int RegisteredCount,
@@ -66,6 +67,7 @@ public sealed record TournamentRegistrationDto(
     decimal? SkillScore,
     string Status,
     DateTime RegisteredAtUtc,
+    string Version,
     [property: JsonIgnore] decimal? FeeCharged = null,
     OpggSnapshot? OpggSnapshot = null);
 
@@ -79,8 +81,17 @@ public sealed record ClientTournamentRegistrationDto(
     int HoursPlayed,
     string Status,
     DateTime RegisteredAtUtc,
+    string Version,
     bool IsCurrentCustomer,
     OpggSnapshot? OpggSnapshot = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CancelTournamentRegistrationRequest(string ExpectedVersion, string Reason);
+
+public sealed record CancelTournamentRegistrationDto(int Id, int TournamentId, string Status,
+    DateTime CancelledAtUtc, decimal FeeRefunded, string Version);
+
+public sealed record CancelTournamentRegistrationResult(CancelTournamentRegistrationDto Registration, bool Replayed);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RefreshOpggRequest();

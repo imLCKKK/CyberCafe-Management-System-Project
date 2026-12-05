@@ -54,6 +54,9 @@ internal static class TournamentChecks
             && replayHeader.Single() == "true");
         var replay = await ReadSuccessAsync<JsonElement>(replayResponse);
         Check("Tournament create replay returns the same ID", replay.GetProperty("id").GetInt32() == tournamentId);
+        Check("New tournaments default the full-refund cutoff to registration close",
+            DateTime.Parse(draft.GetProperty("fullRefundBeforeUtc").GetString()!)
+                == DateTime.Parse(draft.GetProperty("registrationEndUtc").GetString()!));
         await ExpectStatus("Create key cannot be reused with different content", HttpStatusCode.Conflict,
             await SendAsync(HttpMethod.Post, "/api/admin/tournaments", adminToken, CreateBody(gameId, 0), createKey));
         await ExpectStatus("Create rejects malformed idempotency key", HttpStatusCode.BadRequest,
@@ -207,12 +210,6 @@ internal static class TournamentChecks
             var database = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             if (database.Database.IsSqlServer())
             {
-                await ExpectStatus("Legacy inconsistent sessions block paid registration", HttpStatusCode.Conflict,
-                    await SendAsync(HttpMethod.Post, $"/api/client/tournaments/{paidId}/registrations", customerToken,
-                        new { riotId = "Player#VN2", rankId, preferredRole = "Flex", expectedVersion = paidVersion }));
-                Check("Rejected legacy session leaves no registration or fee",
-                    !await database.TournamentRegistrations.AnyAsync(row => row.TournamentId == paidId)
-                    && !await database.WalletTransactions.AnyAsync(row => row.CustomerId == customerId && row.Type == "TournamentFee"));
                 await CheckPaidRegistrationsAsync();
             }
             else Console.WriteLine("SKIP paid tournament registration requires SQL Server.");
@@ -297,6 +294,48 @@ internal static class TournamentChecks
             await SendAsync(HttpMethod.Post, $"/api/client/tournaments/{closedId}/registrations", customerToken,
                 new { riotId = "Player#VN3", rankId, preferredRole = "Flex" }));
 
+        var noCancelDraft = await ReadSuccessAsync<JsonElement>(await SendAsync(
+            HttpMethod.Post, "/api/admin/tournaments", adminToken, CreateBody(gameId, 0)));
+        var noCancelId = noCancelDraft.GetProperty("id").GetInt32();
+        var noCancelOpen = await ReadSuccessAsync<JsonElement>(await SendAsync(
+            HttpMethod.Post, $"/api/admin/tournaments/{noCancelId}/transitions", adminToken,
+            new { toStatus = "RegistrationOpen", expectedVersion = noCancelDraft.GetProperty("version").GetString() }));
+        var noCancelRegistration = await ReadSuccessAsync<JsonElement>(await SendAsync(
+            HttpMethod.Post, $"/api/client/tournaments/{noCancelId}/registrations", customerToken,
+            new { riotId = "Player#VN4", rankId, preferredRole = "Flex" }));
+        await ReadSuccessAsync<JsonElement>(await SendAsync(
+            HttpMethod.Post, $"/api/admin/tournaments/{noCancelId}/transitions", adminToken,
+            new { toStatus = "RegistrationClosed", expectedVersion = noCancelOpen.GetProperty("version").GetString() }));
+        await ExpectStatus("Customer cannot cancel after registration closes", HttpStatusCode.Conflict,
+            await SendAsync(HttpMethod.Post, $"/api/client/registrations/{noCancelRegistration.GetProperty("id").GetInt32()}/cancel",
+                customerToken, new { expectedVersion = noCancelRegistration.GetProperty("version").GetString(), reason = "Không tham gia" }));
+
+        var freeRegistrationId = createdRegistration.GetProperty("id").GetInt32();
+        var freeCancelPath = $"/api/client/registrations/{freeRegistrationId}/cancel";
+        var freeCancel = new { expectedVersion = createdRegistration.GetProperty("version").GetString(), reason = "Không tham gia được" };
+        var freeKey = Guid.NewGuid().ToString();
+        var freeResult = await ReadSuccessAsync<JsonElement>(await SendAsync(
+            HttpMethod.Post, freeCancelPath, customerToken, freeCancel, freeKey));
+        Check("Free registration can be cancelled without a refund",
+            freeResult.GetProperty("status").GetString() == "Cancelled" && freeResult.GetProperty("feeRefunded").GetDecimal() == 0);
+        var freeReplay = await SendAsync(HttpMethod.Post, freeCancelPath, customerToken, freeCancel, freeKey);
+        Check("Free cancellation retries replay the saved result", freeReplay.StatusCode == HttpStatusCode.OK
+            && freeReplay.Headers.Contains("Idempotency-Replayed"));
+        freeReplay.Dispose();
+        var ownCancelled = await ReadSuccessAsync<JsonElement[]>(await SendAsync(
+            HttpMethod.Get, $"/api/client/tournaments/{tournamentId}/registrations", customerToken));
+        Check("Own cancelled registration remains visible to prevent re-registration",
+            ownCancelled.Length == 1 && ownCancelled[0].GetProperty("status").GetString() == "Cancelled");
+        var otherCustomer = await NewCustomerAsync("0790009001", 0, false);
+        var otherView = await ReadSuccessAsync<JsonElement[]>(await SendAsync(
+            HttpMethod.Get, $"/api/client/tournaments/{tournamentId}/registrations", otherCustomer.Token));
+        Check("Another customer cannot see cancelled registration", otherView.Length == 0);
+        await ExpectStatus("Another customer cannot cancel this registration", HttpStatusCode.NotFound,
+            await SendAsync(HttpMethod.Post, freeCancelPath, otherCustomer.Token, freeCancel));
+        await ExpectStatus("Cannot re-register after cancelling", HttpStatusCode.Conflict,
+            await SendAsync(HttpMethod.Post, $"/api/client/tournaments/{tournamentId}/registrations", customerToken,
+                new { riotId = "Player#VN1", rankId, preferredRole = "Flex" }));
+
         return checks;
 
         async Task CheckPaidRegistrationsAsync()
@@ -313,7 +352,7 @@ internal static class TournamentChecks
             await ExpectStatus("Paid registration rejects stale displayed tournament version", HttpStatusCode.Conflict,
                 await SendAsync(HttpMethod.Post, path, plain.Token,
                     new { riotId = "Player#VN2", rankId, preferredRole = "Flex", expectedVersion = "AAAAAAAAAAA=" }));
-            await ExpectStatus("Session without historical price snapshot cannot spend", HttpStatusCode.Conflict,
+            await ExpectStatus("Legacy session without historical price snapshot blocks paid registration", HttpStatusCode.Conflict,
                 await SendAsync(HttpMethod.Post, path, legacySession.Token, request));
 
             var concurrent = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
@@ -368,6 +407,56 @@ internal static class TournamentChecks
                 (await db.Customers.FindAsync(legacySession.Id))!.WalletBalance == 5000
                 && !await db.WalletTransactions.AnyAsync(row => row.CustomerId == legacySession.Id)
                 && !await db.TournamentRegistrations.AnyAsync(row => row.CustomerId == legacySession.Id));
+
+            var cancelPath = $"/api/client/registrations/{plainRegistration.RegistrationId}/cancel";
+            var cancel = new { expectedVersion = Convert.ToBase64String(plainRegistration.Version), reason = "Không tham gia được" };
+            await ExpectStatus("Another customer cannot cancel a registration", HttpStatusCode.NotFound,
+                await SendAsync(HttpMethod.Post, cancelPath, withSession.Token, cancel));
+            await ExpectStatus("Staff cannot use customer cancellation", HttpStatusCode.Forbidden,
+                await SendAsync(HttpMethod.Post, cancelPath, adminToken, cancel));
+            await ExpectStatus("Cancellation rejects stale registration version", HttpStatusCode.Conflict,
+                await SendAsync(HttpMethod.Post, cancelPath, plain.Token,
+                    new { expectedVersion = "//////////8=", reason = cancel.reason }));
+            var cancelKey = Guid.NewGuid().ToString();
+            var cancellations = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+                SendAsync(HttpMethod.Post, cancelPath, plain.Token, cancel, cancelKey)));
+            try
+            {
+                Check("Concurrent identical cancellations execute once and replay once",
+                    cancellations.All(row => row.StatusCode == HttpStatusCode.OK)
+                    && cancellations.Count(row => row.Headers.Contains("Idempotency-Replayed")) == 1);
+                var bodies = await Task.WhenAll(cancellations.Select(row => row.Content.ReadFromJsonAsync<JsonElement>()));
+                if (!JsonElement.DeepEquals(bodies[0], bodies[1])
+                    || bodies[0].GetProperty("feeRefunded").GetDecimal() != plainRegistration.FeeCharged)
+                    Console.WriteLine($"Cancellation responses: {bodies[0]} / {bodies[1]}");
+                Check("Cancellation replay returns the same saved result", JsonElement.DeepEquals(bodies[0], bodies[1])
+                    && bodies[0].GetProperty("feeRefunded").GetDecimal() == plainRegistration.FeeCharged);
+            }
+            finally { foreach (var response in cancellations) response.Dispose(); }
+            await ExpectStatus("Cancellation key rejects a different payload", HttpStatusCode.Conflict,
+                await SendAsync(HttpMethod.Post, cancelPath, plain.Token,
+                    new { cancel.expectedVersion, reason = "Lý do khác" }, cancelKey));
+            await ExpectStatus("Cancelled registration cannot register again", HttpStatusCode.Conflict,
+                await SendAsync(HttpMethod.Post, path, plain.Token, request));
+            var cancelled = await db.TournamentRegistrations.AsNoTracking().SingleAsync(row => row.RegistrationId == plainRegistration.RegistrationId);
+            var refunds = await db.WalletTransactions.AsNoTracking().Where(row => row.OriginalDebitId == plainLedger.TransactionId).ToListAsync();
+            await db.Entry((await db.Customers.FindAsync(plain.Id))!).ReloadAsync();
+            Check("Cancellation persists one refund and restores the wallet",
+                cancelled.Status == "Cancelled" && cancelled.FeeRefunded == plainRegistration.FeeCharged && cancelled.CancelReason == cancel.reason
+                && refunds.Count == 1 && refunds[0].Amount == plainRegistration.FeeCharged && refunds[0].Type == "TournamentRefund"
+                && (await db.Customers.FindAsync(plain.Id))!.WalletBalance == 5000);
+
+            var paidTournament = await db.Tournaments.SingleAsync(row => row.TournamentId == paidId);
+            paidTournament.FullRefundBeforeUtc = DateTime.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync();
+            var sessionBalance = (await db.Customers.FindAsync(withSession.Id))!.WalletBalance;
+            var lateCancel = await ReadSuccessAsync<JsonElement>(await SendAsync(HttpMethod.Post,
+                $"/api/client/registrations/{paidRegistration.RegistrationId}/cancel", withSession.Token,
+                new { expectedVersion = Convert.ToBase64String(paidRegistration.Version), reason = "Hủy muộn" }));
+            await db.Entry((await db.Customers.FindAsync(withSession.Id))!).ReloadAsync();
+            Check("Cancellation after refund cutoff records no credit", lateCancel.GetProperty("feeRefunded").GetDecimal() == 0
+                && (await db.Customers.FindAsync(withSession.Id))!.WalletBalance == sessionBalance
+                && !await db.WalletTransactions.AnyAsync(row => row.OriginalDebitId == feeLedger.TransactionId));
         }
 
         async Task<(int Id, string Token)> NewCustomerAsync(string phone, decimal balance, bool session, decimal? price = 3600)
@@ -429,7 +518,8 @@ internal static class TournamentChecks
         {
             using var request = new HttpRequestMessage(method, path);
             if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            if (method == HttpMethod.Post && (path == "/api/admin/tournaments" || path.EndsWith("/transitions", StringComparison.Ordinal)))
+            if (method == HttpMethod.Post && (path == "/api/admin/tournaments" || path.EndsWith("/transitions", StringComparison.Ordinal)
+                || path.EndsWith("/cancel", StringComparison.Ordinal)))
                 request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString());
             if (body is not null) request.Content = JsonContent.Create(body);
             return await client.SendAsync(request);

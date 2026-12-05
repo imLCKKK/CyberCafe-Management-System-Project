@@ -23,4 +23,6 @@ public interface ITournamentRepository
     Task<TransitionTournamentResult> TransitionAsync(int employeeId, int tournamentId, string key, TransitionTournamentRequest request, CancellationToken cancellationToken);
     Task<TournamentRegistrationDto> RegisterAsync(
         int tournamentId, int customerId, TournamentRegistrationRequest request, CancellationToken cancellationToken);
+    Task<CancelTournamentRegistrationResult> CancelRegistrationAsync(
+        int registrationId, int customerId, string key, CancelTournamentRegistrationRequest request, CancellationToken cancellationToken);
 }

@@ -177,7 +177,8 @@ var walletOnly = args.Contains("--wallet-only");
 var employeesOnly = args.Contains("--employees-only");
 var gatewayOnly = args.Contains("--gateway-only");
 var settlementOnly = args.Contains("--settlement-only");
-if (new[] { catalogOnly, customerOnly, walletOnly, employeesOnly, gatewayOnly, settlementOnly }.Count(value => value) > 1)
+var tournamentsOnly = args.Contains("--tournaments-only");
+if (new[] { catalogOnly, customerOnly, walletOnly, employeesOnly, gatewayOnly, settlementOnly, tournamentsOnly }.Count(value => value) > 1)
     throw new ArgumentException("Select one focused check mode at a time.");
 if ((walletOnly || gatewayOnly || settlementOnly) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION")))
     throw new ArgumentException("Wallet/gateway persistence checks require AUTH_CHECKS_SQL_CONNECTION.");
@@ -409,6 +410,13 @@ try
         return;
     }
 
+    if (tournamentsOnly)
+    {
+        checks += await TournamentChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
+        Console.WriteLine($"{checks} tournament checks passed ({databaseFixture.Provider}).");
+        return;
+    }
+
     if (args.Contains("--team-preview-checks") || args.Contains("--team-preview-ml-checks"))
     {
         await TeamPreviewChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken,
@@ -416,7 +424,7 @@ try
         return;
     }
 
-    if (!catalogOnly && !customerOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
+    if (employeesOnly || (!catalogOnly && !customerOnly && !walletOnly && !gatewayOnly && !settlementOnly))
     {
         checks += await EmployeeAccessChecks.RunAsync(
             app.Services, client, staffTokens, customer.AccessToken, adminInvariantLockBarrier);
