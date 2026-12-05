@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using CyberManagement.API.Security;
+using CyberManagement.Application.DTOs.Realtime;
+using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Application.DTOs.Tournaments;
 using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.Exceptions;
@@ -147,7 +150,7 @@ public sealed class TournamentsController(ITournamentService tournaments) : Cont
     [Authorize(Policy = ApiPolicies.TeamAssign)]
     public async Task<ActionResult<TeamPlanDto>> PreviewTeams(int tournamentId, [FromBody] TeamPreviewRequest request,
         [FromServices] ITeamPreviewRosterReader reader, [FromServices] ITeamBalancingService balancing,
-        [FromServices] TeamPreviewPlans plans, CancellationToken token)
+        [FromServices] TeamPreviewPlans plans, [FromServices] ITournamentRepository repository, CancellationToken token)
     {
         var employee = GetEmployeeId();
         await tournaments.RequireActiveEmployeeAsync(employee, token);
@@ -161,6 +164,16 @@ public sealed class TournamentsController(ITournamentService tournaments) : Cont
             "ML" => "ml", "Balanced" => TeamBalanceVersions.Baseline,
             _ => throw new TeamBalanceException("ValidationError", "Strategy phải là ML hoặc Balanced.")
         };
+        var saved = await repository.ReadConfirmedTeamsAsync(tournamentId, token);
+        if (saved != null)
+        {
+            var source = saved.Proposal;
+            var savedTeams = saved.Teams.Select(t => new TeamPreviewTeam(t.Name, (double?)t.AvgSkillScore,
+                t.Members.Select(m => new TeamPreviewMember(m.RegistrationId, m.DisplayName, m.SkillScore, m.RankName, m.AssignedRole)).ToArray())).ToArray();
+            return Ok(new TeamPlanDto(saved.Version, source?.RosterVersion, source?.ProposalId, null, null,
+                saved.Teams.FirstOrDefault()?.ModelSource, source?.ModelVersion, source?.BaselineVersion, savedTeams, [],
+                source?.Quality.RankMeanGap, source?.Quality, source?.Warnings ?? ["LEGACY_PLAN_METADATA_UNAVAILABLE"]));
+        }
         var roster = await reader.ReadAsync(tournamentId, strategy, request.ExpectedVersion, token);
         var proposal = balancing.Propose(roster.Input);
         var current = await reader.ReadAsync(tournamentId, strategy, request.ExpectedVersion, token);
@@ -184,6 +197,49 @@ public sealed class TournamentsController(ITournamentService tournaments) : Cont
         return Ok(new TeamPlanDto(request.ExpectedVersion, proposal.RosterVersion, proposal.ProposalId, planToken, expiry,
             request.Strategy, proposal.ModelVersion, proposal.BaselineVersion, teams, [], proposal.Quality.RankMeanGap,
             proposal.Quality, proposal.Warnings));
+    }
+
+    [HttpPost("admin/tournaments/{tournamentId:int}/teams")]
+    [Authorize(Policy = ApiPolicies.TeamAssign)]
+    public async Task<ActionResult<TeamPageDto>> ConfirmTeams(int tournamentId, [FromBody] ConfirmTeamsRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string key, [FromServices] ITournamentRepository repository,
+        [FromServices] TeamPreviewPlans plans, [FromServices] IRealtimePublisher events, CancellationToken token)
+    {
+        var version = new byte[8];
+        if (tournamentId <= 0 || request.PlanToken == Guid.Empty || key == null || !Regex.IsMatch(key, @"\A[A-Za-z0-9._:-]{8,100}\z")
+            || request.ExpectedVersion is not { Length: 12 } ||
+            !Convert.TryFromBase64String(request.ExpectedVersion, version, out var length) || length != 8 ||
+            Convert.ToBase64String(version) != request.ExpectedVersion || request.Teams is not { Length: > 0 }
+            || request.Teams.Any(t => t is null || string.IsNullOrWhiteSpace(t.TeamName) || t.TeamName.Trim().Length > 100
+                || t.Members is not { Length: > 0 } || t.Members.Any(m => m is null || m.RegistrationId <= 0)))
+            throw new TeamBalanceException("ValidationError", "Thiếu token, phiên bản, khóa gửi lại hoặc thông tin đội hợp lệ.");
+        if (request.Teams.SelectMany(t => t.Members).Any(m => m.AssignedRole is { } role && !TeamBalanceValidation.Roles.Contains(role)))
+            throw new TeamBalanceException("ValidationError", "Vai trò được gửi không thuộc danh sách vai trò hỗ trợ.");
+        var employee = GetEmployeeId();
+        var result = await repository.ConfirmTeamsAsync(tournamentId, employee, key, request,
+            plans.Find(request.PlanToken, employee, tournamentId), token);
+        if (result.Replayed)
+        {
+            Response.Headers["Idempotency-Replayed"] = "true";
+            return Ok(result.Page);
+        }
+        plans.Consume(request.PlanToken);
+        await events.PublishTournamentChangedAsync(new(Guid.NewGuid(), RealtimeEvent.TournamentChanged, tournamentId, DateTimeOffset.UtcNow), CancellationToken.None);
+        return CreatedAtAction(nameof(GetTeams), new { tournamentId }, result.Page);
+    }
+
+    [HttpGet("admin/tournaments/{tournamentId:int}/teams")]
+    [Authorize(Policy = ApiPolicies.TournamentView)]
+    public async Task<ActionResult<TeamPageDto>> GetTeams(int tournamentId, [FromServices] ITournamentRepository repository,
+        CancellationToken token, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    {
+        await tournaments.RequireActiveEmployeeAsync(GetEmployeeId(), token);
+        if (page < 1 || pageSize is < 1 or > 100)
+            throw new TeamBalanceException("ValidationError", "Trang hoặc số đội mỗi trang không hợp lệ.");
+        var saved = await repository.ReadConfirmedTeamsAsync(tournamentId, token);
+        var teams = saved?.Teams ?? [];
+        var start = (int)Math.Min((long)(page - 1) * pageSize, teams.Length);
+        return Ok(new TeamPageDto(teams.Skip(start).Take(pageSize).ToArray(), page, pageSize, teams.Length));
     }
 
     private int GetOwnCustomerId()

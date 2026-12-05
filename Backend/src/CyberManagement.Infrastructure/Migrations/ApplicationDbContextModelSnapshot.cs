@@ -1794,6 +1794,9 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("TournamentId"));
 
+                    b.Property<string>("PlanSnapshot")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("CreateRequestFingerprint")
                         .HasMaxLength(64)
                         .IsUnicode(false)

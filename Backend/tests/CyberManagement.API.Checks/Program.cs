@@ -135,9 +135,9 @@ if (args.Contains("--zalopay-probe-host"))
     return;
 }
 
-if (args.Contains("--realtime-host", StringComparer.Ordinal))
+if (args.Contains("--realtime-host", StringComparer.Ordinal) || args.Contains("--team-demo-host", StringComparer.Ordinal))
 {
-    await RealtimeIntegrationHost.RunAsync();
+    await RealtimeIntegrationHost.RunAsync(args.Contains("--team-demo-host", StringComparer.Ordinal));
     return;
 }
 

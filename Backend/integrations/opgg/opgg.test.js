@@ -84,10 +84,11 @@ test('full adapter flow discovers read-only action, caches results, deduplicates
     }
     return new Response(html());
   } });
-  const [a, b] = await Promise.all([service.get('Player#VN1'), service.get('Player#VN1')]);
-  assert.deepEqual(a, b);
+  const [a, b] = await Promise.all([service.get('Player#VN1'), service.get('player#vn1')]);
+  assert.deepEqual(b, { ...a, riotId: 'player#vn1' });
   assert.equal(calls.length, 3);
-  await service.get('Player#VN1'); assert.equal(calls.length, 3);
+  assert.equal((await service.get('PLAYER#VN1')).fetchedAt, a.fetchedAt);
+  assert.equal(calls.length, 3);
   now += 600001;
   await service.get('Player#VN1'); assert.equal(calls.length, 5, 'reuse action for unchanged asset version');
 });
@@ -100,6 +101,96 @@ test('upstream denial is surfaced and briefly cached; no authentication bypass o
   assert.equal(calls, 1);
   await assert.rejects(service.get('https://evil.example'), { status: 400 });
   assert.equal(calls, 1);
+});
+
+test('temporary profile failure retries once within the lookup, then caches the error for 30 seconds', async () => {
+  let now = 0, calls = 0;
+  const service = createOpggService({ clock: () => now, fetcher: async () => {
+    calls++;
+    return new Response(null, { status: 503 });
+  } });
+  for (const id of ['Player#VN1', 'PLAYER#vn1']) await assert.rejects(service.get(id), { status: 502 });
+  assert.equal(calls, 2);
+  now = 30000;
+  await assert.rejects(service.get('Player#VN1'), { status: 502 });
+  assert.equal(calls, 4);
+});
+
+test('provider cooldown and rate limit never trigger an automatic retry', async () => {
+  for (const status of [429, 503]) {
+    let calls = 0;
+    const service = createOpggService({ fetcher: async () => {
+      calls++;
+      return new Response(null, { status, headers: { 'Retry-After': '60' } });
+    } });
+    await assert.rejects(service.get('Player#VN1'), { status: status === 429 ? 429 : 502 });
+    assert.equal(calls, 1);
+  }
+});
+
+test('a 120-second provider cooldown survives the ordinary error TTL and casing changes', async () => {
+  const start = Date.UTC(2026, 11, 3, 12);
+  for (const header of ['120', new Date(start + 120000).toUTCString(), 'Thu Dec  3 12:02:00 2026']) {
+    let now = start;
+    const calls = [];
+    const service = createOpggService({ clock: () => now, fetcher: async () => {
+      calls.push(now - start);
+      return new Response(null, { status: 429, headers: { 'Retry-After': header } });
+    } });
+    const middleware = createStatsMiddleware(service);
+    async function refresh(id) {
+      const headers = {};
+      const res = { setHeader: (name, value) => { headers[name] = value; }, end() {} };
+      await middleware({ url: '/api/valorant/opgg/stats?' + new URLSearchParams({ riotId: id }), method: 'GET' },
+        res, () => assert.fail());
+      assert.equal(res.statusCode, 429);
+      return Date.parse(headers['Retry-After']);
+    }
+    assert.equal(await refresh('Player#VN1'), start + 120000);
+    now = start + 31000;
+    assert.equal(await refresh('player#vn1'), start + 120000);
+    now = start + 119999;
+    assert.equal(await refresh('PLAYER#VN1'), start + 120000);
+    assert.deepEqual(calls, [0]);
+    now = start + 120000;
+    await refresh('Player#VN1');
+    assert.deepEqual(calls, [0, 120000]);
+  }
+});
+
+test('missing or invalid provider Retry-After falls back to a 60-second cooldown', async () => {
+  for (const headers of [{}, { 'Retry-After': 'invalid' }, { 'Retry-After': 'Jan 1' }]) {
+    let now = 0, calls = 0;
+    const service = createOpggService({ clock: () => now, fetcher: async () => {
+      calls++;
+      return new Response(null, { status: 429, headers });
+    } });
+    await assert.rejects(service.get('Player#VN1'), { status: 429, retryAt: 60000 });
+    now = 59999;
+    await assert.rejects(service.get('Player#VN1'), { status: 429, retryAt: 60000 });
+    assert.equal(calls, 1);
+    now = 60000;
+    await assert.rejects(service.get('Player#VN1'), { status: 429, retryAt: 120000 });
+    assert.equal(calls, 2);
+  }
+});
+
+test('filling the bounded cache does not evict an active provider cooldown', async () => {
+  let now = 0, calls = 0;
+  const service = createOpggService({ clock: () => now, fetcher: async () => {
+    calls++;
+    return new Response(null, { status: 429, headers: { 'Retry-After': '600' } });
+  } });
+  for (let i = 0; i < 200; i++) {
+    now = Math.floor(i / 30) * 60000;
+    await assert.rejects(service.get(`Player${i}#VN1`), { status: 429 });
+  }
+  await assert.rejects(service.get('Other#VN1'), { status: 429, retryAt: 600000 });
+  await assert.rejects(service.get('player0#vn1'), { status: 429, retryAt: 600000 });
+  assert.equal(calls, 200);
+  now = 600000;
+  await assert.rejects(service.get('Player0#VN1'), { status: 429, retryAt: 1200000 });
+  assert.equal(calls, 201);
 });
 
 test('HTTP handler returns normalized JSON, validation errors, and disallows mutation methods', async () => {

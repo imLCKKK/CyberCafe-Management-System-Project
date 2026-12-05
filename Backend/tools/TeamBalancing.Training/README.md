@@ -124,17 +124,22 @@ HTTP 200 trả `teams[].members[].registrationId`, tên khách, tier/rank OP.GG,
 vai trò, `scoreSpread`, `quality`, `warnings`, nguồn/version model hoặc baseline,
 `version`, `rosterVersion`, `proposalId`, `expiresAtUtc` và `planToken`.
 Token trong cache một API instance có hiệu lực 10 phút và gắn với nhân viên, giải,
-input và proposal. Mỗi lượt preview cấp token mới. Confirm thuộc luồng lưu đội riêng.
+input và proposal. Mỗi lượt preview mới cấp token riêng. SCRUM-40 nối POST xác nhận
+và GET đọc đội tại `/api/admin/tournaments/{id}/teams`. UI chỉ gọi Balanced khi
+người dùng chọn dự phòng. SQL giữ input/output và phiên bản trong
+`Tournaments.PlanSnapshot`; biên nhận gửi lại nằm trong `AuditLogs`.
 
 Server đọc roster nhất quán, kiểm tra phí/tài khoản/snapshot, suy luận ngoài transaction
 và đọc lại để phát hiện version hoặc roster đã đổi. 400 báo request sai, 403 thiếu quyền,
 409 báo lỗi version/roster/trạng thái, 422 báo lỗi stats hoặc vai trò.
-Đọc `code` và `detail` trong ProblemDetails của các lỗi nghiệp vụ. Schema hiện tại chưa
-lưu PlanSnapshot của đội đã chốt nên endpoint trả 409 `TeamsAlreadyFormed` cho trường hợp này.
+Đọc `code` và `detail` trong ProblemDetails của các lỗi nghiệp vụ. Với đội đã chốt,
+preview trả lại đội cùng metadata gốc và `planToken: null`. Đội cũ thiếu snapshot
+trả cảnh báo `LEGACY_PLAN_METADATA_UNAVAILABLE`. POST với khóa mới sau khi chốt
+trả `TeamsAlreadyFormed`; cùng khóa và payload trả lại biên nhận đã lưu.
 Policy hoàn phí trong hash dùng mặc định contract (RegistrationEnd, 0%) theo schema hiện có.
 
 Chạy HTTP checks với `dotnet run --project Backend/tests/CyberManagement.API.Checks -- --team-preview-checks`
-và `--team-preview-ml-checks`. Mode thứ hai đăng ký scorer huấn luyện bằng dữ liệu kiểm thử
+hoặc dùng cờ `--team-preview-ml-checks`. Chế độ thứ hai đăng ký scorer huấn luyện bằng dữ liệu kiểm thử
 trong test host. Cấu hình `AUTH_CHECKS_SQL_CONNECTION` trên SQL Server thử để harness
 tạo, kiểm tra rồi dọn database dùng riêng.
 
@@ -235,3 +240,13 @@ suite chỉ là artifact kiểm thử. Chưa có kết quả AUC/Brier thực t�
 chưa xác minh người chơi mới, map/agent/party, độ cân bằng thực tế hay benchmark
 toàn luồng trên người chơi thực tế. Bộ preview checks đo p95 trên 100 lượt suy luận
 sau khi load model với roster sinh và ghi các mẫu thời gian riêng với độ trễ HTTP/SQL.
+
+## Demo luồng xác nhận và xem lại
+
+Với `AUTH_CHECKS_SQL_CONNECTION` trỏ tới SQL Server có quyền tạo cơ sở dữ liệu thử,
+chạy `node frontend/tests/run-tournament-teams-sql.mjs` tại gốc repo. Runner mở
+hai trình duyệt với tài khoản Admin và Manager, dùng chung API/SQL thử. Admin đi qua
+lỗi model rồi chọn `rank-snake-v1`; Manager nhận cập nhật SignalR. Cả hai kiểm tra
+đội sau khi tải lại. Ảnh và kết quả ở `.tools/frontend-retest/`.
+Roster sinh chỉ dùng trong host kiểm thử. Demo LAN hai máy cần chạy ứng dụng qua
+cùng API/SQL và kiểm tra lại thao tác giữa hai máy vật lý.

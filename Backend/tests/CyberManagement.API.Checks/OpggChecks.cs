@@ -12,15 +12,18 @@ internal sealed class OpggCheckTransport : DelegatingHandler
 {
     // A null status is the only mode that contacts the real local adapter.
     public int? FixtureStatus { get; set; } = 502;
+    public RetryConditionHeaderValue? RetryAfter { get; set; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
         if (FixtureStatus is not int status) return base.SendAsync(request, token);
         var body = status == 200
             ? """{"provenance":{"origin":"fixture","snapshotId":"00000000-0000-0000-0000-000000000001","capturedAtUtc":"2026-11-10T00:00:00.000Z"},"stats":{"source":"opgg","queue":"competitive"}}"""
             : """{"message":"OP.GG fixture error"}""";
-        return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) {
+        var response = new HttpResponseMessage((HttpStatusCode)status) {
             Content = new StringContent(body, Encoding.UTF8, status == 200 ? "application/vnd.opgg.capture+json" : "application/json")
-        });
+        };
+        response.Headers.RetryAfter = RetryAfter;
+        return Task.FromResult(response);
     }
 }
 
@@ -67,7 +70,10 @@ internal static class OpggChecks
             using var result = await client.SendAsync(request);
             var content = await result.Content.ReadAsStringAsync();
             if ((int)result.StatusCode != expected) throw new Exception($"{path}: expected {expected}, got {(int)result.StatusCode}: {content}");
-            if (expected == 429 && result.Headers.RetryAfter == null) throw new Exception("Missing retry interval");
+            if (transport.RetryAfter is { } retry && !retry.Equals(result.Headers.RetryAfter))
+                throw new Exception("API changed the adapter's Retry-After deadline");
+            if (expected == 429 && transport.RetryAfter is null && result.Headers.RetryAfter?.Delta != TimeSpan.FromSeconds(60))
+                throw new Exception("Missing default retry interval");
             return content.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(content);
         }
         var own = Refresh("client", registrationId);
@@ -82,6 +88,14 @@ internal static class OpggChecks
             var result = await Call(own, customer, status, empty);
             if (result.GetProperty("message").GetString() != "OP.GG fixture error") throw new Exception("Lost provider error");
         }
+        transport.FixtureStatus = 429;
+        transport.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120));
+        await Call(own, customer, 429, empty);
+        transport.RetryAfter = new RetryConditionHeaderValue(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 120));
+        await Call(admin, staff["Admin"], 429, empty);
+        transport.FixtureStatus = 502;
+        await Call(own, customer, 502, empty);
+        transport.RetryAfter = null;
         transport.FixtureStatus = 200;
         await Call(own, customer, 502, empty);
         var initial = await Call(List("client"), customer, 200);
