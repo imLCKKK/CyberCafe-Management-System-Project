@@ -42,7 +42,8 @@ namespace CyberManagement.Infrastructure.Repositories
                     x.EndDate,
                     x.TotalUsageLimit,
                     x.PerCustomerUsageLimit,
-                    x.IsActive))
+                    x.IsActive,
+                    Convert.ToBase64String(x.Version)))
                 .ToListAsync(cancellationToken);
         }
 

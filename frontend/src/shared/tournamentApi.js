@@ -47,10 +47,33 @@ export function tournamentTransitionKey(employeeId, tournamentId, request, stora
   return tournamentIntentKey('transition', employeeId, { tournamentId, ...request }, storage);
 }
 
+export async function tournamentCancellationKey(customerId, registrationId, request, storage = globalThis.localStorage) {
+  const normalizedId = typeof customerId === 'string' && /^\d+$/.test(customerId)
+    ? Number(customerId) : customerId;
+  if (!Number.isSafeInteger(normalizedId) || normalizedId <= 0) throw new Error('Không xác định được khách hàng.');
+  const fingerprint = await globalThis.crypto.subtle.digest('SHA-256',
+    new TextEncoder().encode(JSON.stringify({ registrationId, ...request })));
+  const digest = Array.from(new Uint8Array(fingerprint), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const storageKey = `cybermanagement.tournament-cancel-registration.v1:${normalizedId}:${digest}`;
+  let key;
+  try {
+    key = storage.getItem(storageKey);
+    if (!key) {
+      key = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),
+        (byte) => byte.toString(16).padStart(2, '0')).join('');
+      storage.setItem(storageKey, key);
+    }
+  } catch {
+    throw new Error('Không thể lưu khóa gửi lại. Chưa gửi yêu cầu.');
+  }
+  return { key, storageKey };
+}
+
 function tournamentIntentKey(operation, employeeId, request, storage) {
   const normalizedId = typeof employeeId === 'string' && /^\d+$/.test(employeeId)
     ? Number(employeeId) : employeeId;
-  if (!Number.isSafeInteger(normalizedId) || normalizedId <= 0) throw new Error('Không xác định được nhân viên tạo giải.');
+  if (!Number.isSafeInteger(normalizedId) || normalizedId <= 0) throw new Error(
+    operation === 'cancel-registration' ? 'Không xác định được khách hàng.' : 'Không xác định được nhân viên tạo giải.');
   const storageKey = `cybermanagement.tournament-${operation}.v1:${normalizedId}:${JSON.stringify(request)}`;
   let key;
   try {
@@ -61,7 +84,7 @@ function tournamentIntentKey(operation, employeeId, request, storage) {
       storage.setItem(storageKey, key);
     }
   } catch {
-    throw new Error('Không thể lưu khóa gửi lại. Chưa gửi yêu cầu tạo giải.');
+    throw new Error('Không thể lưu khóa gửi lại. Chưa gửi yêu cầu.');
   }
   return { key, storageKey };
 }
@@ -81,6 +104,11 @@ export const transitionTournament = (tournamentId, request, key) =>
 export const registerTournament = (tournamentId, request) =>
   apiRequest(`/client/tournaments/${tournamentId}/registrations`, {
     method: 'POST', body: request,
+  });
+
+export const cancelTournamentRegistration = (registrationId, request, key) =>
+  apiRequest(`/client/registrations/${registrationId}/cancel`, {
+    method: 'POST', headers: { 'Idempotency-Key': key }, body: request,
   });
 
 export async function refreshRegistrationStats(audience, tournamentId, registrationId, signal) {

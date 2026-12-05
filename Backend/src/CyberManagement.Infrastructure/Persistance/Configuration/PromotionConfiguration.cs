@@ -23,5 +23,6 @@ public class PromotionConfiguration : IEntityTypeConfiguration<Promotion>
         builder.Property(x => x.DiscountValue).HasPrecision(18, 2);
         builder.Property(x => x.MinOrderAmount).HasPrecision(18, 0);
         builder.Property(x => x.MaxDiscountAmount).HasPrecision(18, 0);
+        builder.Property(x => x.Version).IsRowVersion();
     }
 }

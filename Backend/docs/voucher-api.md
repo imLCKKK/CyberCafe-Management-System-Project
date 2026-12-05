@@ -1,7 +1,9 @@
 # Voucher API — SCRUM-32
 
 Rule chung: [contract kho/chứng từ/voucher](../../docs/contracts/inventory-invoice-voucher.md#4-quy-tắc-voucher).
-Không thêm migration: dùng Promotions, PromotionUsages và snapshot Order/OrderDetail hiện có.
+Dùng Promotions, PromotionUsages và snapshot Order/OrderDetail hiện có; migration
+`AddPromotionConcurrencyVersion` bổ sung rowversion trên Promotions để tránh ghi đè
+thay đổi voucher của nhân viên khác.
 
 ## UI quản trị — SCRUM-19 / S2-D-3
 
@@ -21,6 +23,10 @@ Không gửi rule, tên khách hoặc dữ liệu lượt dùng trong event. Kh�
 không có quyền xem không nhận event này. Request thất bại không phát event.
 UI refetch khi nhận event và khi kết nối/reconnect; bộ lọc và nội dung form đang
 nhập được giữ. Thông báo best effort dùng publisher chung; chưa có outbox.
+GET/list và các phản hồi ghi trả `version` Base64. PUT sửa voucher và bật/tắt
+phải gửi `expectedVersion` đang hiển thị; version cũ trả 409 và không ghi đè
+thay đổi của yêu cầu mới hơn. Sau 409, người dùng tải lại dữ liệu mới nhất trước
+khi chỉnh sửa và gửi lại.
 
 ## Endpoint và quyền
 
@@ -37,7 +43,7 @@ Admin/Manager quản lý; Cashier chỉ đọc theo catalog hiện tại. Waiter
 Role tùy chỉnh quyết định theo permission. Controller kiểm tra thêm `Employee.IsActive` và quyền hiện tại trực tiếp trong SQL trên từng request, nên nhân viên bị khóa hoặc bị thu quyền nhận `403` ngay và không phát sự kiện `PromotionChanged`. Không có DELETE; tắt voucher để giữ lịch sử.
 400: dữ liệu sai; 401: chưa đăng nhập; 403: thiếu quyền; 404: không có voucher/món; 409: mã trùng hoặc không đủ điều kiện.
 
-Body tạo/sửa (PUT gửi đủ trường; null là không đặt giới hạn tương ứng):
+Body tạo (POST; null là không đặt giới hạn tương ứng):
 
 ```json
 {
@@ -51,7 +57,8 @@ Body tạo/sửa (PUT gửi đủ trường; null là không đặt giới hạn
 }
 ```
 
-Body bật/tắt: `{ "isActive": false }`.
+PUT sửa gửi đủ trường như POST và thêm `expectedVersion` từ response GET/gần nhất.
+Body bật/tắt: `{ "isActive": false, "expectedVersion": "AAAAAAAAB9E=" }`.
 Preview (thay productId bằng món thật):
 
 ```json

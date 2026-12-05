@@ -23,5 +23,7 @@ public class Promotion
 
     public bool IsActive { get; set; } = true;
 
+    public byte[] Version { get; set; } = [];
+
     public ICollection<Invoice> Invoices { get; set; } = new List<Invoice>();
 }

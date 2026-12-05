@@ -21,13 +21,43 @@ trả 400. Vai trò hợp lệ nhưng khác đề xuất trả 409. Đổi tên 
 GET phân trang theo thứ tự nhóm A/B của đề xuất gốc. Preview giải đã chốt trả bản lưu.
 Các route chỉnh tay, xóa đội và đội của khách thuộc phạm vi lifecycle của S3-D-1.
 
+**S3-D-1, triển khai một phần:** API hỗ trợ chuyển `TeamsAssigned` → `InProgress`
+sau khi kiểm tra toàn bộ đăng ký `Registered` nằm đúng một lần trong ít nhất hai đội
+đủ người, và `InProgress` → `Completed`. Staff có thể bắt đầu sớm; không mở
+đăng ký bản nháp sau hạn. Hai chuyển trạng thái dùng version và idempotency như
+chuyển trạng thái hiện có.
+
+Khách có thể gọi `POST /api/client/registrations/{registrationId}/cancel` với
+`expectedVersion`, `reason` và `Idempotency-Key`. Chỉ đăng ký của chính khách
+trong giải `RegistrationOpen` chưa chia đội được hủy; không được đăng ký lại.
+Server lưu phiên bản đăng ký, lý do và số hoàn; phí mặc định hoàn 100% trước
+`fullRefundBeforeUtc`, sau đó 0%. Mốc mặc định khởi tạo theo hạn đăng ký; khi
+chưa có đăng ký, sửa giải cập nhật mốc theo hạn mới. Migration backfill theo hạn
+đang lưu. Lịch sử phí thiếu hoặc
+không khớp ledger bị chặn để đối soát. Biên nhận và hoàn ví cùng transaction;
+retry cùng key/payload trả kết quả gốc. Danh sách client vẫn hiển thị đăng ký
+đã hủy của chính khách. Chưa triển khai hủy giải, hủy bởi nhân viên hoặc cấu hình
+chính sách hoàn tùy biến; các phần đó vẫn thuộc mục tiêu bên dưới.
+
 **Cập nhật triển khai S2-D-2 (15/11/2026):** Đăng ký có phí qua Wallet đã được nối vào API và UI. Khi có phiên hợp lệ, server quyết toán phí phiên trước rồi trừ phí giải, lưu snapshot phí và liên kết ledger trong cùng transaction; thiếu tiền hoặc dữ liệu phiên không đủ để đối soát trả lỗi và rollback. Phí 0 không tạo ledger. Team, hủy đăng ký/hoàn phí, export và lưu snapshot OP.GG vẫn ngoài phạm vi triển khai này.
 
 Các endpoint giải đấu phía nhân viên kiểm tra `IsActive` từ DB; các thao tác ghi kiểm tra trong transaction. Tạo giải yêu cầu `Idempotency-Key`, lưu fingerprint theo nhân viên và replay 200 với header `Idempotency-Replayed`; sửa giải yêu cầu `expectedVersion` từ DTO và trả 409 khi version cũ. Chuyển trạng thái yêu cầu cả key và `expectedVersion`: cùng nhân viên, giải, key và nội dung replay kết quả ban đầu kèm header `Idempotency-Replayed: true`, kể cả khi giải đã chuyển tiếp; key cũ với nội dung khác hoặc key mới với version cũ trả 409. UI đọc lại trạng thái hiện tại sau mỗi thành công, không coi response replay là trạng thái mới nhất. Dữ liệu retry lưu bền vững ở bảng `TournamentTransitions`; rollback migration bị chặn khi đã có biên nhận. Đăng ký có phí yêu cầu `expectedVersion` từ giải đang hiển thị; đăng ký miễn phí có thể bỏ qua trường này, nhưng nếu gửi thì cũng kiểm tra version. Đăng ký trùng trả 409, không thu lại. Event ví và đăng ký phát sau commit.
 
 Migration `AddTournamentWalletSettlement` thêm `FeeCharged`, `ChargeTransactionId` và `GamingSession.PricePerHourSnapshot` nullable; hàng lịch sử giữ null, không tự suy giá cũ. Writer dùng `OperationKey` duy nhất `TournamentFee:{registrationId}`. Điểm quyết toán trước debit cần phiên Active có snapshot giá hợp lệ; các phiên lịch sử thiếu snapshot hoặc trạng thái không nhất quán bị chặn để đối soát. Đây không phải triển khai mở/đóng phiên hay worker hết tiền của S2-P-1: module phiên phải lưu snapshot lúc mở và dùng cùng khóa/transaction; các hành vi worker, restart và hóa đơn kết thúc chưa được xác minh bởi thay đổi này.
 
-**Trạng thái:** bản hợp đồng cập nhật theo review Trưởng nhóm, chưa phải API đang chạy. Các phương án ở Phụ lục A là lựa chọn thiết kế để triển khai; xác nhận liên module của Minh/Phúc và duyệt cuối của Trưởng nhóm được ghi riêng, không suy diễn từ việc cập nhật tài liệu.
+**Trạng thái baseline hợp đồng:** các phương án ở Phụ lục A là lựa chọn thiết kế;
+xác nhận liên module của Minh/Phúc và duyệt cuối của Trưởng nhóm được ghi riêng,
+không suy diễn từ việc cập nhật tài liệu.
+
+**Cập nhật kiểm thử worktree (05/12/2026):** API tạo giải khởi tạo mốc hoàn đầy
+đủ theo hạn đăng ký; API hủy đăng ký lưu biên nhận/hoàn ví nguyên tử và replay
+cùng key trả kết quả đã lưu. SQL Server fixture đạt 347 kiểm tra giải/đăng ký/
+hủy; fixture đề xuất/xác nhận đội đạt 56 kiểm tra, gồm lưu model version và
+input snapshot. Ma trận nhân viên/auth đạt 494 kiểm tra; khách hàng cross-account
+đạt 331 kiểm tra. Đây là kiểm tra fixture trên một máy: chưa xác minh model/dataset
+triển khai thật hoặc đồng bộ trên hai máy LAN. Hủy toàn giải và hủy đăng ký bởi
+nhân viên vẫn chưa được triển khai; refund sau cutoff hiện là 0% theo policy đang
+ghi trong contract. Đây chưa phải nghiệm thu cuối của Trưởng nhóm.
 
 **Cập nhật triển khai SCRUM-17 (17/11/2026):** Route nhân viên hiện hành là
 `/api/employees` (bảng thiết kế mục 3 vẫn giữ route đích).

@@ -140,10 +140,11 @@ internal static class VoucherChecks
                 var created = await Create(Body("EVENTCHECK"));
                 await Changed(created.Id);
                 await ExpectHttp("Update emits after commit", HttpStatusCode.OK, HttpMethod.Put,
-                    route + "/" + created.Id, admin, Body(created.Code) with { Name = "Event saved" });
+                    route + "/" + created.Id, admin, Body(created.Code) with { Name = "Event saved", ExpectedVersion = created.Version });
                 await Changed(created.Id);
                 await ExpectHttp("Toggle emits after commit", HttpStatusCode.OK, HttpMethod.Put,
-                    route + "/" + created.Id + "/status", admin, new { isActive = false });
+                    route + "/" + created.Id + "/status", admin,
+                    new { isActive = false, expectedVersion = await VersionFor(created.Id) });
                 await Changed(created.Id);
                 await using (var scope = app.Services.CreateAsyncScope())
                     Check("Toggle persisted in fresh DbContext",
@@ -153,7 +154,8 @@ internal static class VoucherChecks
                 await ExpectHttp("Invalid input emits no event", HttpStatusCode.BadRequest,
                     HttpMethod.Post, route, admin, Body("INVALIDEVENT") with { DiscountValue = 101 });
                 await ExpectHttp("Forbidden write emits no event", HttpStatusCode.Forbidden,
-                    HttpMethod.Put, route + "/" + created.Id + "/status", tokens["cashier01"], new { isActive = true });
+                    HttpMethod.Put, route + "/" + created.Id + "/status", tokens["cashier01"],
+                    new { isActive = true, expectedVersion = await VersionFor(created.Id) });
                 await Quiet(adminPeer, RealtimeAccountType.Staff, employeeId);
                 var cashierId = int.Parse(new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(tokens["cashier01"]).Subject);
                 var waiterId = int.Parse(new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(tokens["waiter01"]).Subject);
@@ -207,14 +209,35 @@ internal static class VoucherChecks
             await ExpectHttp("Missing voucher", HttpStatusCode.NotFound, HttpMethod.Get, route + "/2147483647", admin);
             await ExpectHttp("Invalid voucher ID", HttpStatusCode.BadRequest, HttpMethod.Get, route + "/0", admin);
             await ExpectHttp("Manager updates", HttpStatusCode.OK, HttpMethod.Put, route + "/" + voucher.Id,
-                tokens["manager01"], Body(voucher.Code) with { Name = "Updated voucher" });
+                tokens["manager01"], Body(voucher.Code) with { Name = "Updated voucher", ExpectedVersion = voucher.Version });
             foreach (var user in new[] { "cashier01", "waiter01", "tech01" })
             {
-                await ExpectHttp(user + " cannot update", HttpStatusCode.Forbidden, HttpMethod.Put, route + "/" + voucher.Id, tokens[user], Body(voucher.Code));
-                await ExpectHttp(user + " cannot toggle", HttpStatusCode.Forbidden, HttpMethod.Put, route + "/" + voucher.Id + "/status", tokens[user], new { isActive = false });
+                await ExpectHttp(user + " cannot update", HttpStatusCode.Forbidden, HttpMethod.Put, route + "/" + voucher.Id,
+                    tokens[user], Body(voucher.Code) with { ExpectedVersion = await VersionFor(voucher.Id) });
+                await ExpectHttp(user + " cannot toggle", HttpStatusCode.Forbidden, HttpMethod.Put, route + "/" + voucher.Id + "/status",
+                    tokens[user], new { isActive = false, expectedVersion = await VersionFor(voucher.Id) });
             }
             await ExpectHttp("Missing status", HttpStatusCode.BadRequest, HttpMethod.Put, route + "/" + voucher.Id + "/status", admin, new { });
+            await ExpectHttp("Update requires a version", HttpStatusCode.BadRequest, HttpMethod.Put, route + "/" + voucher.Id,
+                admin, Body(voucher.Code) with { ExpectedVersion = null });
+            await ExpectHttp("Status update requires a version", HttpStatusCode.BadRequest, HttpMethod.Put,
+                route + "/" + voucher.Id + "/status", admin, new { isActive = false, expectedVersion = "" });
             await ExpectHttp("Hard delete absent", HttpStatusCode.MethodNotAllowed, HttpMethod.Delete, route + "/" + voucher.Id, admin);
+
+            var versionRace = await Create(Body("VERSIONRACE"));
+            var staleVersion = versionRace.Version;
+            var raceWrites = await Task.WhenAll(
+                Send(HttpMethod.Put, route + "/" + versionRace.Id, admin,
+                    Body(versionRace.Code) with { Name = "Concurrent update", ExpectedVersion = staleVersion }),
+                Send(HttpMethod.Put, route + "/" + versionRace.Id + "/status", admin,
+                    new { isActive = false, expectedVersion = staleVersion }));
+            try
+            {
+                Check("Concurrent voucher edits with one displayed version yield one success and one conflict",
+                    raceWrites.Count(x => x.StatusCode == HttpStatusCode.OK) == 1
+                    && raceWrites.Count(x => x.StatusCode == HttpStatusCode.Conflict) == 1);
+            }
+            finally { foreach (var response in raceWrites) response.Dispose(); }
 
             var previewBody = new PreviewVoucherRequest { Code = voucher.Code, Items = [new() { ProductId = productId, Quantity = 2 }] };
             const string previewRoute = "/api/client/vouchers/preview";
@@ -243,9 +266,11 @@ internal static class VoucherChecks
             var threshold = await Create(Body("MINIMUM") with { MinOrderAmount = 300000 });
             foreach (var code in new[] { expired.Code, future.Code, threshold.Code })
                 await ExpectHttp("Unavailable " + code, HttpStatusCode.Conflict, HttpMethod.Post, previewRoute, customerToken, previewBody with { Code = code });
-            await ExpectHttp("Toggle off", HttpStatusCode.OK, HttpMethod.Put, route + "/" + voucher.Id + "/status", admin, new { isActive = false });
+            await ExpectHttp("Toggle off", HttpStatusCode.OK, HttpMethod.Put, route + "/" + voucher.Id + "/status", admin,
+                new { isActive = false, expectedVersion = await VersionFor(voucher.Id) });
             await ExpectHttp("Disabled preview", HttpStatusCode.Conflict, HttpMethod.Post, previewRoute, customerToken, previewBody);
-            await ExpectHttp("Toggle on", HttpStatusCode.OK, HttpMethod.Put, route + "/" + voucher.Id + "/status", admin, new { isActive = true });
+            await ExpectHttp("Toggle on", HttpStatusCode.OK, HttpMethod.Put, route + "/" + voucher.Id + "/status", admin,
+                new { isActive = true, expectedVersion = await VersionFor(voucher.Id) });
             await using (var scope = app.Services.CreateAsyncScope())
                 Check("Preview never creates usages/orders", !await Db(scope).PromotionUsages.AnyAsync() && !await Db(scope).Orders.AnyAsync());
 
@@ -262,9 +287,10 @@ internal static class VoucherChecks
                 Check("One usage saved", await db.PromotionUsages.CountAsync(x => x.OrderId == orderId) == 1);
             }
             await ExpectHttp("Used voucher code immutable", HttpStatusCode.Conflict, HttpMethod.Put, route + "/" + allocation.Id,
-                admin, Body("RENAMED") with { DiscountType = "Fixed", DiscountValue = 1 });
+                admin, Body("RENAMED") with { DiscountType = "Fixed", DiscountValue = 1, ExpectedVersion = allocation.Version });
             await ExpectHttp("Change rule after use", HttpStatusCode.OK, HttpMethod.Put, route + "/" + allocation.Id,
-                admin, Body(allocation.Code) with { DiscountType = "Fixed", DiscountValue = 99, IsActive = false });
+                admin, Body(allocation.Code) with { DiscountType = "Fixed", DiscountValue = 99, IsActive = false,
+                    ExpectedVersion = allocation.Version });
             var replay = await Apply(orderId, allocation.Code, customerA);
             Check("Retry keeps original snapshot despite rule edit", replay.DiscountValue == 1 && replay.DiscountAmount == 1
                 && replay.Lines.SequenceEqual(applied.Lines));
@@ -278,7 +304,7 @@ internal static class VoucherChecks
             Check("Repeated cancellation does not release twice", !await Cancel(orderId));
             await Throws<BusinessRuleException>("Released order cannot reuse voucher", () => Apply(orderId, allocation.Code, customerA));
             await ExpectHttp("History remains immutable after release", HttpStatusCode.Conflict, HttpMethod.Put, route + "/" + allocation.Id,
-                admin, Body("RENAMEDAFTERRELEASE"));
+                admin, Body("RENAMEDAFTERRELEASE") with { ExpectedVersion = await VersionFor(allocation.Id) });
             await using (var scope = app.Services.CreateAsyncScope())
                 Check("Release preserves snapshot", (await Db(scope).Orders.AsNoTracking().SingleAsync(x => x.OrderId == orderId)).DiscountAmount == 1);
 
@@ -591,7 +617,10 @@ internal static class VoucherChecks
             {
                 await toggleStart.Task;
                 await using var scope = app.Services.CreateAsyncScope();
-                return await Service(scope).UpdateStatusAsync(toggleRace.Id, new UpdateVoucherStatusRequest { IsActive = false });
+                return await Service(scope).UpdateStatusAsync(toggleRace.Id, new UpdateVoucherStatusRequest
+                {
+                    IsActive = false, ExpectedVersion = toggleRace.Version
+                });
             });
             toggleStart.SetResult();
             await Task.WhenAll(applyRaceTask, disableRaceTask).WaitAsync(TimeSpan.FromSeconds(45));
@@ -657,9 +686,11 @@ internal static class VoucherChecks
                 await ExpectHttp("Revoked role permission denied immediately on create", HttpStatusCode.Forbidden,
                     HttpMethod.Post, route, tokens["voucher-operator"], Body("REVOKEDCREATE"));
                 await ExpectHttp("Revoked role permission denied immediately on update", HttpStatusCode.Forbidden,
-                    HttpMethod.Put, route + "/" + voucher.Id, tokens["voucher-operator"], Body(voucher.Code));
+                    HttpMethod.Put, route + "/" + voucher.Id, tokens["voucher-operator"],
+                    Body(voucher.Code) with { ExpectedVersion = await VersionFor(voucher.Id) });
                 await ExpectHttp("Revoked role permission denied immediately on toggle", HttpStatusCode.Forbidden,
-                    HttpMethod.Put, route + "/" + voucher.Id + "/status", tokens["voucher-operator"], new { isActive = false });
+                    HttpMethod.Put, route + "/" + voucher.Id + "/status", tokens["voucher-operator"],
+                    new { isActive = false, expectedVersion = await VersionFor(voucher.Id) });
 
                 await ExpectHttp("Disabled employee denied immediately on list", HttpStatusCode.Forbidden,
                     HttpMethod.Get, route, tokens["manager01"]);
@@ -668,9 +699,11 @@ internal static class VoucherChecks
                 await ExpectHttp("Disabled employee denied immediately on create", HttpStatusCode.Forbidden,
                     HttpMethod.Post, route, tokens["manager01"], Body("DISABLEDCREATE"));
                 await ExpectHttp("Disabled employee denied immediately on update", HttpStatusCode.Forbidden,
-                    HttpMethod.Put, route + "/" + voucher.Id, tokens["manager01"], Body(voucher.Code));
+                    HttpMethod.Put, route + "/" + voucher.Id, tokens["manager01"],
+                    Body(voucher.Code) with { ExpectedVersion = await VersionFor(voucher.Id) });
                 await ExpectHttp("Disabled employee denied immediately on toggle", HttpStatusCode.Forbidden,
-                    HttpMethod.Put, route + "/" + voucher.Id + "/status", tokens["manager01"], new { isActive = false });
+                    HttpMethod.Put, route + "/" + voucher.Id + "/status", tokens["manager01"],
+                    new { isActive = false, expectedVersion = await VersionFor(voucher.Id) });
 
                 await using (var scope = app.Services.CreateAsyncScope())
                     await scope.ServiceProvider.GetRequiredService<IRealtimePublisher>().PublishToAccountAsync(
@@ -688,6 +721,13 @@ internal static class VoucherChecks
                 MinOrderAmount = 0, MaxDiscountAmount = null, StartDate = DateTimeOffset.UtcNow.AddDays(-1),
                 EndDate = DateTimeOffset.UtcNow.AddDays(1), TotalUsageLimit = null, PerCustomerUsageLimit = null, IsActive = true
             };
+
+            async Task<string> VersionFor(int id)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                return Convert.ToBase64String(await Db(scope).Promotions.AsNoTracking()
+                    .Where(x => x.PromotionId == id).Select(x => x.Version).SingleAsync());
+            }
             async Task<VoucherDto> Create(SaveVoucherRequest body, string? token = null)
             {
                 using var response = await Send(HttpMethod.Post, route, token ?? admin, body);

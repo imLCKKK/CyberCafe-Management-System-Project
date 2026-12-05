@@ -5,7 +5,7 @@ import { expireSession, getAccessToken } from '../../shared/auth/api';
 import { useRealtime } from '../../shared/realtime/useRealtime';
 import { AdminPage, Filter, FormDialog, Notice, Panel, Status, Table, Toolbar } from '../shared/AdminUI';
 import { matches, money } from '../shared/adminModel';
-import { voucherApi, voucherInputDate, voucherPayload } from './voucherApi';
+import { voucherApi, voucherAvailability, voucherInputDate, voucherPayload } from './voucherApi';
 
 const events = ['PromotionChanged'];
 const date = (value) => new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
@@ -37,6 +37,7 @@ export function PromotionsPage() {
   const [pending, setPending] = useState(null);
   const mutation = useRef(false);
   const [version, setVersion] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const reload = useCallback(() => setVersion((value) => value + 1), []);
   const connection = useRealtime({
     enabled: canView, accessToken, events, onEvent: reload, onReady: reload,
@@ -60,10 +61,23 @@ export function PromotionsPage() {
     return () => controller.abort();
   }, [accessToken, canView, version]);
 
+  useEffect(() => {
+    let timer;
+    function schedule() {
+      const current = Date.now();
+      setNow(current);
+      const next = rows.flatMap((row) => [Date.parse(row.startDate), Date.parse(row.endDate)])
+        .filter((time) => time > current).sort((a, b) => a - b)[0];
+      if (next !== undefined) timer = setTimeout(schedule, Math.min(next - current, 2147483647));
+    }
+    schedule();
+    return () => clearTimeout(timer);
+  }, [rows]);
+
   async function save(form) {
     if (!canManage) throw new Error('Bạn không có quyền quản lý voucher.');
     const payload = voucherPayload(form);
-    if (editing) await voucherApi.update(editing.id, payload);
+    if (editing) await voucherApi.update(editing.id, { ...payload, expectedVersion: editing.version });
     else await voucherApi.create(payload);
     setNotice(editing ? 'Đã lưu thay đổi voucher.' : 'Đã tạo voucher.');
     reload();
@@ -76,7 +90,7 @@ export function PromotionsPage() {
     setError('');
     setNotice('');
     try {
-      await voucherApi.setStatus(row.id, !row.isActive);
+      await voucherApi.setStatus(row.id, !row.isActive, row.version);
       setNotice(row.isActive ? `Đã tắt ${row.code}.` : `Đã bật ${row.code}.`);
       reload();
     } catch (cause) { setError(cause.message); }
@@ -84,7 +98,7 @@ export function PromotionsPage() {
   }
 
   const filtered = rows.filter((row) => matches(query, row.code, row.name)
-    && (status === 'all' || row.isActive === (status === 'active')));
+    && (status === 'all' || voucherAvailability(row, now) === status));
   const initial = editing ? {
     ...editing, startDate: voucherInputDate(editing.startDate), endDate: voucherInputDate(editing.endDate),
   } : {
@@ -102,7 +116,7 @@ export function PromotionsPage() {
       <p role="status">{connection === 'connected' ? 'Đã kết nối cập nhật trực tiếp.' : 'Chưa có kết nối cập nhật trực tiếp; có thể tải lại danh sách.'}</p>
       <Panel title="Danh sách voucher" description="Thời gian hiển thị theo giờ Việt Nam (UTC+07:00). Tắt thay vì xóa để giữ lịch sử.">
         <Toolbar query={query} onQuery={setQuery} placeholder="Tìm mã hoặc tên voucher…" onReset={() => { setQuery(''); setStatus('all'); }}>
-          <Filter label="Trạng thái voucher" value={status} onChange={setStatus} options={[['all', 'Tất cả'], ['active', 'Đang bật'], ['inactive', 'Đang tắt']]}/>
+          <Filter label="Trạng thái voucher" value={status} onChange={setStatus} options={[['all', 'Tất cả'], ['active', 'Đang hiệu lực'], ['scheduled', 'Chưa bắt đầu'], ['expired', 'Hết hạn'], ['inactive', 'Đang tắt']]}/>
         </Toolbar>
         {loading && rows.length === 0 ? <p role="status">Đang tải voucher…</p> : error && rows.length === 0 ? <button className="cafe-button" onClick={reload}>Thử lại</button>
           : <Table rows={filtered} resetKey={query + status} empty={rows.length ? 'Không có voucher phù hợp.' : 'Chưa có voucher.'} columns={[
@@ -111,7 +125,11 @@ export function PromotionsPage() {
             { key: 'minOrderAmount', label: 'Đơn tối thiểu', render: (row) => money(row.minOrderAmount) },
             { key: 'startDate', label: 'Hiệu lực (VN)', render: (row) => <>{date(row.startDate)}<small>Đến trước {date(row.endDate)}</small></> },
             { key: 'totalUsageLimit', label: 'Hạn mức lượt', render: (row) => <>Toàn hệ thống: {row.totalUsageLimit ?? 'Không giới hạn'}<small>Mỗi khách: {row.perCustomerUsageLimit ?? 'Không giới hạn'}</small></> },
-            { key: 'isActive', label: 'Trạng thái', render: (row) => <Status value={row.isActive ? 'Active' : 'Inactive'}>{row.isActive ? 'Đang bật' : 'Đang tắt'}</Status> },
+            { key: 'isActive', label: 'Trạng thái', render: (row) => {
+              const availability = voucherAvailability(row, now);
+              const label = { active: 'Đang hiệu lực', scheduled: 'Chưa bắt đầu', expired: 'Hết hạn', inactive: 'Đang tắt' }[availability];
+              return <Status value={availability === 'active' ? 'Active' : 'Inactive'}>{label}</Status>;
+            } },
             ...(canManage ? [{ key: 'actions', label: 'Thao tác', render: (row) => <div className="cafe-row-actions">
               <button className="cafe-button" disabled={pending !== null} aria-label={`Sửa ${row.code}`} onClick={() => setEditing(row)}>Sửa</button>
               <button className="cafe-button" disabled={pending !== null} aria-label={`${row.isActive ? 'Tắt' : 'Bật'} ${row.code}`} onClick={() => void toggle(row)}>{pending === row.id ? 'Đang lưu…' : row.isActive ? 'Tắt' : 'Bật'}</button>
