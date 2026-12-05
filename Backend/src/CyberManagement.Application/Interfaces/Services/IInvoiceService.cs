@@ -5,8 +5,10 @@ namespace CyberManagement.Application.Interfaces.Services;
 public interface IInvoiceService
 {
     Task<IReadOnlyList<InvoiceDto>> GetAllAsync(int employeeId, CancellationToken ct = default);
+    Task<IReadOnlyList<InvoiceDto>> GetAllAsync(int employeeId, InvoiceFilter filter, CancellationToken ct = default);
     Task<InvoiceDto> GetByIdAsync(int invoiceId, int employeeId, CancellationToken ct = default);
     Task<IReadOnlyList<InvoiceDto>> GetOwnAsync(int customerId, CancellationToken ct = default);
+    Task<IReadOnlyList<InvoiceDto>> GetOwnAsync(int customerId, InvoiceFilter filter, CancellationToken ct = default);
     Task<InvoiceDto> GetOwnByIdAsync(int invoiceId, int customerId, CancellationToken ct = default);
     Task<InvoiceDto> IssueAsync(IssueInvoiceRequest request, int employeeId, string operationKey, CancellationToken ct = default);
     // Callback/cash/refund gọi sau khi lưu nguồn trong transaction chung; không thu tiền tại đây.

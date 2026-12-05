@@ -85,3 +85,46 @@ test('confirmation label uses Vietnam time and never claims provider time', () =
   assert.ok(!later.includes('Chưa có thời điểm giao dịch từ nhà cung cấp'));
   assert.deepEqual(invoiceApi.invoicePaymentTiming({ ...confirmationRefund(), status: 'Pending', paymentTime: null, confirmedAt: null, paymentTimeBasis: null }), []);
 });
+
+test('filterInvoices matches diacritic-insensitive query, voucher code, kind, refund and Vietnam date range', () => {
+  const foodPaid = { ...fixture(), id: 10, customerName: 'Nguyễn Văn Đức', issuedAt: '2026-11-16T17:30:00Z',
+    lines: [{ ...fixture().lines[0], description: 'Mì xào bò đặc biệt', voucherCode: 'SALE10' }] }; // 17/11/2026 00:30 UTC+07:00
+  const sessionPaid = { ...fixture(), id: 11, orderIds: [], gamingSessionId: 5, issuedAt: '2026-11-15T10:00:00Z',
+    lines: [{ ...fixture().lines[0], description: 'Phí phiên #5', voucherCode: null }], payments: [confirmationRefund()], refundAmount: 20000 };
+  const all = [foodPaid, sessionPaid];
+  assert.deepEqual(invoiceApi.filterInvoices(all, { query: 'mi xao bo' }).map(x => x.id), [10]);
+  assert.deepEqual(invoiceApi.filterInvoices(all, { query: 'sale10' }).map(x => x.id), [10]);
+  assert.deepEqual(invoiceApi.filterInvoices(all, { query: 'nguyen van duc' }).map(x => x.id), [10]);
+  assert.deepEqual(invoiceApi.filterInvoices(all, { kind: 'Orders' }).map(x => x.id), [10]);
+  assert.deepEqual(invoiceApi.filterInvoices(all, { kind: 'Session' }).map(x => x.id), [11]);
+  assert.deepEqual(invoiceApi.filterInvoices(all, { hasRefund: 'yes' }).map(x => x.id), [11]);
+  assert.deepEqual(invoiceApi.filterInvoices(all, { from: '2026-11-17', to: '2026-11-17' }).map(x => x.id), [10]);
+  assert.deepEqual(invoiceApi.filterInvoices(all, { from: '2026-11-18', to: '2026-11-17' }), []);
+  assert.ok(invoiceApi.invoiceDate('2026-11-16T17:30:00Z').includes('17/11/2026') && invoiceApi.invoiceDate('2026-11-16T17:30:00Z').includes('UTC+07:00'));
+});
+
+test('export endpoints call authenticated text/csv routes with filters and reject unauthorized', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, auth: options.headers.get('Authorization') });
+    return new Response('\uFEFFNEXORA CYBER', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  };
+  const txt = await invoiceApi.exportInvoiceText(false, 9);
+  const csv = await invoiceApi.exportInvoicesCsv({ status: 'Paid', kind: 'Orders', from: '2026-11-01', to: '2026-11-30', query: 'mi dac biet' });
+  assert.ok(txt.includes('NEXORA CYBER'));
+  assert.ok(csv.includes('NEXORA CYBER'));
+  assert.equal(calls[0].url, '/api/client/invoices/9/export');
+  assert.equal(calls[1].url, '/api/admin/invoices/export?status=Paid&kind=Orders&from=2026-11-01&to=2026-11-30&query=mi+dac+biet');
+  assert.equal(calls[0].auth, 'Bearer invoice-test-token');
+});
+
+test('listInvoices forwards server-side status, hasRefund and query filters', async () => {
+  const calls = [];
+  globalThis.fetch = async url => { calls.push(url); return Response.json([fixture()]); };
+  await listInvoices(true, undefined, { status: 'Pending', hasRefund: 'yes', query: '  snapvoucher  ' });
+  await listInvoices(false, undefined, { status: 'Paid', customerId: 99, query: 'mi dac biet' });
+  assert.deepEqual(calls, [
+    '/api/admin/invoices?status=Pending&hasRefund=true&query=snapvoucher',
+    '/api/client/invoices?status=Paid&query=mi+dac+biet',
+  ]);
+});

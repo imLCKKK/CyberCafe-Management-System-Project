@@ -49,12 +49,14 @@ internal static class VoucherChecks
         builder.Services.AddInfrastructureServices(builder.Configuration);
         builder.Services.AddDbContext<ApplicationDbContext>(fixture.Configure);
         builder.Services.AddApplicationServices();
+        var clock = new VoucherClock();
+        builder.Services.AddSingleton<TimeProvider>(clock);
         builder.Services.AddApiServices(builder.Configuration);
         builder.Services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
         await using var app = builder.Build();
         const string password = "Voucher-check-only-2026!";
         var checks = 0;
-        int customerA = 0, customerB = 0, employeeId = 0, productId = 0, pausedId = 0, smallId = 0;
+        int customerA = 0, customerB = 0, employeeId = 0, productId = 0, pausedId = 0, smallId = 0, unitId = 0;
         try
         {
             await using (var scope = app.Services.CreateAsyncScope())
@@ -77,7 +79,8 @@ internal static class VoucherChecks
                 {
                     new Product { ProductName = "Voucher food", Category = category, Price = 100000, Stock = 20, IsActive = true },
                     new Product { ProductName = "Paused food", Category = category, Price = 100, IsActive = false },
-                    new Product { ProductName = "Rounding food", Category = category, Price = 5, IsActive = true }
+                    new Product { ProductName = "Rounding food", Category = category, Price = 5, IsActive = true },
+                    new Product { ProductName = "Unit food", Category = category, Price = 1, Stock = 1000000, IsActive = true }
                 };
                 db.Products.AddRange(products);
                 // Một role ngoài catalog chỉ có permission quản lý.
@@ -95,6 +98,7 @@ internal static class VoucherChecks
                 productId = products[0].ProductId;
                 pausedId = products[1].ProductId;
                 smallId = products[2].ProductId;
+                unitId = products[3].ProductId;
                 employeeId = await db.Employees.Where(x => x.Username == "admin").Select(x => x.EmployeeId).SingleAsync();
             }
             app.UseExceptionHandler();
@@ -415,6 +419,267 @@ internal static class VoucherChecks
                     return true;
                 });
             }
+
+            // SCRUM-43: Test biên thời gian chính xác từng tick và quy đổi +07:00 <-> UTC cho Đại/Khang.
+            var vnNow = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
+            var startVn = new DateTimeOffset(vnNow.Year, vnNow.Month, vnNow.Day, vnNow.Hour, vnNow.Minute, vnNow.Second, TimeSpan.FromHours(7)).AddSeconds(10);
+            var endVn = startVn.AddSeconds(30);
+            var startUtc = startVn.ToUniversalTime();
+            var endUtc = endVn.ToUniversalTime();
+            var timeBound = await Create(Body("TIMEBOUND") with { StartDate = startVn, EndDate = endVn });
+            Check("Vietnam +07:00 timestamps normalize to exact UTC instants",
+                timeBound.StartDate.ToUniversalTime() == startUtc && timeBound.EndDate.ToUniversalTime() == endUtc);
+            try
+            {
+                clock.FixedNow = startUtc.AddTicks(-1);
+                await ExpectHttp("Preview rejected 1 tick before StartDate", HttpStatusCode.Conflict, HttpMethod.Post, previewRoute, customerToken,
+                    previewBody with { Code = timeBound.Code });
+                var beforeStartOrder = await NewOrder(customerA, 100000m);
+                await Throws<BusinessRuleException>("Apply rejected 1 tick before StartDate",
+                    () => Apply(beforeStartOrder, timeBound.Code, customerA));
+
+                clock.FixedNow = startUtc;
+                Check("Preview accepted at exact StartDate", (await Preview(previewBody with { Code = timeBound.Code })).DiscountAmount == 20000);
+                var atStartOrder = await NewOrder(customerA, 100000m);
+                var atStartApplied = await Apply(atStartOrder, timeBound.Code, customerA);
+                Check("Apply accepted at exact StartDate", atStartApplied.DiscountAmount == 10000);
+                await using (var scope = app.Services.CreateAsyncScope())
+                    Check("Usage timestamp records exact clock instant",
+                        (await Db(scope).PromotionUsages.AsNoTracking().SingleAsync(x => x.OrderId == atStartOrder)).UsedAt == startUtc);
+
+                clock.FixedNow = endUtc.AddTicks(-1);
+                Check("Preview accepted 1 tick before EndDate", (await Preview(previewBody with { Code = timeBound.Code })).DiscountAmount == 20000);
+                var beforeEndApplied = await Apply(await NewOrder(customerA, 100000m), timeBound.Code, customerA);
+                Check("Apply accepted 1 tick before EndDate", beforeEndApplied.DiscountAmount == 10000);
+
+                clock.FixedNow = endUtc;
+                await ExpectHttp("Preview rejected at exact EndDate (exclusive)", HttpStatusCode.Conflict, HttpMethod.Post, previewRoute, customerToken,
+                    previewBody with { Code = timeBound.Code });
+                var atEndOrder = await NewOrder(customerA, 100000m);
+                await Throws<BusinessRuleException>("Apply rejected at exact EndDate (exclusive)",
+                    () => Apply(atEndOrder, timeBound.Code, customerA));
+            }
+            finally
+            {
+                clock.FixedNow = null;
+            }
+
+            // SCRUM-43: Test biên làm tròn, ngưỡng tối thiểu, trần Fixed, đơn 0đ, trùng món preview và hòa theo LineNumber.
+            var round1 = await Create(Body("ROUND1") with { DiscountType = "Percent", DiscountValue = 1m });
+            Check("Rounding .49 goes down (1.49 -> 1)", (await Preview(new PreviewVoucherRequest { Code = round1.Code, Items = [new() { ProductId = unitId, Quantity = 149 }] })).DiscountAmount == 1);
+            Check("Rounding .50 goes up AwayFromZero (1.50 -> 2)", (await Preview(new PreviewVoucherRequest { Code = round1.Code, Items = [new() { ProductId = unitId, Quantity = 150 }] })).DiscountAmount == 2);
+            Check("Rounding .51 goes up (1.51 -> 2)", (await Preview(new PreviewVoucherRequest { Code = round1.Code, Items = [new() { ProductId = unitId, Quantity = 151 }] })).DiscountAmount == 2);
+            Check("Apply matches rounding .49/.50",
+                (await Apply(await NewOrder(customerA, 149m), round1.Code, customerA)).DiscountAmount == 1
+                && (await Apply(await NewOrder(customerA, 150m), round1.Code, customerA)).DiscountAmount == 2);
+
+            var round125 = await Create(Body("ROUND125") with { DiscountType = "Percent", DiscountValue = 12.5m });
+            Check("Percent 12.5% on 1004 rounds 125.5 -> 126",
+                (await Preview(new PreviewVoucherRequest { Code = round125.Code, Items = [new() { ProductId = unitId, Quantity = 1004 }] })).DiscountAmount == 126);
+
+            var round3333 = await Create(Body("ROUND3333") with { DiscountType = "Percent", DiscountValue = 33.33m });
+            Check("Percent 33.33% rounds 3333.3333 -> 3333 and 3333.6666 -> 3334",
+                (await Preview(new PreviewVoucherRequest { Code = round3333.Code, Items = [new() { ProductId = unitId, Quantity = 10001 }] })).DiscountAmount == 3333
+                && (await Preview(new PreviewVoucherRequest { Code = round3333.Code, Items = [new() { ProductId = unitId, Quantity = 10002 }] })).DiscountAmount == 3334);
+
+            var minEdge = await Create(Body("MINEDGE") with { DiscountType = "Fixed", DiscountValue = 10000, MinOrderAmount = 100000 });
+            await ExpectHttp("Preview rejected at MinOrderAmount - 1", HttpStatusCode.Conflict, HttpMethod.Post, previewRoute, customerToken,
+                new PreviewVoucherRequest { Code = minEdge.Code, Items = [new() { ProductId = unitId, Quantity = 99999 }] });
+            var belowMinOrder = await NewOrder(customerA, 99999m);
+            await Throws<BusinessRuleException>("Apply rejected at MinOrderAmount - 1",
+                () => Apply(belowMinOrder, minEdge.Code, customerA));
+            var atMinPreview = await Preview(new PreviewVoucherRequest { Code = minEdge.Code, Items = [new() { ProductId = unitId, Quantity = 100000 }] });
+            Check("Preview accepted at exact MinOrderAmount", atMinPreview.Subtotal == 100000 && atMinPreview.DiscountAmount == 10000 && atMinPreview.TotalAmount == 90000);
+            Check("Apply accepted at exact MinOrderAmount", (await Apply(await NewOrder(customerA, 100000m), minEdge.Code, customerA)).TotalAmount == 90000);
+
+            var fixedCap = await Create(Body("FIXEDCAP") with { DiscountType = "Fixed", DiscountValue = 15000, MaxDiscountAmount = 12000 });
+            var fixedCapPreview = await Preview(new PreviewVoucherRequest { Code = fixedCap.Code, Items = [new() { ProductId = unitId, Quantity = 50000 }] });
+            Check("Fixed discount respects MaxDiscountAmount cap", fixedCapPreview.DiscountAmount == 12000 && fixedCapPreview.TotalAmount == 38000);
+
+            var free100 = await Create(Body("FREE100") with { DiscountType = "Percent", DiscountValue = 100 });
+            var freeOrder = await NewOrder(customerA, 100000m);
+            var freeApplied = await Apply(freeOrder, free100.Code, customerA);
+            Check("Percent 100% creates valid 0-VND order with usage", freeApplied.DiscountAmount == 100000 && freeApplied.TotalAmount == 0);
+            await using (var scope = app.Services.CreateAsyncScope())
+                Check("Zero-VND order saves usage and zero total",
+                    await Db(scope).PromotionUsages.CountAsync(x => x.OrderId == freeOrder && x.ReleasedAt == null) == 1
+                    && (await Db(scope).Orders.AsNoTracking().SingleAsync(x => x.OrderId == freeOrder)).TotalAmount == 0);
+
+            var limitGtTotal = await Create(Body("LIMITGTTOTAL") with { TotalUsageLimit = 1, PerCustomerUsageLimit = 5 });
+            await Apply(await NewOrder(customerA, 100000m), limitGtTotal.Code, customerA);
+            var limitGtTotalSecond = await NewOrder(customerB, 100000m);
+            await Throws<BusinessRuleException>("TotalUsageLimit caps even when PerCustomerUsageLimit is higher",
+                () => Apply(limitGtTotalSecond, limitGtTotal.Code, customerB));
+
+            var dupPreview = await Preview(new PreviewVoucherRequest
+            {
+                Code = voucher.Code,
+                Items = [new() { ProductId = productId, Quantity = 1 }, new() { ProductId = productId, Quantity = 1 }]
+            });
+            Check("Preview sums duplicate productId items consistently", dupPreview.Subtotal == 200000 && dupPreview.DiscountAmount == 20000 && dupPreview.TotalAmount == 180000);
+
+            var lineTieVoucher = await Create(Body("LINETIE") with { DiscountType = "Fixed", DiscountValue = 1 });
+            int lineTieOrder;
+            int lineNumberOneDetailId;
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var order = new Order { CustomerId = customerA, EmployeeId = employeeId, TotalAmount = 30000m };
+                order.Details.Add(new OrderDetail { ProductId = productId, ProductNameSnapshot = "Third", UnitPrice = 10000m, Quantity = 1, LineNumber = 3 });
+                order.Details.Add(new OrderDetail { ProductId = productId, ProductNameSnapshot = "First", UnitPrice = 10000m, Quantity = 1, LineNumber = 1 });
+                order.Details.Add(new OrderDetail { ProductId = productId, ProductNameSnapshot = "Second", UnitPrice = 10000m, Quantity = 1, LineNumber = 2 });
+                Db(scope).Orders.Add(order);
+                await Db(scope).SaveChangesAsync();
+                lineTieOrder = order.OrderId;
+                lineNumberOneDetailId = order.Details.Single(x => x.LineNumber == 1).OrderDetailId;
+            }
+            var lineTieResult = await Apply(lineTieOrder, lineTieVoucher.Code, customerA);
+            Check("Remainder tie breaks by LineNumber ascending before OrderDetailId",
+                lineTieResult.DiscountAmount == 1
+                && lineTieResult.Lines.Single(x => x.OrderDetailId == lineNumberOneDetailId).DiscountAmount == 1
+                && lineTieResult.Lines.Where(x => x.OrderDetailId != lineNumberOneDetailId).All(x => x.DiscountAmount == 0));
+
+            // SCRUM-43: Áp/giữ lượt trực tiếp trên đơn tạo sẵn trạng thái AwaitingPayment và chặn đơn Confirmed.
+            var directHoldVoucher = await Create(Body("DIRECTHOLD") with { TotalUsageLimit = 1, PerCustomerUsageLimit = 1 });
+            var directHoldOrder = await NewOrderWithStatus(customerA, "AwaitingPayment", 100000m);
+            var directHoldApplied = await Apply(directHoldOrder, directHoldVoucher.Code, customerA);
+            Check("Direct AwaitingPayment order holds voucher slot", directHoldApplied.DiscountAmount == 10000 && directHoldApplied.TotalAmount == 90000);
+            var directHoldReplay = await Apply(directHoldOrder, directHoldVoucher.Code, customerA);
+            Check("Direct AwaitingPayment retry returns saved snapshot without extra usage", directHoldReplay.DiscountAmount == 10000);
+            var directHoldCompetitor = await NewOrderWithStatus(customerB, "AwaitingPayment", 100000m);
+            await Throws<BusinessRuleException>("Direct AwaitingPayment hold blocks competing order",
+                () => Apply(directHoldCompetitor, directHoldVoucher.Code, customerB));
+            Check("Direct AwaitingPayment expiry releases slot once", await Expire(directHoldOrder));
+            await Throws<BusinessRuleException>("Expired order cannot replay or reapply voucher",
+                () => Apply(directHoldOrder, directHoldVoucher.Code, customerA));
+            await Apply(await NewOrderWithStatus(customerB, "AwaitingPayment", 100000m), directHoldVoucher.Code, customerB);
+            Check("Released direct-hold slot can be reused by another AwaitingPayment order", true);
+
+            var confirmedOrder = await NewOrderWithStatus(customerA, "Confirmed", 100000m);
+            await Throws<BusinessRuleException>("Confirmed order cannot apply a new voucher",
+                () => Apply(confirmedOrder, voucher.Code, customerA));
+
+            // SCRUM-43: Đồng thời — cùng 1 khách tranh PerCustomerUsageLimit = 1 (TotalUsageLimit = 5).
+            var personalRace = await Create(Body("PERCUSTRACE") with { TotalUsageLimit = 5, PerCustomerUsageLimit = 1 });
+            var personalCompeting = new[] { await NewOrder(customerA, 100000m), await NewOrder(customerA, 100000m) };
+            var personalStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var personalTasks = personalCompeting.Select(id => Task.Run(async () =>
+            {
+                await personalStart.Task;
+                try { await Apply(id, personalRace.Code, customerA); return true; }
+                catch (BusinessRuleException) { return false; }
+            })).ToArray();
+            personalStart.SetResult();
+            var personalWinners = await Task.WhenAll(personalTasks).WaitAsync(TimeSpan.FromSeconds(45));
+            Check("Exactly one concurrent request from the same customer gets PerCustomerUsageLimit slot", personalWinners.Count(x => x) == 1);
+            await using (var scope = app.Services.CreateAsyncScope())
+                Check("Same-customer race leaves exactly one active usage",
+                    await Db(scope).PromotionUsages.CountAsync(x => x.PromotionId == personalRace.Id && x.CustomerId == customerA && x.ReleasedAt == null) == 1);
+            await Apply(await NewOrder(customerB, 100000m), personalRace.Code, customerB);
+            Check("Other customer still succeeds after same-customer race", true);
+
+            // SCRUM-43: Đồng thời — tắt voucher song song với ValidateAndUseAsync dưới khóa Promotion.
+            var toggleRace = await Create(Body("TOGGLERACE") with { TotalUsageLimit = 5 });
+            var toggleOrder = await NewOrder(customerA, 100000m);
+            var toggleStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var applyRaceTask = Task.Run(async () =>
+            {
+                await toggleStart.Task;
+                try { await Apply(toggleOrder, toggleRace.Code, customerA); return true; }
+                catch (BusinessRuleException) { return false; }
+            });
+            var disableRaceTask = Task.Run(async () =>
+            {
+                await toggleStart.Task;
+                await using var scope = app.Services.CreateAsyncScope();
+                return await Service(scope).UpdateStatusAsync(toggleRace.Id, new UpdateVoucherStatusRequest { IsActive = false });
+            });
+            toggleStart.SetResult();
+            await Task.WhenAll(applyRaceTask, disableRaceTask).WaitAsync(TimeSpan.FromSeconds(45));
+            var appliedInToggleRace = await applyRaceTask;
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = Db(scope);
+                var savedPromo = await db.Promotions.AsNoTracking().SingleAsync(x => x.PromotionId == toggleRace.Id);
+                var savedOrder = await db.Orders.AsNoTracking().SingleAsync(x => x.OrderId == toggleOrder);
+                var activeUsageCount = await db.PromotionUsages.CountAsync(x => x.PromotionId == toggleRace.Id && x.ReleasedAt == null);
+                Check("Concurrent disable vs apply keeps strict snapshot/usage invariant",
+                    !savedPromo.IsActive
+                    && ((appliedInToggleRace && activeUsageCount == 1 && savedOrder.VoucherCodeSnapshot == toggleRace.Code)
+                        || (!appliedInToggleRace && activeUsageCount == 0 && savedOrder.VoucherCodeSnapshot is null)));
+            }
+
+            // SCRUM-43: Đồng thời — hoàn lượt song song với đơn mới tranh lượt vừa nhả (TotalUsageLimit = 1).
+            var releaseRace = await Create(Body("RELEASERACE") with { TotalUsageLimit = 1 });
+            var releaseRaceOld = await NewOrder(customerA, 100000m);
+            var releaseRaceNew = await NewOrder(customerB, 100000m);
+            await Apply(releaseRaceOld, releaseRace.Code, customerA);
+            var releaseStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseTask = Task.Run(async () => { await releaseStart.Task; return await Cancel(releaseRaceOld); });
+            var reuseTask = Task.Run(async () =>
+            {
+                await releaseStart.Task;
+                try { await Apply(releaseRaceNew, releaseRace.Code, customerB); return true; }
+                catch (BusinessRuleException) { return false; }
+            });
+            releaseStart.SetResult();
+            await Task.WhenAll(releaseTask, reuseTask).WaitAsync(TimeSpan.FromSeconds(45));
+            Check("Concurrent release completes once", await releaseTask);
+            var reusedImmediately = await reuseTask;
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = Db(scope);
+                var oldUsage = await db.PromotionUsages.AsNoTracking().SingleAsync(x => x.OrderId == releaseRaceOld);
+                var activeCount = await db.PromotionUsages.CountAsync(x => x.PromotionId == releaseRace.Id && x.ReleasedAt == null);
+                Check("Concurrent release vs reuse never exceeds quota",
+                    oldUsage.ReleasedAt is not null && activeCount == (reusedImmediately ? 1 : 0));
+            }
+            if (!reusedImmediately)
+            {
+                await Apply(releaseRaceNew, releaseRace.Code, customerB);
+                Check("Retry after concurrent release acquires the freed slot", true);
+            }
+
+            // SCRUM-43: Kiểm tra quyền live từ SQL (thu quyền role & khóa tài khoản khi JWT vẫn còn hạn).
+            {
+                await using var adminPeer = await RealtimeTestPeer.ConnectAsync(app.GetTestServer(), admin);
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var opPermissions = await db.RolePermissions
+                        .Where(x => x.Role.RoleName == "VoucherOperator")
+                        .ToListAsync();
+                    db.RolePermissions.RemoveRange(opPermissions);
+                    var manager = await db.Employees.SingleAsync(x => x.Username == "manager01");
+                    manager.IsActive = false;
+                    await db.SaveChangesAsync();
+                }
+
+                await ExpectHttp("Revoked role permission denied immediately on create", HttpStatusCode.Forbidden,
+                    HttpMethod.Post, route, tokens["voucher-operator"], Body("REVOKEDCREATE"));
+                await ExpectHttp("Revoked role permission denied immediately on update", HttpStatusCode.Forbidden,
+                    HttpMethod.Put, route + "/" + voucher.Id, tokens["voucher-operator"], Body(voucher.Code));
+                await ExpectHttp("Revoked role permission denied immediately on toggle", HttpStatusCode.Forbidden,
+                    HttpMethod.Put, route + "/" + voucher.Id + "/status", tokens["voucher-operator"], new { isActive = false });
+
+                await ExpectHttp("Disabled employee denied immediately on list", HttpStatusCode.Forbidden,
+                    HttpMethod.Get, route, tokens["manager01"]);
+                await ExpectHttp("Disabled employee denied immediately on detail", HttpStatusCode.Forbidden,
+                    HttpMethod.Get, route + "/" + voucher.Id, tokens["manager01"]);
+                await ExpectHttp("Disabled employee denied immediately on create", HttpStatusCode.Forbidden,
+                    HttpMethod.Post, route, tokens["manager01"], Body("DISABLEDCREATE"));
+                await ExpectHttp("Disabled employee denied immediately on update", HttpStatusCode.Forbidden,
+                    HttpMethod.Put, route + "/" + voucher.Id, tokens["manager01"], Body(voucher.Code));
+                await ExpectHttp("Disabled employee denied immediately on toggle", HttpStatusCode.Forbidden,
+                    HttpMethod.Put, route + "/" + voucher.Id + "/status", tokens["manager01"], new { isActive = false });
+
+                await using (var scope = app.Services.CreateAsyncScope())
+                    await scope.ServiceProvider.GetRequiredService<IRealtimePublisher>().PublishToAccountAsync(
+                        RealtimeAccountType.Staff, employeeId,
+                        new RealtimeEvent(Guid.NewGuid(), "VoucherLiveAuthBarrier", employeeId, DateTimeOffset.UtcNow), default);
+                Check("Revoked/disabled writes emit no PromotionChanged event",
+                    (await adminPeer.NextAsync()).GetProperty("target").GetString() == "VoucherLiveAuthBarrier");
+            }
+
             return checks;
 
             SaveVoucherRequest Body(string code) => new()
@@ -455,10 +720,12 @@ internal static class VoucherChecks
                     throw new Exception($"{name}: expected {expected}, got {response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
                 Check(name, true);
             }
-            async Task<int> NewOrder(int customerId, params decimal[] prices)
+            async Task<int> NewOrder(int customerId, params decimal[] prices) =>
+                await NewOrderWithStatus(customerId, "Pending", prices);
+            async Task<int> NewOrderWithStatus(int customerId, string status, params decimal[] prices)
             {
                 await using var scope = app.Services.CreateAsyncScope();
-                var order = new Order { CustomerId = customerId, EmployeeId = employeeId, TotalAmount = prices.Sum() };
+                var order = new Order { CustomerId = customerId, EmployeeId = employeeId, Status = status, TotalAmount = prices.Sum() };
                 foreach (var price in prices) order.Details.Add(new OrderDetail
                 {
                     ProductId = productId, ProductNameSnapshot = "Food snapshot", UnitPrice = price, Quantity = 1
@@ -533,4 +800,10 @@ internal static class VoucherChecks
     }
 
     private sealed class CheckRollback : Exception;
+
+    private sealed class VoucherClock : TimeProvider
+    {
+        public DateTimeOffset? FixedNow { get; set; }
+        public override DateTimeOffset GetUtcNow() => FixedNow ?? DateTimeOffset.UtcNow;
+    }
 }
