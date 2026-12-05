@@ -5,9 +5,10 @@ import { AdminPage, StatCard, Panel, Table, Toolbar, Filter, Status, Notice, Det
 import { useAuth } from '../../shared/auth/AuthContext';
 import { useRealtime } from '../../shared/realtime/useRealtime';
 import {
-  ADMIN_ORDER_FILTERS, collectCashForOrder, confirmOrderItem, fetchAdminOrder, fetchAdminOrders,
-  orderCanCollectCash, orderCanConfirmItems, orderDate, orderItemStatusLabel, orderMoney,
-  orderPaymentMethodLabel, orderPaymentStatusLabel, orderStatusLabel,
+  ADMIN_ORDER_FILTERS, cancelOrder, cancellationStatusLabel, collectCashForOrder, confirmOrderItem,
+  fetchAdminOrder, fetchAdminOrders, orderCanCancel, orderCanCollectCash, orderCanConfirmItems,
+  orderDate, orderItemStatusLabel, orderMoney, orderPaymentMethodLabel, orderPaymentStatusLabel,
+  orderStatusLabel, rejectOrderCancellation,
 } from '../../shared/orders/orderApi.js';
 
 const events = ['OrderChanged'];
@@ -25,11 +26,14 @@ export function OrdersPage() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [rejectReason, setRejectReason] = useState('');
   const [revision, setRevision] = useState(0);
   const guard = useRef(false);
   const canView = principal?.type === 'employee' && principal.permissions.includes('order.view');
   const canUpdate = principal?.type === 'employee' && principal.permissions.includes('order.status.update');
   const canCollect = principal?.type === 'employee' && principal.permissions.includes('payment.create');
+  const canCancel = principal?.type === 'employee' && principal.permissions.includes('order.cancel');
 
   const reload = useCallback(() => setRevision(value => value + 1), []);
 
@@ -139,6 +143,31 @@ export function OrdersPage() {
             {canUpdate && item.status === 'Pending' && !orderCanConfirmItems(order) && <small className="admin-low-stock">Chưa đủ điều kiện nhận món. {order.payment.paymentStatus === 'PendingCollection' ? 'Cần thu tiền mặt trước.' : 'Máy chủ chưa xác minh thanh toán.'}</small>}
           </div>
         </div>)}
+        {canCancel && order.cancellationRequests?.length > 0 && <div className="admin-cancel-requests">
+          <h3>Yêu cầu hủy của khách</h3>
+          {order.cancellationRequests.map(request => <div className="admin-cancel-request" key={request.id}>
+            <div>
+              <Status value={request.status}>{cancellationStatusLabel(request.status)}</Status>
+              <small>{request.reason}</small>
+              {request.resolutionReason && <small>Phản hồi: {request.resolutionReason}</small>}
+            </div>
+            {request.status === 'Pending' && canCancel && <div className="admin-actions">
+              <label className="admin-cancel-field">
+                <span>Lý do từ chối</span>
+                <input value={rejectReason} maxLength={250} placeholder="Bắt buộc khi từ chối" onChange={event => setRejectReason(event.target.value)}/>
+              </label>
+              <button className="cafe-button" disabled={busy || !rejectReason.trim()} onClick={() => run(() => rejectOrderCancellation(order.id, request.id, { reason: rejectReason.trim(), expectedVersion: order.version }), 'Đã từ chối yêu cầu hủy.')}>Từ chối</button>
+              <button className="cafe-button primary" disabled={busy} onClick={() => run(() => cancelOrder(order.id, { reason: request.reason, expectedVersion: order.version, cancellationRequestId: request.id }), 'Đã duyệt hủy và hoàn tiền/tồn theo chính sách.')}>Duyệt hủy</button>
+            </div>}
+          </div>)}
+        </div>}
+        {canCancel && orderCanCancel(order) && <div className="admin-cancel-direct">
+          <label className="admin-cancel-field">
+            <span>Lý do hủy tại quầy</span>
+            <input value={cancelReason} maxLength={250} placeholder="Bắt buộc khi hủy trực tiếp" onChange={event => setCancelReason(event.target.value)}/>
+          </label>
+          <button className="cafe-button" disabled={busy || !cancelReason.trim()} onClick={() => run(() => cancelOrder(order.id, { reason: cancelReason.trim(), expectedVersion: order.version }), 'Đã hủy đơn và hoàn tiền/tồn theo chính sách.')}>Hủy trực tiếp</button>
+        </div>}
         {canCollect && orderCanCollectCash(order) && <div className="cafe-dialog-actions">
           <span>Chờ thu {orderMoney(order.payment.outstandingAmount)}</span>
           <button className="cafe-button primary" disabled={busy} onClick={() => run(() => collectCashForOrder(order.id, { expectedVersion: order.version, cashReceived: true }), `Đã ghi nhận thu tiền mặt ${orderMoney(order.payment.outstandingAmount)}.`)}>Thu tiền mặt</button>
