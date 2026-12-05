@@ -32,7 +32,7 @@ public sealed record OrderDto(int Id, int CustomerId, int? GamingSessionId, int?
     decimal OriginalPayable, decimal CancelledAmount, decimal PayableAmount, VoucherSnapshotDto? Voucher,
     IReadOnlyList<OrderItemDto> Items, OrderPaymentDto Payment)
 {
-    // Cancellation workflow is delivered in S3-K-1; keep the agreed response shape.
+    // Yêu cầu hủy của khách; nhân viên có order.cancel mới duyệt/hủy thật.
     public IReadOnlyList<OrderCancellationDto> CancellationRequests { get; init; } = [];
 }
 public sealed record OrderCancellationDto(int Id, int OrderId, IReadOnlyList<int> ItemIds, string Status,
@@ -43,3 +43,10 @@ public sealed record OrderActor(string Type, int Id)
 {
     public int? EmployeeId => Type == "Staff" ? Id : null;
 }
+
+// Ảnh chụp dòng món và trạng thái đơn dưới khoá, dùng khi thao tác không sửa chính đơn.
+public sealed record OrderLineSnapshot(int OrderId, int CustomerId, string Status, byte[] Version,
+    IReadOnlyList<OrderLineSnapshotItem> Items);
+
+public sealed record OrderLineSnapshotItem(int OrderDetailId, int ProductId, int Quantity,
+    decimal UnitPrice, decimal DiscountAmount, string Status);

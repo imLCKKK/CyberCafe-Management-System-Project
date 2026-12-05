@@ -43,6 +43,12 @@ if (args.Contains("--orders-only"))
     return;
 }
 
+if (args.Contains("--order-cancellations-only"))
+{
+    Console.WriteLine($"{await OrderCancellationChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} order cancellation/refund SQL/API checks passed.");
+    return;
+}
+
 if (args.Contains("--sessions-only"))
 {
     Console.WriteLine($"{await SessionBillingChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} session SQL/API checks passed.");
