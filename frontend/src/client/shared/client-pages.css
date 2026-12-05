@@ -315,3 +315,32 @@
   .today-teaser-art { display: none; }
   .today-teaser-copy, .today-teaser-description { max-width: none; }
 }
+
+/* Yêu cầu hủy món của khách trong chi tiết đơn. */
+.client-cancel-items {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+}
+.client-cancel-items .home-detail-row {
+  border: 0;
+  padding: 0;
+}
+.client-cancel-requests {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+}
+.client-cancel-request {
+  display: grid;
+  gap: 4px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel2);
+  font-size: 12px;
+}
+.client-cancel-request small {
+  font-size: 12px;
+  color: var(--muted);
+}

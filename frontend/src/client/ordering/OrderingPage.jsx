@@ -1,4 +1,5 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CheckCircle2, ChevronRight, Dices, History, Plus, RefreshCw, Search, ShoppingBag, Trash2, Utensils, Wallet, Banknote, QrCode, Ticket, X } from 'lucide-react';
 import TodaySuggestion, { TodaySuggestionTeaser } from './TodaySuggestion';
@@ -9,8 +10,9 @@ import { Badge, Empty, Feedback, FoodArt, PageHeading, Stepper } from '../shared
 import HomeDialog from '../shared/Dialog';
 import { useSessionHome } from '../home/useSessionHome';
 import {
-  PAYMENT_METHODS, createOrder, orderDate, orderItemStatusLabel, orderMoney,
-  orderPaymentMethodLabel, orderPaymentStatusLabel, orderStatusLabel, previewVoucher,
+  PAYMENT_METHODS, cancellationStatusLabel, createOrder, orderCanRequestCancellation, orderDate,
+  orderItemStatusLabel, orderMoney, orderPaymentMethodLabel, orderPaymentStatusLabel, orderStatusLabel,
+  previewVoucher, requestOrderCancellation,
 } from '../../shared/orders/orderApi.js';
 import { beginOrderIntent, clearOrderIntent } from './orderIntent';
 import { createOrderPaymentQr } from './orderQr';
@@ -61,11 +63,60 @@ function ZaloPayCheckoutDialog({ order, onClose, onReload }) {
   </HomeDialog>;
 }
 
+function CancellationRequestDialog({ order, onClose, onSent }) {
+  const [reason, setReason] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const guard = useRef(false);
+  const items = order?.items ?? [];
+
+  async function send() {
+    if (guard.current) return;
+    guard.current = true;
+    setSending(true); setError('');
+    try {
+      await requestOrderCancellation(order.id, { reason: reason.trim() });
+      onSent();
+      onClose();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      guard.current = false;
+      setSending(false);
+    }
+  }
+
+  return <HomeDialog title={`Yêu cầu hủy đơn #${order?.id ?? ''}`} eyebrow="NEXORA KITCHEN / YÊU CẦU HỦY" onClose={onClose}>
+    <p className="home-dialog-intro">Yêu cầu hủy chỉ gửi để nhân viên xem xét. Món, tồn và số dư ví của bạn chưa thay đổi.</p>
+    {error && <p className="home-alert" role="alert">{error}</p>}
+    <div className="client-cancel-items">
+      {items.map(item => <div className="home-detail-row" key={item.id}>
+        <span>{item.quantity} × {item.productNameSnapshot}<small>{orderMoney(item.unitPrice)} / phần</small></span>
+        <strong>{orderMoney(item.netAmount)}</strong>
+      </div>)}
+    </div>
+    <label className="order-voucher-field">
+      <span className="home-sr-only">Lý do hủy</span>
+      <input placeholder="Lý do hủy (bắt buộc)" value={reason} maxLength={250} onChange={e => setReason(e.target.value)}/>
+    </label>
+    <div className="home-dialog-actions">
+      <button type="button" className="home-button" disabled={sending} onClick={onClose}>Đóng</button>
+      <button type="button" className="home-button primary" disabled={sending || !reason.trim()} onClick={send}>
+        {sending ? 'Đang gửi…' : 'Gửi yêu cầu hủy'}
+      </button>
+    </div>
+  </HomeDialog>;
+}
+
 function OrderDetailDialog({ orderId, onClose }) {
   const { order, loading, error } = useClientOrderDetail(orderId);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelSent, setCancelSent] = useState(false);
   const items = order?.items ?? [];
   const total = order?.payableAmount ?? 0;
   const voucher = order?.voucher;
+  const requests = order?.cancellationRequests ?? [];
+  const canRequest = orderCanRequestCancellation(order);
   return <HomeDialog title={order ? `Chi tiết đơn #${order.id}` : 'Chi tiết đơn'} eyebrow="NEXORA KITCHEN / ĐƠN MÓN" onClose={onClose}>
     {loading && <p role="status">Đang tải đơn…</p>}
     {error && <p className="home-alert" role="alert">{error.message}</p>}
@@ -76,21 +127,32 @@ function OrderDetailDialog({ orderId, onClose }) {
         <div className="client-item-status"><span className="client-muted">{orderItemStatusLabel(item.status)}</span></div>
       </div>)}
       <div className="home-detail-row"><span>Tạm tính</span><strong>{orderMoney(order.subtotal)}</strong></div>
-      {voucher && <div className="home-detail-row"><span>Giảm giá · {voucher.code}</span><strong>−{orderMoney(order.discountAmount)}</strong></div>}
+      {voucher && <div className="home-detail-row"><span>Giảm giá · {voucher.code}</span><strong>−{orderMoney(voucher.discountAmount)}</strong></div>}
       <div className="home-detail-row"><span>Thanh toán</span><strong>{orderPaymentStatusLabel(order.payment.paymentStatus)}</strong></div>
       {order.payment.outstandingAmount > 0 && <div className="home-detail-row"><span>Còn phải thu</span><strong>{orderMoney(order.payment.outstandingAmount)}</strong></div>}
       <div className="home-cart-total"><span>Tổng cần trả</span><strong>{orderMoney(total)}</strong></div>
       {order.payment.method === PAYMENT_METHODS.Cash && order.payment.paymentStatus === 'PendingCollection'
         && <p className="home-fine-print">Nhân viên sẽ thu tiền mặt khi phục vụ. Ví của bạn không bị trừ.</p>}
       {order.payment.requiresReconciliation && <p className="home-alert" role="alert">Khoản thanh toán đang được đối soát. Không thanh toán lại và không tạo đơn thay thế.</p>}
-      {order.cancellationRequests?.length > 0 && <p className="home-fine-print">Bạn đã gửi {order.cancellationRequests.length} yêu cầu hủy; nhân viên sẽ xử lý.</p>}
+      {requests.length > 0 && <div className="client-cancel-requests">
+        {requests.map(row => <div className="client-cancel-request" key={row.id}>
+          <span>{cancellationStatusLabel(row.status)}</span>
+          <small>{row.reason}</small>
+          {row.resolutionReason && <small className="client-muted">Phản hồi: {row.resolutionReason}</small>}
+        </div>)}
+      </div>}
+      {cancelSent && <p className="home-info-box" role="status">Đã gửi yêu cầu hủy. Nhân viên sẽ xử lý; món, tồn và ví của bạn chưa thay đổi.</p>}
       <div className="home-dialog-actions">
+        {canRequest && <button type="button" className="home-button" onClick={() => setCancelling(true)}>Yêu cầu hủy món</button>}
         <button type="button" className="home-button" onClick={onClose}>Đóng</button>
       </div>
     </>}
+    {cancelling && order && createPortal(
+      <CancellationRequestDialog order={order} onClose={() => setCancelling(false)} onSent={() => setCancelSent(true)}/>,
+      document.body,
+    )}
   </HomeDialog>;
 }
-
 export function OrderingPage() {
   const { db, loading, error: catalogError, reload } = useCatalog();
   const home = useSessionHome();

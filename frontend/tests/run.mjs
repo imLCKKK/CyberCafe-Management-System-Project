@@ -30,7 +30,7 @@ const browser = spawn(executable, args, { windowsHide: true, stdio: ['ignore', '
 let browserLog = '';
 browser.stderr.on('data', data => { browserLog += data; });
 const suites = process.argv.slice(2);
-const selected = suites.length ? suites : ['routes', 'computers-api', 'realtime', 'admin-workflows', 'admin-controls', 'tournament-preview', 'invoices', 'suggestion-checkout', 'client-workflows', 'opgg', 'cross-tab', 'resilience'];
+const selected = suites.length ? suites : ['routes', 'computers-api', 'realtime', 'admin-workflows', 'admin-controls', 'tournament-preview', 'invoices', 'suggestion-checkout', 'client-workflows', 'opgg', 'cross-tab', 'resilience', 'order-cancellation-flow'];
 const results = [];
 try {
   let ready = false;
