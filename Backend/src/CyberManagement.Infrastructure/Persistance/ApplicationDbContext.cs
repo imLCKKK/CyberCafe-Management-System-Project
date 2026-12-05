@@ -50,6 +50,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderDetail> OrderDetails => Set<OrderDetail>();
     public DbSet<OrderStatusHistory> OrderStatusHistories => Set<OrderStatusHistory>();
+    public DbSet<OrderCancellationRequest> OrderCancellationRequests => Set<OrderCancellationRequest>();
+    public DbSet<OrderCancellationRequestItem> OrderCancellationRequestItems => Set<OrderCancellationRequestItem>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceOrder> InvoiceOrders => Set<InvoiceOrder>();
     public DbSet<InvoiceDetail> InvoiceDetails => Set<InvoiceDetail>();

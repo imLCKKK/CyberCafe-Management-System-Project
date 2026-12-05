@@ -19,6 +19,8 @@ public class OrderDetail
     public int LineNumber { get; set; }
     public int? ConfirmedByEmployeeId { get; set; }
     public DateTime? ConfirmedAtUtc { get; set; }
+    // Lý do hủy do server ghi khi chuyển dòng sang Cancelled.
+    public string? CancelReason { get; set; }
 
     public Order Order { get; set; } = null!;
 

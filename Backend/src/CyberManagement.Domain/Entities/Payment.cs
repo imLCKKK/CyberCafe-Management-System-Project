@@ -10,6 +10,8 @@ public class Payment
     public int? OrderDetailId { get; set; }
     public int? WalletTransactionId { get; set; }
     public int? RefundOfPaymentId { get; set; }
+    // Khoản hoàn thay thế trỏ về khoản hoàn ZaloPay Failed đã có; mỗi tiền nhiệm tối đa một con.
+    public int? ReplacementOfRefundId { get; set; }
     public int? ZaloPayIntentId { get; set; }
     public DateTimeOffset? GatewayReservationExpiresAtUtc { get; set; }
     public string Type { get; set; } = "Payment";
@@ -33,5 +35,6 @@ public class Payment
     public OrderDetail? OrderDetail { get; set; }
     public WalletTransaction? WalletTransaction { get; set; }
     public Payment? RefundOfPayment { get; set; }
+    public Payment? ReplacementOfRefund { get; set; }
     public ZaloPayIntent? ZaloPayIntent { get; set; }
 }

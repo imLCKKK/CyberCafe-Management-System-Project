@@ -13,6 +13,8 @@ public interface IOrderRepository
     Task LockRelatedSessionAsync(int orderId, CancellationToken ct);
     Task<bool> CategoryActiveAsync(int categoryId, CancellationToken ct);
     Task<Order?> LockAsync(int orderId, CancellationToken ct);
+    // Đọc dòng món dưới khoá mà không gắn entity để ghi, dùng cho thao tác chỉ ghi thêm bản ghi khác.
+    Task<OrderLineSnapshot?> LockLinesAsync(int orderId, CancellationToken ct);
     Task<OrderOperation?> FindOperationAsync(OrderActor actor, string route, string key, CancellationToken ct);
     Task<OrderDto> ReadAsync(int orderId, int? customerId, CancellationToken ct);
     Task<OrderPageDto> ReadPageAsync(int? customerId, string? status, int page, int pageSize, CancellationToken ct);
@@ -28,5 +30,19 @@ public interface IOrderRepository
     void Add(Order order);
     void AddPayment(Payment payment);
     void AddOperation(OrderOperation operation);
+    // Ghi lịch sử trạng thái mà không gắn entity đơn để ghi, giữ rowversion của đơn nguyên vẹn.
+    void AddStatusHistory(OrderStatusHistory history);
     Task SaveAsync(CancellationToken ct);
+
+    // Yêu cầu hủy của khách và duyệt/hủy của nhân viên.
+    Task<IReadOnlyList<OrderCancellationRequest>> CancellationRequestsAsync(int orderId, CancellationToken ct);
+    Task<OrderCancellationRequest?> LockCancellationRequestAsync(int orderId, int requestId, CancellationToken ct);
+    Task<IReadOnlyList<OrderCancellationRequest>> PendingCancellationRequestsAsync(int orderId, CancellationToken ct);
+    void AddCancellationRequest(OrderCancellationRequest request);
+
+    // Khoản hoàn: đọc, duyệt và tạo yêu cầu thay thế.
+    Task<IReadOnlyList<Payment>> RefundsAsync(int orderId, CancellationToken ct);
+    Task<Payment?> LockRefundAsync(int orderId, int refundId, CancellationToken ct);
+    Task<IReadOnlyList<RefundAttempt>> RefundAttemptsAsync(int paymentId, CancellationToken ct);
+    Task<IReadOnlyList<int>> ApprovedRefundWorkAsync(CancellationToken ct);
 }
