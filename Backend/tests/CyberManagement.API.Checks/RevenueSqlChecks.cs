@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Data.SqlClient;
 using CyberManagement.Application;
 using CyberManagement.Application.DTOs.Identity;
+using CyberManagement.Application.DTOs.Realtime;
 using CyberManagement.Application.DTOs.Revenue;
 using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Application.Interfaces.Services;
@@ -15,6 +16,8 @@ using CyberManagement.Application.Wallets;
 using CyberManagement.Infrastructure.Wallets;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 internal static class RevenueSqlChecks
 {
@@ -28,6 +31,7 @@ internal static class RevenueSqlChecks
             fixture.Configure(options);
             if (probe is not null) options.AddInterceptors(probe);
         });
+        services.AddLogging();
         services.AddApplicationServices();
         services.AddScoped<IRevenueQueries, RevenueQueries>();
         services.AddScoped<IIdentityRepository, IdentityRepository>();
@@ -53,6 +57,8 @@ internal static class RevenueSqlChecks
         services.AddScoped<IVoucherUnitOfWork, VoucherUnitOfWork>();
         services.AddScoped<IInvoiceRepository, InvoiceRepository>();
         services.AddScoped<IInvoiceUnitOfWork, InvoiceUnitOfWork>();
+        services.TryAddSingleton<IRealtimePublisher, NoOpRealtimePublisher>();
+        services.TryAddSingleton(TimeProvider.System);
     }
 
     public static async Task RunAsync()
@@ -121,7 +127,8 @@ internal static class RevenueSqlChecks
             }
             Check(!await WriterBlockedAsync(), "Customer locks released after cancellation");
             var integrationChecks=await RevenueInvoiceIntegrationChecks.RunAsync(provider,seed);
-            Console.WriteLine($"{10+integrationChecks} revenue SQL checks passed; isolated fixture data and existing service hooks, no provider call.");
+            var orderIntegrationChecks=await RevenueOrderIntegrationChecks.RunAsync(provider,seed);
+            Console.WriteLine($"{10+integrationChecks+orderIntegrationChecks} revenue SQL checks passed; isolated fixture data and real integrated services, no provider call.");
 
             async Task<bool> WriterBlockedAsync()
             {
@@ -217,4 +224,11 @@ internal static class RevenueSqlChecks
         }
     }
     private static void Check(bool result,string name) { if(!result) throw new InvalidOperationException(name); Console.WriteLine("PASS "+name); }
+
+    private sealed class NoOpRealtimePublisher : IRealtimePublisher
+    {
+        public Task PublishToPermissionAsync(string permission, RealtimeEvent message, CancellationToken ct) => Task.CompletedTask;
+        public Task PublishToAccountAsync(RealtimeAccountType type, int id, RealtimeEvent message, CancellationToken ct) => Task.CompletedTask;
+        public Task PublishTournamentChangedAsync(RealtimeEvent message, CancellationToken ct) => Task.CompletedTask;
+    }
 }

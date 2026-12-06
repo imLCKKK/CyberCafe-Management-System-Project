@@ -23,6 +23,9 @@
   <ItemGroup>
     <None Include="../../integrations/opgg/fixtures/snapshot-hash.json" Link="fixtures/snapshot-hash.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\database\NexoraMenuSeed.sql" Link="Assets\NexoraMenuSeed.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\DemoTrialSeed.sql" Link="Assets\DemoTrialSeed.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\schema.dbml" Link="Assets\schema.dbml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\CyberManagement.sql" Link="Assets\CyberManagement.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\docs\nexora-menu-assets.json" Link="Assets\nexora-menu-assets.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

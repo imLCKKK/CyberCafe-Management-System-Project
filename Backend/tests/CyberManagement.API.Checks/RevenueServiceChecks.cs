@@ -260,6 +260,105 @@ internal static class RevenueServiceChecks
             Assert((await Report(f)).NetRevenue==100);
             var t=(await Reconcile(f)).Transactions.Single();Assert(t.EntityType=="WalletTransaction" && t.PaymentTimeBasis=="Source");
         });
+        await Case("Cash confirmation-basis payment from OrderService is valid and excluded from provider ConfirmationSummary", async () =>
+        {
+            var f=new Fixture(day); f.Order(1,100); f.Pay(1,1,100,"Cash");
+            f.Payments[0].PaymentTimeBasis="Confirmation";
+            var report=await Report(f);
+            Assert(report.CollectedAmount==100 && report.NetRevenue==100 && report.PaymentMethods.Single(x=>x.Method=="Cash").NetRevenue==100);
+            var reconciled=await Reconcile(f);
+            Assert(!reconciled.Issues.Any(x=>x.Code=="PaymentTimeInvalid") && reconciled.ConfirmationSummary.TransactionCount==0);
+            // Sai mốc PaymentTime != ConfirmedAt vẫn phải bị chặn.
+            f.Payments[0].PaymentTime=day.AddMinutes(-5); f.Payments[0].PaymentTimeBasis="Source";
+            Assert((await Reconcile(f)).Issues.Any(x=>x.Code=="PaymentTimeInvalid"));
+            await Throws<BusinessRuleException>(()=>Report(f));
+        });
+        await Case("Discount, payment methods, top-up breakdown, top products and daily invariants match API policy", async () =>
+        {
+            var f=new Fixture(day);
+            // Đơn 1: Cash đã thu, 2 món (1 hoạt động, 1 đã hủy), voucher giảm 15k (10k món 1 + 5k món 2).
+            f.Orders.Add(new Order
+            {
+                OrderId=1, CustomerId=1, OrderTime=day.UtcDateTime, PaymentMethod="Cash", Status="Mixed",
+                VoucherCodeSnapshot="SAVE15", VoucherDiscountTypeSnapshot="Fixed", VoucherDiscountValueSnapshot=15,
+                DiscountAmount=15, TotalAmount=85,
+                Details=[
+                    new OrderDetail { OrderDetailId=10, OrderId=1, ProductId=1, Quantity=2, UnitPrice=35, DiscountAmount=10, ProductNameSnapshot="Sting", Status="Confirmed" },
+                    new OrderDetail { OrderDetailId=11, OrderId=1, ProductId=2, Quantity=1, UnitPrice=30, DiscountAmount=5, ProductNameSnapshot="Mì tôm", Status="Cancelled" }
+                ]
+            });
+            f.Pay(1,1,85,"Cash"); f.Payments[0].PaymentTimeBasis="Confirmation";
+            f.Pay(2,1,25,"Cash",type:"Refund",original:1); f.Payments.Last().OrderDetailId=11; f.Payments.Last().PaymentTimeBasis="Confirmation";
+            // Đơn 2: Voucher 100% (0 đồng), không có Payment.
+            f.Orders.Add(new Order
+            {
+                OrderId=2, CustomerId=1, OrderTime=day.UtcDateTime, PaymentMethod="Cash", Status="Pending",
+                VoucherCodeSnapshot="FREE20", VoucherDiscountTypeSnapshot="Percent", VoucherDiscountValueSnapshot=100,
+                DiscountAmount=20, TotalAmount=0,
+                Details=[new OrderDetail { OrderDetailId=20, OrderId=2, ProductId=1, Quantity=1, UnitPrice=20, DiscountAmount=20, ProductNameSnapshot="Sting", Status="Pending" }]
+            });
+            // Đơn 3: Cash chưa thu — không tính vào doanh thu, giảm giá hay top sản phẩm.
+            f.Orders.Add(new Order
+            {
+                OrderId=3, CustomerId=1, OrderTime=day.UtcDateTime, PaymentMethod="Cash", Status="Pending",
+                DiscountAmount=10, TotalAmount=40,
+                Details=[new OrderDetail { OrderDetailId=30, OrderId=3, ProductId=3, Quantity=1, UnitPrice=50, DiscountAmount=10, ProductNameSnapshot="Chưa thu", Status="Pending" }]
+            });
+            // Nạp quầy có bonus + nạp ZaloPay.
+            f.TopUps.Add(new CounterTopUpRequest { RequestId=1, CustomerId=1, Amount=50000, BonusAmount=5000, TotalAmount=55000, Status="Approved", CashAmountReceived=50000, WalletTransactionId=901, ApprovedAt=day.UtcDateTime });
+            f.Wallets.Add(new WalletTransaction { TransactionId=901, CustomerId=1, Kind="Credit", Type="TopUp", SourceType="CounterTopUp", SourceId="1", Amount=55000, CreatedAt=day.UtcDateTime });
+            f.Wallets.Add(new WalletTransaction { TransactionId=902, CustomerId=1, Kind="Credit", Type="TopUp", SourceType="ZaloPayTopUp", SourceId="zp-1", Amount=30000, CreatedAt=day.UtcDateTime });
+            var r=await Report(f);
+            Assert(r.CollectedAmount==85 && r.RefundedAmount==25 && r.NetRevenue==60);
+            Assert(r.DiscountAmount==30); // 10k từ dòng hoạt động đơn 1 + 20k từ đơn 0đ
+            Assert(r.PaymentMethods.Single(x=>x.Method=="Cash").NetRevenue==60 && r.PaymentMethods.Sum(x=>x.NetRevenue)==r.NetRevenue);
+            Assert(r.TopUpBreakdown.CounterCashCollectedAmount==50000 && r.TopUpBreakdown.CounterBonusAmount==5000
+                && r.TopUpBreakdown.ZaloPayCollectedAmount==30000 && r.TopUpBreakdown.TotalCollectedAmount==80000);
+            Assert(r.TopProducts.Count==1 && r.TopProducts[0].ProductId==1 && r.TopProducts[0].Quantity==3
+                && r.TopProducts[0].GrossAmount==90 && r.TopProducts[0].DiscountAmount==30 && r.TopProducts[0].NetAmount==60);
+            var d=r.Daily.Single();
+            Assert(d.CollectedAmount==85 && d.RefundedAmount==25 && d.DiscountAmount==30 && d.TopUpCollectedAmount==80000 && d.NetRevenue==60);
+        });
+        await Case("Partially cancelled order without invoice flags unresolved refund until refunded", async () =>
+        {
+            var f=new Fixture(day);
+            f.Orders.Add(new Order
+            {
+                OrderId=1, CustomerId=1, OrderTime=day.UtcDateTime, PaymentMethod="ZaloPay", Status="Mixed", TotalAmount=100,
+                Details=[
+                    new OrderDetail { OrderDetailId=10, OrderId=1, ProductId=1, Quantity=1, UnitPrice=60, ProductNameSnapshot="A", Status="Confirmed" },
+                    new OrderDetail { OrderDetailId=11, OrderId=1, ProductId=2, Quantity=1, UnitPrice=40, ProductNameSnapshot="B", Status="Cancelled" }
+                ]
+            });
+            f.Pay(1,1,100,"ZaloPay");
+            f.Pay(2,1,40,"ZaloPay",type:"Refund",status:"Pending",original:1);
+            f.Movements.AddRange(
+                new InventoryTransaction { InvTransId=1, OrderId=1, OrderDetailId=10, ProductId=1, Type="Sale", Quantity=-1, Before=10, After=9 },
+                new InventoryTransaction { InvTransId=2, OrderId=1, OrderDetailId=11, ProductId=2, Type="Sale", Quantity=-1, Before=10, After=9 },
+                new InventoryTransaction { InvTransId=3, OrderId=1, OrderDetailId=11, ProductId=2, Type="Return", Quantity=1, Before=9, After=10 });
+            var unresolved=await Reconcile(f);
+            Assert(unresolved.Issues.Any(x=>x.Code=="OrderRefundUnresolved" && x.ExpectedValue==60 && x.ActualValue==100));
+            // Khi hoàn ZaloPay chuyển Succeeded (Confirmation basis), đối soát cân bằng.
+            var refund=f.Payments.Last(); refund.Status="Succeeded"; refund.PaymentTime=day; refund.ConfirmedAt=day; refund.PaymentTimeBasis="Confirmation"; refund.ProviderOccurredAt=null;
+            Assert((await Reconcile(f)).IsBalanced);
+        });
+        await Case("ZaloPay replacement refund validates failed predecessor and counts once when succeeded", async () =>
+        {
+            var f=new Fixture(day); f.Order(1,100); f.Orders[0].Status="Cancelled"; f.Orders[0].Details.First().Status="Cancelled";
+            f.Pay(1,1,100,"ZaloPay");
+            f.Pay(2,1,100,"ZaloPay",type:"Refund",status:"Failed",original:1);
+            f.Pay(3,1,100,"ZaloPay",type:"Refund",status:"Succeeded",original:1);
+            f.Payments.Last().ReplacementOfRefundId=2; f.Payments.Last().PaymentTimeBasis="Confirmation"; f.Payments.Last().ProviderOccurredAt=null;
+            f.Movements.AddRange(
+                new InventoryTransaction { InvTransId=1, OrderId=1, OrderDetailId=10, ProductId=1, Type="Sale", Quantity=-1, Before=10, After=9 },
+                new InventoryTransaction { InvTransId=2, OrderId=1, OrderDetailId=10, ProductId=1, Type="Return", Quantity=1, Before=9, After=10 });
+            var report=await Report(f);
+            Assert(report.CollectedAmount==100 && report.RefundedAmount==100 && report.NetRevenue==0);
+            Assert((await Reconcile(f)).IsBalanced);
+            // Sai tiền nhiệm (không phải Failed) phải báo RefundReplacementInvalid.
+            f.Payments[1].Status="Pending";
+            Assert((await Reconcile(f)).Issues.Any(x=>x.Code=="RefundReplacementInvalid"));
+        });
         if(failed.Count>0) throw new InvalidOperationException(string.Join("; ",failed));
         Console.WriteLine($"{count} revenue service checks passed (data fixtures; no SQL/API call).");
         return count;
