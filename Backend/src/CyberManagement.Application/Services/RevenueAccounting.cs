@@ -6,9 +6,10 @@ using CyberManagement.Domain.Entities;
 namespace CyberManagement.Application.Services;
 
 internal sealed record RevenueEntry(string Source, RevenueTransactionDto Transaction);
+internal sealed record RevenueTopUpEntry(DateTimeOffset OccurredAt, string Channel, decimal CollectedAmount, decimal BonusAmount);
 internal sealed record RevenueMoney(IReadOnlyList<RevenueEntry> Entries,
     IReadOnlyList<RevenueTransactionDto> Transactions, IReadOnlyList<ReconciliationIssueDto> Issues,
-    decimal TopUpCollectedAmount);
+    decimal TopUpCollectedAmount, IReadOnlyList<RevenueTopUpEntry> TopUps);
 
 // Chuẩn hóa nguồn thu/hoàn một lần; Payment ví chỉ dùng kiểm tra liên kết ledger.
 internal static class RevenueAccounting
@@ -141,11 +142,13 @@ internal static class RevenueAccounting
         }
 
         decimal topUp = 0;
+        var topUps = new List<RevenueTopUpEntry>();
         foreach (var request in data.CounterTopUps.Where(x => x.Status == "Approved"))
         {
             if (request.ApprovedAt is null)
             { AddIssue("TopUpEvidenceInvalid", "Khoản nạp đã duyệt thiếu giờ xác nhận.", "CounterTopUpRequest", request.RequestId); continue; }
-            if (!RevenueService.InPeriod(Utc(request.ApprovedAt.Value), from, to)) continue;
+            var approvedAt = Utc(request.ApprovedAt.Value);
+            if (!RevenueService.InPeriod(approvedAt, from, to)) continue;
             if (!Positive(request.Amount) || request.BonusAmount < 0 || request.CashAmountReceived != request.Amount
                 || request.TotalAmount != request.Amount + request.BonusAmount || request.WalletTransactionId is not int wid
                 || !wallets.TryGetValue(wid, out var ledger) || ledger.Type != "TopUp" || ledger.Kind != "Credit"
@@ -153,6 +156,7 @@ internal static class RevenueAccounting
                 || ledger.SourceType != "CounterTopUp" || ledger.SourceId != request.RequestId.ToString(CultureInfo.InvariantCulture))
             { AddIssue("TopUpEvidenceInvalid", "Tiền thực nhận, tiền tặng hoặc ledger nạp không khớp.", "CounterTopUpRequest", request.RequestId); continue; }
             topUp += request.CashAmountReceived!.Value;
+            topUps.Add(new(approvedAt!.Value, "Counter", request.CashAmountReceived!.Value, request.BonusAmount));
         }
         foreach (var wallet in data.WalletTransactions.Where(x => x.Type == "TopUp"
             && RevenueService.InPeriod(Utc(x.CreatedAt), from, to)))
@@ -163,10 +167,14 @@ internal static class RevenueAccounting
                     AddIssue("TopUpEvidenceInvalid", "Ledger nạp quầy thiếu phiếu đã duyệt.", "WalletTransaction", wallet.TransactionId);
             }
             else if (wallet.SourceType == "ZaloPayTopUp" && wallet.Kind == "Credit" && Positive(wallet.Amount)
-                && !string.IsNullOrWhiteSpace(wallet.SourceId)) topUp += wallet.Amount;
+                && !string.IsNullOrWhiteSpace(wallet.SourceId))
+            {
+                topUp += wallet.Amount;
+                topUps.Add(new(Utc(wallet.CreatedAt)!.Value, "ZaloPay", wallet.Amount, 0));
+            }
             else AddIssue("TopUpSourceInvalid", "Chưa xác định được nguồn thực nhận của khoản nạp.", "WalletTransaction", wallet.TransactionId);
         }
-        return new(entries, transactions.OrderBy(x => x.PaymentTime).ThenBy(x => x.EntityType).ThenBy(x => x.EntityId).ToArray(), issues, topUp);
+        return new(entries, transactions.OrderBy(x => x.PaymentTime).ThenBy(x => x.EntityType).ThenBy(x => x.EntityId).ToArray(), issues, topUp, topUps);
     }
 
     private static bool SameSource(Source? a, Source? b) => a is not null && b is not null
@@ -178,10 +186,11 @@ internal static class RevenueAccounting
     private static bool WalletTimeMatches(Payment mirror, DateTimeOffset? ledgerTime) => ledgerTime is not null
         && mirror.PaymentTime == ledgerTime && mirror.ConfirmedAt is not null
         && (mirror.PaymentTimeBasis == "Source" || (mirror.PaymentTimeBasis == "Confirmation" && mirror.PaymentTime == mirror.ConfirmedAt));
+    // Cash do nhân viên xác nhận tại server (PaymentTime == ConfirmedAt), chấp nhận cả Basis Source và Confirmation từ OrderService.
     private static bool ValidTime(Payment payment) => payment.PaymentTime is not null && payment.PaymentTime.Value != default
         && payment.ConfirmedAt is not null && payment.ConfirmedAt.Value != default
         && (payment.PaymentTimeBasis == "Confirmation"
-            ? payment.Method == "ZaloPay" && payment.PaymentTime == payment.ConfirmedAt
+            ? payment.Method is "ZaloPay" or "Cash" && payment.PaymentTime == payment.ConfirmedAt
             : payment.PaymentTimeBasis == "Source" && (payment.Method == "Cash"
                 ? payment.PaymentTime == payment.ConfirmedAt
                 : payment.ProviderOccurredAt is not null && payment.PaymentTime == payment.ProviderOccurredAt));

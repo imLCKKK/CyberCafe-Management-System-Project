@@ -28,6 +28,19 @@ public sealed class ReportsController(IRevenueService revenue) : ControllerBase
         return Ok(await revenue.GetRevenueAsync(Filter(from, to), employeeId, cancellationToken));
     }
 
+    // Xuất CSV báo cáo theo cùng bộ lọc và số liệu API (không cộng nạp ví vào doanh thu).
+    [HttpGet("export")]
+    [Produces("text/csv")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ExportRevenueCsv(CancellationToken cancellationToken,
+        [FromQuery] string? from = null, [FromQuery] string? to = null)
+    {
+        var employeeId = EmployeeId();
+        var report = await revenue.GetRevenueAsync(Filter(from, to), employeeId, cancellationToken);
+        var fileName = $"bao-cao-doanh-thu-{report.From:yyyy-MM-dd}-{report.To:yyyy-MM-dd}.csv";
+        return File(ReportExport.RenderCsvBytes(report), "text/csv; charset=utf-8", fileName);
+    }
+
     // Đọc sai lệch và bằng chứng giao dịch; không sửa nguồn dữ liệu.
     [HttpGet("reconciliation")]
     [ProducesResponseType<ReconciliationReportDto>(StatusCodes.Status200OK)]

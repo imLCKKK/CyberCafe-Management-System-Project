@@ -29,6 +29,22 @@ internal static class RevenueReconciliation
             if (reserved > original.Amount)
                 Issue("RefundLimitExceeded", "Tổng hoàn thành công và đang giữ chỗ vượt khoản thu gốc.", "Payment", original.PaymentId, original.Amount, reserved, "VND");
         }
+        var paymentMap = data.Payments.ToDictionary(x => x.PaymentId);
+        foreach (var replacement in data.Payments.Where(x => x.ReplacementOfRefundId != null))
+        {
+            var predecessorId = replacement.ReplacementOfRefundId!.Value;
+            paymentMap.TryGetValue(predecessorId, out var predecessor);
+            if (replacement.Type != "Refund" || replacement.Method != "ZaloPay" || predecessorId == replacement.PaymentId
+                || predecessor is null
+                || predecessor.Type != "Refund" || predecessor.Method != "ZaloPay" || predecessor.Status != "Failed"
+                || predecessor.ReplacementOfRefundId is not null
+                || predecessor.OrderId != replacement.OrderId
+                || predecessor.RefundOfPaymentId != replacement.RefundOfPaymentId
+                || replacement.Amount != predecessor.Amount
+                || data.Payments.Count(x => x.ReplacementOfRefundId == predecessorId) > 1)
+                Issue("RefundReplacementInvalid", "Khoản hoàn thay thế không khớp khoản hoàn ZaloPay đã thất bại.",
+                    "Payment", replacement.PaymentId, predecessor?.Amount, replacement.Amount, "VND");
+        }
         foreach (var original in data.WalletTransactions.Where(x => x.Amount < 0))
         {
             var refunded = data.WalletTransactions.Where(x => x.OriginalDebitId == original.TransactionId).Sum(x => x.Amount);
@@ -53,6 +69,11 @@ internal static class RevenueReconciliation
                 Issue("OrderOverCollected", "Khoản đã thu vượt giá trị gốc của đơn; cần xử lý tiền dư.", "Order", order.OrderId, order.TotalAmount, collected, "VND");
             if (closed && Net(sourceEntries) != 0)
                 Issue("ClosedOrderMoneyUnresolved", "Đơn đã hủy/hết hạn còn tiền thu chưa hoàn hoặc hoàn vượt thu.", "Order", order.OrderId, 0, Net(sourceEntries), "VND");
+            var remainingOrderPayable = order.Details.Where(x => x.Status != "Cancelled")
+                .Sum(x => x.UnitPrice * x.Quantity - x.DiscountAmount);
+            if (!closed && order.Details.Any(x => x.Status == "Cancelled") && Net(sourceEntries) > remainingOrderPayable)
+                Issue("OrderRefundUnresolved", "Đơn hủy một phần còn tiền thu vượt phần món còn hiệu lực; cần đối soát hoàn tiền.",
+                    "Order", order.OrderId, remainingOrderPayable, Net(sourceEntries), "VND");
             var usages = data.PromotionUsages.Where(x => x.OrderId == order.OrderId).ToArray();
             if (order.VoucherCodeSnapshot is not null)
             {
