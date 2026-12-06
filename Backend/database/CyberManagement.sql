@@ -2838,12 +2838,13 @@ IF NOT EXISTS (
     WHERE [MigrationId] = N'20261114112818_CounterTopUpBonuses'
 )
 BEGIN
+    EXEC(N'
     UPDATE [CounterTopUpRequests]
-    SET [BonusAmount] = CASE WHEN [Status] = N'Pending' THEN
+    SET [BonusAmount] = CASE WHEN [Status] = N''Pending'' THEN
         CASE [Amount] WHEN 50000 THEN 5000 WHEN 100000 THEN 15000
             WHEN 200000 THEN 35000 WHEN 300000 THEN 50000 WHEN 500000 THEN 100000 ELSE 0 END
         ELSE 0 END;
-    UPDATE [CounterTopUpRequests] SET [TotalAmount] = [Amount] + [BonusAmount];
+    UPDATE [CounterTopUpRequests] SET [TotalAmount] = [Amount] + [BonusAmount];');
 END;
 
 IF NOT EXISTS (
