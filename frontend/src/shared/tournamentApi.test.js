@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clearTournamentCreateKey, createTournament, previewTournamentTeams, tournamentCreateKey, tournamentTransitionKey, transitionTournament, updateTournament } from './tournamentApi.js';
+import { clearTournamentCreateKey, createTournament, previewTournamentTeams, tournamentCancellationKey, tournamentCreateKey, tournamentTransitionKey, transitionTournament, updateTournament } from './tournamentApi.js';
 import { clearStoredSession, getCurrentPrincipal, markSessionVerified, storeSession } from './auth/api.js';
 
 test('create intent survives retry, is scoped to employee and clears only its own key', () => {
@@ -49,6 +49,47 @@ test('transition retries retain their key while different versions or employees 
   assert.notEqual(tournamentTransitionKey(1, 43, request, storage).key, first.key);
   clearTournamentCreateKey(first, storage);
   assert.notEqual(tournamentTransitionKey(1, 42, request, storage).key, first.key);
+});
+
+test('cancellation retry key is tied to customer, registration and request without exposing the request in storage key', async () => {
+  const rows = new Map();
+  const storage = {
+    getItem: key => rows.get(key) ?? null,
+    setItem: (key, value) => rows.set(key, value),
+    removeItem: key => rows.delete(key),
+  };
+  const request = { expectedVersion: 'AAAAAAAAAAE=', reason: 'Không tham gia' };
+  const first = await tournamentCancellationKey(7, 42, request, storage);
+  assert.ok([...rows.keys()].every(key => !key.includes(request.reason)));
+  assert.deepEqual(await tournamentCancellationKey(7, 42, request, storage), first);
+  assert.notEqual((await tournamentCancellationKey(8, 42, request, storage)).key, first.key);
+  assert.notEqual((await tournamentCancellationKey(7, 43, request, storage)).key, first.key);
+  assert.notEqual((await tournamentCancellationKey(7, 42, { ...request, reason: 'Khác' }, storage)).key, first.key);
+});
+
+test('cancellation retry key still works on non-secure HTTP LAN origins when crypto.subtle is unavailable', async () => {
+  const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const realCrypto = globalThis.crypto;
+  const rows = new Map();
+  const storage = {
+    getItem: key => rows.get(key) ?? null,
+    setItem: (key, value) => rows.set(key, value),
+    removeItem: key => rows.delete(key),
+  };
+  Object.defineProperty(globalThis, 'crypto', {
+    configurable: true,
+    value: { getRandomValues: (arr) => realCrypto.getRandomValues(arr) },
+  });
+  try {
+    const request = { expectedVersion: 'AAAAAAAAAAE=', reason: 'Bận đột xuất' };
+    const first = await tournamentCancellationKey(7, 42, request, storage);
+    assert.ok(first.key.length === 32);
+    assert.ok([...rows.keys()].every(key => !key.includes(request.reason)));
+    assert.deepEqual(await tournamentCancellationKey(7, 42, request, storage), first);
+    assert.notEqual((await tournamentCancellationKey(7, 42, { ...request, reason: 'Khác' }, storage)).key, first.key);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', originalCrypto);
+  }
 });
 
 test('create sends the persisted key and update sends expectedVersion', async () => {

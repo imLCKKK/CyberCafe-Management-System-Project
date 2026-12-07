@@ -17,5 +17,6 @@ namespace CyberManagement.Application.DTOs.Vouchers
         DateTimeOffset EndDate,
         int? TotalUsageLimit,
         int? PerCustomerUsageLimit,
-        bool IsActive);
+        bool IsActive,
+        string Version);
 }

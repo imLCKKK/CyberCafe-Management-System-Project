@@ -41,7 +41,7 @@ internal static class TeamPreviewChecks
         var admin = await db.Employees.SingleAsync(e => e.Username == "admin");
         var t = new Tournament { Game = new Game { GameName = "VALORANT", TeamSize = 5, IsActive = true }, CreatedBy = admin.EmployeeId,
             TournamentName = "Preview integration", Status = "RegistrationClosed", RegistrationStart = DateTime.UtcNow.AddDays(-1),
-            RegistrationEnd = DateTime.UtcNow, StartTime = DateTime.UtcNow.AddHours(1) };
+            RegistrationEnd = DateTime.UtcNow, FullRefundBeforeUtc = DateTime.UtcNow, StartTime = DateTime.UtcNow.AddHours(1) };
         var rank = new GameRank { Game = t.Game, RankName = "Declared", RankOrder = 1 };
         var rows = new List<TournamentRegistration>();
         for (var i = 0; i < 10; i++)
@@ -231,6 +231,37 @@ internal static class TeamPreviewChecks
             && source.GetProperty("proposal").GetProperty("modelVersion").GetString() == (hasModel ? "preview-test-only" : null)
             && await db.TeamMembers.CountAsync(x => x.Team.TournamentId == t.TournamentId) == 10
             && await db.AuditLogs.CountAsync(x => x.RequestKey == key) == 1, "SQL snapshot pins the ten inputs and source with one audit receipt");
+        async Task<(int Status, JsonElement Body)> Transition(string target, string expectedVersion, int? tournamentId = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/admin/tournaments/{tournamentId ?? t.TournamentId}/transitions")
+            {
+                Content = JsonContent.Create(new { toStatus = target, expectedVersion })
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", staff["Admin"]);
+            request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            using var response = await client.SendAsync(request);
+            return ((int)response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>());
+        }
+        var savedVersion = Convert.ToBase64String(stored.Version);
+        Check((await Transition("Completed", savedVersion)).Status == 409, "cannot complete before starting");
+        rows[0].Status = "Cancelled";
+        await db.SaveChangesAsync();
+        Check((await Transition("InProgress", savedVersion)).Status == 409, "cannot start with an ineligible team member");
+        rows[0].Status = "Registered";
+        await db.SaveChangesAsync();
+        var started = await Transition("InProgress", savedVersion);
+        Check(started.Status == 200 && started.Body.GetProperty("status").GetString() == "InProgress", "complete teams can start");
+        var completed = await Transition("Completed", started.Body.GetProperty("version").GetString()!);
+        Check(completed.Status == 200 && completed.Body.GetProperty("status").GetString() == "Completed", "in-progress tournament can complete");
+        Check((await Transition("RegistrationOpen", completed.Body.GetProperty("version").GetString()!)).Status == 409,
+            "completed tournament cannot reopen");
+        var expired = new Tournament { GameId = t.GameId, CreatedBy = admin.EmployeeId, TournamentName = "Expired draft",
+            Status = "Draft", RegistrationStart = DateTime.UtcNow.AddDays(-2),
+            RegistrationEnd = DateTime.UtcNow.AddDays(-1), StartTime = DateTime.UtcNow.AddHours(1) };
+        db.Tournaments.Add(expired);
+        await db.SaveChangesAsync();
+        Check((await Transition("RegistrationOpen", Convert.ToBase64String(expired.Version), expired.TournamentId)).Status == 409,
+            "expired draft cannot open registration");
         Console.WriteLine($"{checks} preview checks passed ({provider}, generated roster, ML fixture enabled: {hasModel}).");
     }
 }

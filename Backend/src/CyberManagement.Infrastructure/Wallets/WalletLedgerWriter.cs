@@ -101,9 +101,15 @@ public sealed class WalletLedgerWriter(ApplicationDbContext database) : IWalletL
         var original = await database.WalletTransactions.AsNoTracking().SingleOrDefaultAsync(
             row => row.TransactionId == mutation.OriginalDebitId, cancellationToken);
         if (original is null || original.CustomerId != mutation.CustomerId || original.Kind != "Debit"
-            || original.Amount >= 0 || original.Type != "OrderPayment" || original.SourceType != "Order"
-            || createdInTransaction.Any(row => row.TransactionId == original.TransactionId))
-            throw new BusinessRuleException("Chỉ được hoàn khoản thanh toán đơn bằng ví đã ghi nhận của chính khách hàng.");
+            || original.Amount >= 0 || createdInTransaction.Any(row => row.TransactionId == original.TransactionId))
+            throw new BusinessRuleException("Khoản debit gốc không hợp lệ.");
+        var matchesOrder = mutation.Type == "OrderRefund" && mutation.SourceType == "OrderDetail"
+            && original.Type == "OrderPayment" && original.SourceType == "Order";
+        var matchesTournament = mutation.Type == "TournamentRefund" && mutation.SourceType == "TournamentRegistration"
+            && original.Type == "TournamentFee" && original.SourceType == "TournamentRegistration"
+            && original.SourceId == mutation.SourceId;
+        if (!matchesOrder && !matchesTournament)
+            throw new BusinessRuleException("Khoản hoàn không khớp nguồn debit gốc.");
         var refunded = await database.WalletTransactions.Where(row => row.OriginalDebitId == original.TransactionId)
             .SumAsync(row => (decimal?)row.Amount, cancellationToken) ?? 0m;
         refunded += database.ChangeTracker.Entries<WalletTransaction>()
@@ -190,6 +196,7 @@ public sealed class WalletLedgerWriter(ApplicationDbContext database) : IWalletL
             (WalletMutationKind.Debit, "TournamentFee", "TournamentRegistration") => true,
             (WalletMutationKind.Debit, "OrderPayment", "Order") => true,
             (WalletMutationKind.Refund, "OrderRefund", "OrderDetail") => true,
+            (WalletMutationKind.Refund, "TournamentRefund", "TournamentRegistration") => true,
             _ => false
         };
         if (!validSource) throw new ValidationException("Loại và nguồn thao tác ví không phù hợp.");

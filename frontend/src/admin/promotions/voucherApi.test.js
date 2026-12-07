@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { clearVerifiedSession, markSessionVerified, storeSession } from '../../shared/auth/api.js';
-import { voucherApi, voucherInputDate, voucherPayload } from './voucherApi.js';
+import { voucherApi, voucherAvailability, voucherInputDate, voucherPayload } from './voucherApi.js';
 
 const original = { fetch: globalThis.fetch, storage: globalThis.localStorage, window: globalThis.window };
 const form = () => ({
@@ -37,6 +37,15 @@ test('fixed payload preserves caps and separate system/customer limits', () => {
   assert.equal(payload.totalUsageLimit, 100); assert.equal(payload.perCustomerUsageLimit, 2);
   assert.equal(payload.isActive, false);
 });
+test('voucher availability respects enabled status and exact validity boundaries', () => {
+  const row = { ...voucherPayload(form()) };
+  const start = Date.parse(row.startDate), end = Date.parse(row.endDate);
+  assert.equal(voucherAvailability(row, start - 1), 'scheduled');
+  assert.equal(voucherAvailability(row, start), 'active');
+  assert.equal(voucherAvailability(row, end - 1), 'active');
+  assert.equal(voucherAvailability(row, end), 'expired');
+  assert.equal(voucherAvailability({ ...row, isActive: false }, start), 'inactive');
+});
 test('invalid input cannot silently become zero, unlimited, rounded money or wrong dates', () => {
   for (const change of [
     { code: 'bad code' }, { name: '  ' }, { discountValue: '' }, { discountValue: '101' },
@@ -49,20 +58,22 @@ test('invalid input cannot silently become zero, unlimited, rounded money or wro
 test('create/update/status use authenticated voucher API and status changes only status', async () => {
   const calls = [];
   const payload = voucherPayload(form());
-  const row = { ...payload, id: 8 };
+  const version = 'AAAAAAAAAAA=';
+  const row = { ...payload, id: 8, version };
   globalThis.fetch = async (url, options) => {
     calls.push({ url, options });
     return Response.json(options.method === 'GET' ? [row] : row);
   };
   await voucherApi.list(); await voucherApi.create(payload);
-  await voucherApi.update(8, payload); await voucherApi.setStatus(8, false);
+  await voucherApi.update(8, { ...payload, expectedVersion: version });
+  await voucherApi.setStatus(8, false, version);
   assert.deepEqual(calls.map(({ url, options }) => [url, options.method]), [
     ['/api/admin/vouchers', 'GET'], ['/api/admin/vouchers', 'POST'],
     ['/api/admin/vouchers/8', 'PUT'], ['/api/admin/vouchers/8/status', 'PUT'],
   ]);
   assert.equal(calls[1].options.headers.get('Authorization'), 'Bearer voucher-test-token');
-  assert.deepEqual(JSON.parse(calls[2].options.body), payload);
-  assert.deepEqual(JSON.parse(calls[3].options.body), { isActive: false });
+  assert.deepEqual(JSON.parse(calls[2].options.body), { ...payload, expectedVersion: version });
+  assert.deepEqual(JSON.parse(calls[3].options.body), { isActive: false, expectedVersion: version });
 });
 test('malformed or unsafe server money is rejected rather than displayed or saved rounded', async () => {
   for (const data of [{}, [{ ...voucherPayload(form()), id: 8, minOrderAmount: Number.MAX_SAFE_INTEGER + 1 }]]) {
