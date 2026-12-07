@@ -47,13 +47,28 @@ export function tournamentTransitionKey(employeeId, tournamentId, request, stora
   return tournamentIntentKey('transition', employeeId, { tournamentId, ...request }, storage);
 }
 
+async function fingerprintPayload(payload) {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  if (globalThis.crypto?.subtle?.digest) {
+    const hash = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+  // HTTP qua IP LAN không phải secure context nên crypto.subtle không khả dụng; dùng băm cục bộ cho khóa localStorage.
+  const seeds = [0x811c9dc5, 0x9e3779b1, 0x85ebca77, 0xc2b2ae3d];
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    for (let s = 0; s < seeds.length; s += 1) {
+      seeds[s] = Math.imul(seeds[s] ^ (b + s * 31 + i), 0x01000193) >>> 0;
+    }
+  }
+  return seeds.map((v) => v.toString(16).padStart(8, '0')).join('');
+}
+
 export async function tournamentCancellationKey(customerId, registrationId, request, storage = globalThis.localStorage) {
   const normalizedId = typeof customerId === 'string' && /^\d+$/.test(customerId)
     ? Number(customerId) : customerId;
   if (!Number.isSafeInteger(normalizedId) || normalizedId <= 0) throw new Error('Không xác định được khách hàng.');
-  const fingerprint = await globalThis.crypto.subtle.digest('SHA-256',
-    new TextEncoder().encode(JSON.stringify({ registrationId, ...request })));
-  const digest = Array.from(new Uint8Array(fingerprint), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const digest = await fingerprintPayload({ registrationId, ...request });
   const storageKey = `cybermanagement.tournament-cancel-registration.v1:${normalizedId}:${digest}`;
   let key;
   try {
