@@ -10,131 +10,49 @@
 
 ## 1. Danh mục thành phần bàn giao
 
-| Thành phần | Đường dẫn trong repo | Vai trò & Trạng thái kiểm chứng |
-| --- | --- | --- |
-| Lịch sử migration chính (EF Core) | `Backend/src/CyberManagement.Infrastructure/Migrations/` | **Nguồn chuẩn duy nhất** — 29 migrations, 0 pending model changes (`--session-schema` 17/17 PASS). |
-| Schema mô tả DBML | [Backend/database/schema.dbml](../Backend/database/schema.dbml) | Khớp **100% 45/45 bảng và 100% cột** với EF `IDesignTimeModel` (được xuất bởi `SchemaExport` và xác minh bằng `--check-schema` + `--database-handoff-checks`). |
-| Script SQL đầy đủ (idempotent) | [Backend/database/CyberManagement.sql](../Backend/database/CyberManagement.sql) | Áp đủ 29 migrations đúng thứ tự; `SchemaExport` tự bọc các câu `UPDATE` cùng batch với `ALTER TABLE ADD` (`20261114112818_CounterTopUpBonuses`, `20261205151719_AddTournamentCancellation`) trong `EXEC(N'...')` và kiểm chứng chạy sạch trên DB SQL Server rỗng mới (45 bảng, 29 rows `__EFMigrationsHistory`). |
-| Seed menu NEXORA chính thức | [Backend/database/NexoraMenuSeed.sql](../Backend/database/NexoraMenuSeed.sql) | Nạp 7 danh mục & 62 món chuẩn ảnh/giá (`Stock = 0`); hỗ trợ `CyberManagement_Dev`, `CyberManagement_Trial*`, `CyberManagement_AuthChecks_*`; idempotent (chạy lặp thêm 0 dòng, giữ nguyên sửa đổi về sau). |
-| Seed dữ liệu demo DB thử | [Backend/database/DemoTrialSeed.sql](../Backend/database/DemoTrialSeed.sql) | **Chỉ chạy trên `CyberManagement_Trial*` / `CyberManagement_AuthChecks_*`** (tự chặn trên `CyberManagement_Dev` và DB chung). Nạp idempotent 2 phòng, 2 loại máy, 6 máy, 1 nhà cung cấp, 2 voucher hoạt động (`NEXORA10K`, `NEXORA10P`) và nhập kho khởi tạo `+20` cho 6 món tiêu biểu (`InventoryTransactions.Type = 'Receive'`). Không tạo hóa đơn/Payment/ledger giả. |
-| Seed đăng ký giải đấu mẫu | [Backend/database/seed/tournament-registrations-seed.csv](../Backend/database/seed/tournament-registrations-seed.csv) | Dữ liệu đầu vào kiểm thử giải đấu / chia đội ML. |
-| Seed tài khoản & quyền (ứng dụng) | `IdentitySeeder` (`Backend/src/CyberManagement.Application/Services/IdentitySeeder.cs`) | Tạo idempotent 5 vai trò (`Admin`, `Manager`, `Cashier`, `Waiter`, `Technician`), toàn bộ catalog quyền và 5 tài khoản nhân viên với mật khẩu cấu hình qua biến môi trường / User Secrets (không hardcode mật khẩu trong Git). |
-| Bảng nguồn số liệu & đối soát | [docs/scrum-44-revenue-reconciliation-handoff.md](scrum-44-revenue-reconciliation-handoff.md) | Bảng giải thích chỉ tiêu doanh thu/giảm/hoàn/nạp ví/tồn kho cho demo & xác nhận owner. |
+| Thành phần                                  | Đường dẫn trong repo                                                                                                  | Vai trò & Trạng thái kiểm chứng                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Lịch sử migration chính (EF Core)           | `Backend/src/CyberManagement.Infrastructure/Migrations/`                                                              | **Nguồn chuẩn duy nhất** — 29 migrations, 0 pending model changes (`--session-schema` 17/17 PASS).                                                                                                                                                                                                                                                                       |
+| Schema mô tả DBML                           | [Backend/database/schema.dbml](../Backend/database/schema.dbml)                                                       | Khớp **100% 45/45 bảng và 100% cột** với EF `IDesignTimeModel` (được xuất bởi `SchemaExport` và xác minh bằng `--check-schema` + `--database-handoff-checks`).                                                                                                                                                                                                           |
+| Bộ sơ đồ ERD chi tiết (dbdiagram.io)        | [docs/erd/](erd/) (`4` ảnh PNG + `4` file PDF vector)                                                                 | 4 cụm nghiệp vụ đầy đủ 45 bảng, cột, kiểu dữ liệu, PK/FK khớp 100% `schema.dbml` (29 migrations), nhúng trực tiếp tại Mục 2.                                                                                                                                                                                                                                              |
+| Script SQL đầy đủ (idempotent)              | [Backend/database/CyberManagement.sql](../Backend/database/CyberManagement.sql)                                       | Áp đủ 29 migrations đúng thứ tự; `SchemaExport` tự bọc các câu `UPDATE` cùng batch với `ALTER TABLE ADD` (`20261114112818_CounterTopUpBonuses`, `20261205151719_AddTournamentCancellation`) trong `EXEC(N'...')` và kiểm chứng chạy sạch trên DB SQL Server rỗng mới (45 bảng, 29 rows `__EFMigrationsHistory`).                                                         |
+| Seed menu NEXORA chính thức                 | [Backend/database/NexoraMenuSeed.sql](../Backend/database/NexoraMenuSeed.sql)                                         | Nạp 7 danh mục & 62 món chuẩn ảnh/giá (`Stock = 0`); hỗ trợ `CyberManagement_Dev`, `CyberManagement_Trial*`, `CyberManagement_AuthChecks_*`; idempotent (chạy lặp thêm 0 dòng, giữ nguyên sửa đổi về sau).                                                                                                                                                               |
+| Seed dữ liệu demo DB thử                    | [Backend/database/DemoTrialSeed.sql](../Backend/database/DemoTrialSeed.sql)                                           | **Chỉ chạy trên `CyberManagement_Trial*` / `CyberManagement_AuthChecks_*`** (tự chặn trên `CyberManagement_Dev` và DB chung). Nạp idempotent 2 phòng, 2 loại máy, 6 máy, 1 nhà cung cấp, 2 voucher hoạt động (`NEXORA10K`, `NEXORA10P`) và nhập kho khởi tạo `+20` cho 6 món tiêu biểu (`InventoryTransactions.Type = 'Receive'`). Không tạo hóa đơn/Payment/ledger giả. |
+| Seed đăng ký giải đấu mẫu                   | [Backend/database/seed/tournament-registrations-seed.csv](../Backend/database/seed/tournament-registrations-seed.csv) | Dữ liệu đầu vào kiểm thử giải đấu / chia đội ML.                                                                                                                                                                                                                                                                                                                         |
+| Seed tài khoản & quyền (ứng dụng)           | `IdentitySeeder` (`Backend/src/CyberManagement.Application/Services/IdentitySeeder.cs`)                               | Tạo idempotent 5 vai trò (`Admin`, `Manager`, `Cashier`, `Waiter`, `Technician`), toàn bộ catalog quyền và 5 tài khoản nhân viên với mật khẩu cấu hình qua biến môi trường / User Secrets (không hardcode mật khẩu trong Git).                                                                                                                                           |
+| Bảng nguồn số liệu & đối soát               | [docs/scrum-44-revenue-reconciliation-handoff.md](scrum-44-revenue-reconciliation-handoff.md)                         | Bảng giải thích chỉ tiêu doanh thu/giảm/hoàn/nạp ví/tồn kho cho demo & xác nhận owner.                                                                                                                                                                                                                                                                                   |
 
 ---
 
-## 2. Sơ đồ ERD tổng quan (45 bảng nghiệp vụ — khớp `schema.dbml` & EF Migrations)
+## 2. Sơ đồ ERD chi tiết (45 bảng nghiệp vụ — khớp `schema.dbml` & EF Migrations)
 
 > **Quy tắc định danh:** `Employees.EmployeeId` (nhân viên) và `Customers.CustomerId` (khách hàng) kiểu `int`, không có bảng Account chung. Chi tiết kiểu cột, CHECK constraint và filtered unique index xem tại [schema.dbml](../Backend/database/schema.dbml).
 
 ### 2.1. Định danh, Quyền, Khách hàng, Ví & ZaloPay (11 bảng)
 
-```mermaid
-erDiagram
-    Roles ||--o{ RolePermissions : has
-    Permissions ||--o{ RolePermissions : granted_by
-    Roles ||--o{ Employees : assigned_to
-    Employees ||--o{ Shifts : works
-    Employees ||--o{ AuditLogs : records
-    Customers ||--o{ CustomerStatusHistory : tracks
-    Employees ||--o{ CustomerStatusHistory : changes
-    Customers ||--o{ WalletTransactions : owns
-    WalletTransactions ||--o{ WalletTransactions : original_debit
-    Employees ||--o{ WalletTransactions : actor
-    Customers ||--o{ CounterTopUpRequests : requests
-    Employees ||--o{ CounterTopUpRequests : approves
-    WalletTransactions ||--o| CounterTopUpRequests : credits
-    Customers ||--o{ ZaloPayIntents : initiates
-    WalletTransactions ||--o| ZaloPayIntents : topup_ledger
-    Orders ||--o{ ZaloPayIntents : order_intent
-    Payments ||--o{ ZaloPayIntents : settles
-```
+![ERD Cụm 1 — Định danh, Quyền, Khách hàng, Ví & ZaloPay](erd/erd-1-identity-wallet-zalopay.png)
+
+- **Bản vector PDF gốc (zoom nét):** [erd-1-identity-wallet-zalopay.pdf](erd/erd-1-identity-wallet-zalopay.pdf)
 
 ### 2.2. Máy tính, Bảo trì, Phiên chơi & Tính tiền giờ (6 bảng)
 
-```mermaid
-erDiagram
-    ComputerRooms ||--o{ Computers : contains
-    ComputerTypes ||--o{ Computers : classifies
-    Computers ||--o{ ComputerMaintenance : maintains
-    Employees ||--o{ ComputerMaintenance : performs
-    Computers ||--o{ GamingSessions : hosts
-    Customers ||--o{ GamingSessions : plays
-    Employees ||--o{ GamingSessions : opens_or_closes
-    Invoices ||--o| GamingSessions : closing_invoice
-    GamingSessions ||--o{ SessionCharges : bills
-    WalletTransactions ||--o| SessionCharges : debits
-```
+![ERD Cụm 2 — Máy tính, Bảo trì, Phiên chơi & Tính tiền giờ](erd/erd-2-computers-sessions.png)
+
+- **Bản vector PDF gốc (zoom nét):** [erd-2-computers-sessions.pdf](erd/erd-2-computers-sessions.pdf)
 
 ### 2.3. Danh mục, Kho, Đơn món, Hủy đơn, Voucher, Thanh toán & Hóa đơn (20 bảng)
 
-```mermaid
-erDiagram
-    Categories ||--o{ Products : groups
-    Suppliers ||--o{ StockReceipts : supplies
-    Employees ||--o{ StockReceipts : receives
-    StockReceipts ||--o{ StockReceiptDetails : items
-    Products ||--o{ StockReceiptDetails : stocked
-    Products ||--o{ InventoryTransactions : moves
-    StockReceipts ||--o{ InventoryTransactions : receipt_ref
-    Orders ||--o{ InventoryTransactions : order_ref
-    OrderDetails ||--o{ InventoryTransactions : line_ref
-    Employees ||--o{ InventoryTransactions : actor
+![ERD Cụm 3 — Danh mục, Kho, Đơn món, Hủy đơn, Voucher, Thanh toán & Hóa đơn](erd/erd-3-catalog-inventory-orders-billing.png)
 
-    Customers ||--o{ Orders : places
-    GamingSessions ||--o{ Orders : during
-    Employees ||--o{ Orders : handles
-    Orders ||--o{ OrderDetails : contains
-    Products ||--o{ OrderDetails : ordered
-    Orders ||--o{ OrderStatusHistory : history
-    Orders ||--o{ OrderOperations : idempotency
-    Orders ||--o{ OrderCancellationRequests : cancel_requests
-    OrderCancellationRequests ||--o{ OrderCancellationRequestItems : targets
-    OrderDetails ||--o{ OrderCancellationRequestItems : line
-
-    Promotions ||--o{ PromotionUsages : used_in
-    Orders ||--o| PromotionUsages : applies
-    Customers ||--o{ PromotionUsages : redeems
-
-    Orders ||--o{ Payments : paid_or_refunded
-    OrderDetails ||--o{ Payments : line_refund
-    SessionCharges ||--o{ Payments : session_payment
-    WalletTransactions ||--o| Payments : wallet_mirror
-    Payments ||--o{ Payments : refund_or_replacement
-    Payments ||--o{ RefundAttempts : gateway_attempts
-
-    Customers ||--o{ Invoices : billed_to
-    GamingSessions ||--o{ Invoices : session_bill
-    Employees ||--o{ Invoices : issued_by
-    Invoices ||--o{ InvoiceOrders : links_order
-    Orders ||--o| InvoiceOrders : billed_once
-    Invoices ||--o{ InvoiceDetails : snapshot_lines
-    OrderDetails ||--o| InvoiceDetails : food_line
-    SessionCharges ||--o| InvoiceDetails : gaming_line
-    Invoices ||--o{ Payments : attached_payments
-    Invoices ||--o| InvoiceIssueRequests : idempotency_key
-```
+- **Bản vector PDF gốc (zoom nét):** [erd-3-catalog-inventory-orders-billing.pdf](erd/erd-3-catalog-inventory-orders-billing.pdf)
 
 ### 2.4. Giải đấu, OP.GG & Chia đội ML (8 bảng)
 
-```mermaid
-erDiagram
-    Games ||--o{ GameRanks : defines
-    Games ||--o{ Tournaments : hosts
-    Employees ||--o{ Tournaments : creates
-    Tournaments ||--o{ TournamentTransitions : transitions
-    Employees ||--o{ TournamentTransitions : executes
-    Tournaments ||--o{ TournamentRegistrations : registers
-    Customers ||--o{ TournamentRegistrations : joins
-    GameRanks ||--o{ TournamentRegistrations : rank
-    WalletTransactions ||--o| TournamentRegistrations : fee_ledger
-    TournamentRegistrations ||--o{ RegistrationStatsSnapshots : opgg_snapshots
-    Tournaments ||--o{ Teams : forms
-    Teams ||--o{ TeamMembers : roster
-    TournamentRegistrations ||--o| TeamMembers : assigned
-```
+![ERD Cụm 4 — Giải đấu, OP.GG & Chia đội ML](erd/erd-4-tournaments-ml.png)
 
-*(Tổng cộng `11 + 6 + 20 + 8 = 45` bảng nghiệp vụ — trùng khớp 100% danh sách bảng trong `schema.dbml`: `AuditLogs`, `Categories`, `ComputerMaintenance`, `ComputerRooms`, `Computers`, `ComputerTypes`, `CounterTopUpRequests`, `Customers`, `CustomerStatusHistory`, `Employees`, `GameRanks`, `Games`, `GamingSessions`, `InventoryTransactions`, `InvoiceDetails`, `InvoiceIssueRequests`, `InvoiceOrders`, `Invoices`, `OrderCancellationRequestItems`, `OrderCancellationRequests`, `OrderDetails`, `OrderOperations`, `Orders`, `OrderStatusHistory`, `Payments`, `Permissions`, `Products`, `Promotions`, `PromotionUsages`, `RefundAttempts`, `RegistrationStatsSnapshots`, `RolePermissions`, `Roles`, `SessionCharges`, `Shifts`, `StockReceiptDetails`, `StockReceipts`, `Suppliers`, `TeamMembers`, `Teams`, `TournamentRegistrations`, `Tournaments`, `TournamentTransitions`, `WalletTransactions`, `ZaloPayIntents`.)*
+- **Bản vector PDF gốc (zoom nét):** [erd-4-tournaments-ml.pdf](erd/erd-4-tournaments-ml.pdf)
+
+_(Tổng cộng `11 + 6 + 20 + 8 = 45` bảng nghiệp vụ — trùng khớp 100% danh sách bảng trong `schema.dbml`: `AuditLogs`, `Categories`, `ComputerMaintenance`, `ComputerRooms`, `Computers`, `ComputerTypes`, `CounterTopUpRequests`, `Customers`, `CustomerStatusHistory`, `Employees`, `GameRanks`, `Games`, `GamingSessions`, `InventoryTransactions`, `InvoiceDetails`, `InvoiceIssueRequests`, `InvoiceOrders`, `Invoices`, `OrderCancellationRequestItems`, `OrderCancellationRequests`, `OrderDetails`, `OrderOperations`, `Orders`, `OrderStatusHistory`, `Payments`, `Permissions`, `Products`, `Promotions`, `PromotionUsages`, `RefundAttempts`, `RegistrationStatsSnapshots`, `RolePermissions`, `Roles`, `SessionCharges`, `Shifts`, `StockReceiptDetails`, `StockReceipts`, `Suppliers`, `TeamMembers`, `Teams`, `TournamentRegistrations`, `Tournaments`, `TournamentTransitions`, `WalletTransactions`, `ZaloPayIntents`.)_
 
 ---
 
@@ -174,9 +92,10 @@ erDiagram
 
 ## 4. Hướng dẫn dựng DB SQL Server thử mới từ Migrations + Seed
 
-> **CẢNH BÁO AN TOÀN:** Luôn đặt tên DB thử bắt đầu bằng **`CyberManagement_Trial`** (ví dụ `CyberManagement_Trial` hoặc `CyberManagement_Trial_SCRUM44`). **TUYỆT ĐỐI KHÔNG** chạy lệnh drop/reset hoặc `DemoTrialSeed.sql` lên database dùng chung (như `CyberManagement_Dev`) hay database 19 bảng cũ.
+> **CẢNH BÁO AN TOÀN:** Luôn đặt tên DB thử bắt đầu bằng **`CyberManagement_Trial`** (ví dụ `CyberManagement_Trial`). **TUYỆT ĐỐI KHÔNG** chạy lệnh drop/reset hoặc `DemoTrialSeed.sql` lên database dùng chung (như `CyberManagement_Dev`) hay database 19 bảng cũ.
 
 ### Yêu cầu môi trường
+
 - SQL Server đang chạy (`localhost`, `SQLEXPRESS` hoặc LocalDB `(localdb)\MSSQLLocalDB`) và công cụ `sqlcmd`.
 - .NET 10 SDK (theo `global.json`) và script nội bộ `.\scripts\dotnet-local.cmd`, `.\scripts\ef-local.cmd`.
 
@@ -197,7 +116,7 @@ $env:ConnectionStrings__DefaultConnection = "Server=$SqlServer;Database=$TrialDb
   --no-build
 ```
 
-*(Tuỳ chọn dùng file SQL thay EF CLI: tạo trước database rỗng `CREATE DATABASE [CyberManagement_Trial];` rồi chạy `sqlcmd -S localhost -d CyberManagement_Trial -E -C -b -I -i Backend\database\CyberManagement.sql`.)*
+_(Tuỳ chọn dùng file SQL thay EF CLI: tạo trước database rỗng `CREATE DATABASE [CyberManagement_Trial];` rồi chạy `sqlcmd -S localhost -d CyberManagement_Trial -E -C -b -I -i Backend\database\CyberManagement.sql`.)_
 
 ### Bước 2 — Nạp menu NEXORA và dữ liệu demo DB thử (idempotent)
 
@@ -229,6 +148,7 @@ $env:Seed__RolePasswords__Technician = 'TrialTech@2026!'
 ```
 
 Sau khi API khởi chạy (`http://127.0.0.1:5088`), kiểm tra nhanh các luồng đọc chính bằng tài khoản `admin` / mật khẩu vừa cấu hình:
+
 - `GET /health`
 - `POST /api/auth/login` → lấy `accessToken`
 - `GET /api/admin/computers` (6 máy: `PC-01`..`PC-04`, `VIP-01`, `VIP-02`)
