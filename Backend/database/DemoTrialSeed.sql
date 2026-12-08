@@ -14,8 +14,8 @@ IF DB_NAME() <> N'CyberManagement_Trial'
     THROW 51000, 'DemoTrialSeed.sql chi duoc phep chay tren DB thu rieng (CyberManagement_Trial* hoac CyberManagement_AuthChecks_*), khong chay tren DB chung.', 1;
 
 IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory
-               WHERE MigrationId = N'20261205105243_AddOrderCancellationRequests')
-    THROW 51000, 'Hay ap du tat ca EF migrations (den AddOrderCancellationRequests) truoc khi chay DemoTrialSeed.sql.', 1;
+               WHERE MigrationId = N'20261205182443_AddPromotionConcurrencyVersion')
+    THROW 51000, 'Hay ap du tat ca EF migrations (den AddPromotionConcurrencyVersion) truoc khi chay DemoTrialSeed.sql.', 1;
 
 BEGIN TRY
     BEGIN TRANSACTION;
