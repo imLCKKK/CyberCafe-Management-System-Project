@@ -67,7 +67,11 @@ try {
   await click('Bật', `button[aria-label="Bật ${code}"]`);
   await until(`Boolean(document.querySelector('button[aria-label="Tắt ${code}"]'))`);
   // A separate HTTP client changes SQL; the open UI must refetch without manual reload.
-  const changed = await request(`/${created.id}`, 'PUT', { ...saved, id: undefined, name: 'Cập nhật từ máy khác', isActive: true });
+  saved = await request(`/${created.id}`).then((response) => response.json());
+  const { version, ...savedBody } = saved;
+  const changed = await request(`/${created.id}`, 'PUT', {
+    ...savedBody, id: undefined, expectedVersion: version, name: 'Cập nhật từ máy khác', isActive: true,
+  });
   assert.equal(changed.status, 200);
   await until('document.body.innerText.includes("Cập nhật từ máy khác")');
   await click('Thêm voucher');

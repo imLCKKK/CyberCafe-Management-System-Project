@@ -87,8 +87,8 @@ public sealed class TournamentService(ITournamentRepository repository, IRealtim
         ValidateId(tournamentId, "TournamentId");
         ValidateKey(key);
         ValidateVersion(request.ExpectedVersion);
-        if (request.ToStatus is not ("RegistrationOpen" or "RegistrationClosed"))
-            throw new ValidationException("Trạng thái đích chỉ được là RegistrationOpen hoặc RegistrationClosed.");
+        if (request.ToStatus is not ("RegistrationOpen" or "RegistrationClosed" or "InProgress" or "Completed"))
+            throw new ValidationException("Trạng thái đích không hợp lệ.");
         var result = await repository.TransitionAsync(employeeId, tournamentId, key, request, cancellationToken);
         if (!result.Replayed) await PublishAsync(RealtimeEvent.TournamentChanged, result.Tournament.Id);
         return result;
@@ -145,6 +145,30 @@ public sealed class TournamentService(ITournamentRepository repository, IRealtim
         var (snapshot, changed) = await repository.SaveStatsAsync(tournamentId, registrationId, ownerId, riotId, capture, token);
         if (changed) await PublishAsync(RealtimeEvent.RegistrationChanged, tournamentId);
         return snapshot;
+    }
+
+    public async Task<CancelTournamentRegistrationResult> CancelRegistrationAsync(
+        int registrationId, int customerId, string key, CancelTournamentRegistrationRequest request, CancellationToken token)
+    {
+        ValidateId(registrationId, "RegistrationId");
+        ValidateId(customerId, "CustomerId");
+        ValidateKey(key);
+        ValidateVersion(request.ExpectedVersion);
+        if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 250)
+            throw new ValidationException("Lý do hủy là bắt buộc và tối đa 250 ký tự.");
+        var result = await repository.CancelRegistrationAsync(registrationId, customerId, key,
+            request with { Reason = request.Reason.Trim() }, token);
+        if (!result.Replayed)
+        {
+            await PublishAsync(RealtimeEvent.RegistrationChanged, result.Registration.TournamentId);
+            if (result.Registration.FeeRefunded > 0)
+            {
+                var message = new RealtimeEvent(Guid.NewGuid(), "WalletChanged", customerId, DateTimeOffset.UtcNow);
+                await publisher.PublishToAccountAsync(RealtimeAccountType.Customer, customerId, message, CancellationToken.None);
+                await publisher.PublishToPermissionAsync("wallet.view", message, CancellationToken.None);
+            }
+        }
+        return result;
     }
 
     private async Task PublishAsync(string eventType, int tournamentId) =>

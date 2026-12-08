@@ -28,6 +28,14 @@ public class TournamentRegistration
 
     public int? ChargeTransactionId { get; set; }
 
+    public byte[] Version { get; set; } = new byte[8];
+
+    public decimal? FeeRefunded { get; set; }
+
+    public DateTime? CancelledAtUtc { get; set; }
+
+    public string? CancelReason { get; set; }
+
     public WalletTransaction? ChargeTransaction { get; set; }
 
     public ICollection<RegistrationStatsSnapshot> StatsSnapshots { get; } = new List<RegistrationStatsSnapshot>();

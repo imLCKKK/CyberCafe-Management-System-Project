@@ -55,6 +55,7 @@ public sealed class VoucherService(
         {
             var promotion = await voucherRepository.GetByIdForUpdateAsync(promotionId, cancellationToken)
                 ?? throw NotFound(promotionId);
+            EnsureCurrentVersion(promotion.Version, request.ExpectedVersion);
             if (promotion.Code != normalized.Code
                 && await usageRepository.HasHistoryAsync(promotionId, cancellationToken))
                 throw new BusinessRuleException("Không được đổi mã voucher đã có lịch sử sử dụng.");
@@ -77,6 +78,7 @@ public sealed class VoucherService(
         {
             var promotion = await voucherRepository.GetByIdForUpdateAsync(promotionId, cancellationToken)
                 ?? throw NotFound(promotionId);
+            EnsureCurrentVersion(promotion.Version, request.ExpectedVersion);
             promotion.IsActive = request.IsActive;
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return ToDto(promotion);
@@ -320,5 +322,18 @@ public sealed class VoucherService(
         promotion.PromotionId, promotion.Code, promotion.PromoName, promotion.DiscountType,
         promotion.DiscountValue, promotion.MinOrderAmount, promotion.MaxDiscountAmount,
         promotion.StartDate, promotion.EndDate, promotion.TotalUsageLimit,
-        promotion.PerCustomerUsageLimit, promotion.IsActive);
+        promotion.PerCustomerUsageLimit, promotion.IsActive, Convert.ToBase64String(promotion.Version));
+
+    private static void EnsureCurrentVersion(byte[] current, string? expectedVersion)
+    {
+        if (string.IsNullOrWhiteSpace(expectedVersion))
+            throw new ArgumentException("Cần tải lại voucher trước khi lưu thay đổi.");
+        byte[] expected;
+        try { expected = Convert.FromBase64String(expectedVersion); }
+        catch (FormatException) { throw new ArgumentException("Phiên bản voucher không hợp lệ."); }
+        if (expected.Length != 8)
+            throw new ArgumentException("Phiên bản voucher không hợp lệ.");
+        if (!current.SequenceEqual(expected))
+            throw new BusinessRuleException("Voucher đã được thay đổi bởi nhân viên khác. Hãy tải lại trước khi lưu.");
+    }
 }

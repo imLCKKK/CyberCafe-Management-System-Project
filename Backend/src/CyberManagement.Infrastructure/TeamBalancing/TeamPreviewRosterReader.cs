@@ -17,7 +17,7 @@ public sealed class TeamPreviewRosterReader(ApplicationDbContext database) : ITe
         await using var transaction = database.Database.IsRelational() && database.Database.CurrentTransaction is null
             ? await database.Database.BeginTransactionAsync(IsolationLevel.Serializable, token) : null;
         var t = await database.Tournaments.AsNoTracking().Where(t => t.TournamentId == tournamentId)
-            .Select(t => new { t.GameId, t.Game.GameName, t.Game.TeamSize, t.Status, t.EntryFee, t.RegistrationEnd,
+            .Select(t => new { t.GameId, t.Game.GameName, t.Game.TeamSize, t.Status, t.EntryFee, t.FullRefundBeforeUtc,
                 t.Version, HasTeams = t.Teams.Any() }).SingleOrDefaultAsync(token)
             ?? throw new TeamBalanceException("TournamentNotFound", "Không tìm thấy giải đấu.");
         // Current schema has no confirmed PlanSnapshot/source metadata to replay.
@@ -53,7 +53,7 @@ public sealed class TeamPreviewRosterReader(ApplicationDbContext database) : ITe
         }).ToArray();
         var input = new TeamBalanceInput(TeamBalanceVersions.Contract, TeamBalanceVersions.Feature, TeamBalanceVersions.Policy,
             strategy, tournamentId, t.GameId, "valorant", t.Status, t.TeamSize, rows.Count / t.TeamSize, false,
-            expectedVersion, "", DateTimeOffset.UtcNow, new(t.EntryFee, DateTime.SpecifyKind(t.RegistrationEnd, DateTimeKind.Utc), 0), participants);
+            expectedVersion, "", DateTimeOffset.UtcNow, new(t.EntryFee, DateTime.SpecifyKind(t.FullRefundBeforeUtc, DateTimeKind.Utc), 0), participants);
         if (transaction != null) await transaction.CommitAsync(token);
         return new(input with { RosterVersion = TeamBalanceValidation.RosterVersion(input) }, rows.ToDictionary(r => r.RegistrationId, r => r.FullName));
     }

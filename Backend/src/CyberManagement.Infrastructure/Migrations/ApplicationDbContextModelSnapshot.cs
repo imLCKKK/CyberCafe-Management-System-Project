@@ -1493,6 +1493,12 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Property<int?>("TotalUsageLimit")
                         .HasColumnType("int");
 
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.HasKey("PromotionId");
 
                     b.HasIndex("Code")
@@ -1912,6 +1918,9 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("decimal(12,2)");
 
+                    b.Property<DateTime>("FullRefundBeforeUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("GameId")
                         .HasColumnType("int");
 
@@ -1962,6 +1971,13 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RegistrationId"));
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("ChargeTransactionId")
                         .HasColumnType("int");
 
@@ -1969,6 +1985,10 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.Property<decimal?>("FeeCharged")
+                        .HasPrecision(18)
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<decimal?>("FeeRefunded")
                         .HasPrecision(18)
                         .HasColumnType("decimal(18,0)");
 
@@ -2000,6 +2020,12 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.Property<int>("TournamentId")
                         .HasColumnType("int");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<decimal>("WinRate")
                         .HasPrecision(5, 2)

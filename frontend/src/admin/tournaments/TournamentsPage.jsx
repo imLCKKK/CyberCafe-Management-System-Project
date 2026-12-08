@@ -227,6 +227,7 @@ export function TournamentsPage() {
   const statusOptions = [
     ['all', 'Tất cả trạng thái'], ['Draft', 'Bản nháp'],
     ['RegistrationOpen', 'Mở đăng ký'], ['RegistrationClosed', 'Đóng đăng ký'],
+    ['TeamsAssigned', 'Đã chia đội'], ['InProgress', 'Đang thi đấu'], ['Completed', 'Hoàn tất'],
   ];
   const openCount = tournaments.filter((row) => row.status === 'RegistrationOpen').length;
   const registrationCount = tournaments.reduce((sum, row) => sum + row.registeredCount, 0);
@@ -269,6 +270,8 @@ export function TournamentsPage() {
         {canManage && selected.status === 'RegistrationOpen' && <button className="cafe-button" onClick={() => void changeStatus(selected, 'RegistrationClosed')}>Đóng đăng ký</button>}
         {canManage && selected.status === 'RegistrationClosed' && Date.parse(selected.registrationEndUtc) > Date.now()
           && <button className="cafe-button primary" onClick={() => void changeStatus(selected, 'RegistrationOpen')}>Mở lại đăng ký</button>}
+        {canManage && selected.status === 'TeamsAssigned' && <button className="cafe-button primary" onClick={() => void changeStatus(selected, 'InProgress')}>Bắt đầu thi đấu</button>}
+        {canManage && selected.status === 'InProgress' && <button className="cafe-button primary" onClick={() => void changeStatus(selected, 'Completed')}>Kết thúc giải</button>}
       </div>
       <h3 className="admin-section-title">Người tham gia ({registrations.length})</h3>
       {canAssignTeams && selected.status === 'RegistrationClosed' && !teamPreviewLocked && <div className="admin-team-preview-actions">
@@ -283,7 +286,7 @@ export function TournamentsPage() {
       {canAssignTeams && (selected.status === 'TeamsAssigned' || teamPreviewLocked) && <p className="admin-team-preview-locked" role="status">
         Giải đã chốt đội. Đề xuất ML bị khóa để không làm thay đổi đội đã lưu.
       </p>}
-      {(selected.status === 'TeamsAssigned' || teamPreviewLocked) && <ConfirmedTeams key={selected.id} tournamentId={selected.id} version={selected.version} refreshVersion={previewRefreshVersion}/>}
+      {(['TeamsAssigned', 'InProgress', 'Completed'].includes(selected.status) || teamPreviewLocked) && <ConfirmedTeams key={selected.id} tournamentId={selected.id} version={selected.version} refreshVersion={previewRefreshVersion}/>}
       {teamPreviewError && <div className="admin-team-preview-error" role="alert">{teamPreviewErrorText(teamPreviewError)}</div>}
       {teamPreview && !teamPreviewLocked && teamPreview.version === selected.version && selected.status === 'RegistrationClosed' && <section className="admin-team-preview" aria-label="Đề xuất chia đội">
         <div className="admin-team-preview-heading">

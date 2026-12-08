@@ -14,6 +14,8 @@ public class Tournament
 
     public DateTime RegistrationEnd { get; set; }
 
+    public DateTime FullRefundBeforeUtc { get; set; }
+
     public DateTime StartTime { get; set; }
 
     public decimal EntryFee { get; set; }

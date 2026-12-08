@@ -33,7 +33,7 @@ của to đã chuẩn hóa. Ngày rỗng/sai định dạng/trùng tham số, fr
 NetRevenue = thu dịch vụ từ nguồn đã chuẩn hóa - hoàn dịch vụ. Pending/Failed không được tính là
 đã thu/hoàn; Refund Pending chỉ giữ hạn mức. Khoản thu chưa có InvoiceId vẫn được tính đúng nguồn.
 Hoàn trong kỳ có thể cần khoản thu gốc ngoài kỳ; service lọc ngày khi cộng, không cộng mọi dòng truy vấn trả về.
-Nguồn giải đấu TournamentFee không nằm trong báo cáo Food/Gaming này.
+Nguồn giải đấu TournamentFee và TournamentRefund không nằm trong báo cáo Food/Gaming này.
 
 Mỗi giao dịch đối soát có EntityType/EntityId, OrderId/OrderDetailId/SessionChargeId, Method/Type/Status,
 Amount và PaymentTime/ConfirmedAt/ProviderOccurredAt/PaymentTimeBasis. ZaloPay không có giờ provider

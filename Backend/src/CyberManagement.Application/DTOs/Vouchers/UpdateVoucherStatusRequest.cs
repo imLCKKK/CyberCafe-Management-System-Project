@@ -10,5 +10,6 @@ namespace CyberManagement.Application.DTOs.Vouchers
     public sealed record UpdateVoucherStatusRequest
     {
         public required bool IsActive { get; init; }
+        public required string ExpectedVersion { get; init; }
     }
 }
