@@ -442,7 +442,7 @@ try
         checks += await TournamentChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
     }
     if (!customerOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
-        checks += await CatalogChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
+        checks += await CatalogChecks.RunAsync(app.Services, app.GetTestServer(), client, staffTokens, customer.AccessToken);
     if (!catalogOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
         checks += await CustomerChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
     if (!catalogOnly && !customerOnly && !employeesOnly && !gatewayOnly && !settlementOnly && databaseFixture.Provider == "SQL Server")

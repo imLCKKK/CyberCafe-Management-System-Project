@@ -42,6 +42,8 @@ public sealed class RealtimeHub : Hub
             await Groups.AddToGroupAsync(Context.ConnectionId, account, Context.ConnectionAborted);
             await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.TournamentPublic,
                 Context.ConnectionAborted);
+            await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.CustomerMenu,
+                Context.ConnectionAborted);
             await Clients.Caller.SendAsync("RealtimeReady", Context.ConnectionAborted);
         }
         else

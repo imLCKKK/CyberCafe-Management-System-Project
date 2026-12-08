@@ -450,6 +450,7 @@ internal static class OrderCancellationChecks
                 var order = await CreateClient(customerToken, foodId, otherFoodId, sourceSessionId, "cancel-voucher-release", "CANCEL25");
                 var balanceBefore = await Balance(customerA);
                 // Hoàn tính trên từng dòng: tổng net của đơn sau voucher, không phải riêng dòng đầu.
+                events.Messages.Clear();
                 var expectedRefund = order.Items.Sum(item => item.UnitPrice * item.Quantity - item.DiscountAmount);
                 using var response = await Send(HttpMethod.Post, $"/api/admin/orders/{order.Id}/cancellations", adminToken,
                     new { reason = "Hủy nốt để giải phóng voucher", expectedVersion = order.Version }, "cancel-voucher-release-full");
@@ -458,6 +459,11 @@ internal static class OrderCancellationChecks
                 Check("Whole order cancellation ends in Cancelled", cancelled.Status == "Cancelled"
                     && cancelled.CancelledAmount == cancelled.OriginalPayable);
                 Check("Wallet is credited back the net of the voucher", await Balance(customerA) == balanceBefore + expectedRefund);
+                var walletEvents = events.Messages.Where(row => row.Message.Type == "WalletChanged").ToArray();
+                Check("A multi-line refund notifies the wallet owner and wallet staff once each",
+                    walletEvents.Length == 2 && walletEvents.All(row => row.Message.EntityId == customerA)
+                    && walletEvents.Any(row => row.Target == $"Customer:{customerA}")
+                    && walletEvents.Any(row => row.Target == "wallet.view"));
                 await using (var scope = app.Services.CreateAsyncScope())
                 {
                     var db = Db(scope);
@@ -471,11 +477,13 @@ internal static class OrderCancellationChecks
                         (await db.OrderDetails.Where(row => row.OrderId == order.Id).Select(row => row.CancelReason).ToListAsync())
                             .All(reason => reason == "Hủy nốt để giải phóng voucher"));
                 }
+                events.Messages.Clear();
                 using (var replay = await Send(HttpMethod.Post, $"/api/admin/orders/{order.Id}/cancellations", adminToken,
                     new { reason = "Hủy nốt để giải phóng voucher", expectedVersion = order.Version }, "cancel-voucher-release-full"))
                 {
                     await Status("Replay of a committed cancellation succeeds", HttpStatusCode.OK, replay);
                     Check("Replay does not credit the wallet twice", await Balance(customerA) == balanceBefore + expectedRefund);
+                    Check("Replay does not notify the wallet again", !events.Messages.Any(row => row.Message.Type == "WalletChanged"));
                 }
             }
 
@@ -543,9 +551,11 @@ internal static class OrderCancellationChecks
 
     private sealed class CancellationEvents : IRealtimePublisher
     {
-        public ConcurrentQueue<RealtimeEvent> Messages { get; } = new();
-        public Task PublishToPermissionAsync(string permission, RealtimeEvent message, CancellationToken ct) { Messages.Enqueue(message); return Task.CompletedTask; }
-        public Task PublishToAccountAsync(RealtimeAccountType type, int id, RealtimeEvent message, CancellationToken ct) { Messages.Enqueue(message); return Task.CompletedTask; }
+        public ConcurrentQueue<(string Target, RealtimeEvent Message)> Messages { get; } = new();
+        public Task PublishToPermissionAsync(string permission, RealtimeEvent message, CancellationToken ct) { Messages.Enqueue((permission, message)); return Task.CompletedTask; }
+        public Task PublishToAccountAsync(RealtimeAccountType type, int id, RealtimeEvent message, CancellationToken ct) { Messages.Enqueue(($"{type}:{id}", message)); return Task.CompletedTask; }
         public Task PublishTournamentChangedAsync(RealtimeEvent message, CancellationToken ct) => Task.CompletedTask;
+        public Task PublishInventoryChangedAsync(int productId, CancellationToken ct) => Task.CompletedTask;
+        public Task PublishMenuChangedAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

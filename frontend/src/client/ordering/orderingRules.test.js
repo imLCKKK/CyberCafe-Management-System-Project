@@ -12,6 +12,7 @@ import {
   orderStatusLabel,
 } from '../../shared/orders/orderApi.js';
 import { reconcileCart } from '../../shared/catalog/catalogModel.js';
+import { beginOrderIntent } from './orderIntent.js';
 import { pickWeightedProduct, remainingStock } from './recommendation.js';
 
 // SCRUM-42: menu, cart and ordering rules for the customer-facing ordering page.
@@ -64,6 +65,22 @@ test('checkout payload keeps a unique product set and rejects an empty cart', ()
   assert.equal(buildCreateOrderPayload({ gamingSessionId: 7, paymentMethod: 'Card', items: [{ productId: 1, quantity: 1 }] }).ok, false);
   const duplicated = buildCreateOrderPayload({ gamingSessionId: 7, paymentMethod: 'Wallet', items: [{ productId: 1, quantity: 1 }, { productId: 1, quantity: 2 }] });
   assert.deepEqual(duplicated.payload.items, [{ productId: 1, quantity: 1 }], 'A duplicated product is sent once');
+});
+
+test('HTTP checkout creates a distinct key per payment method and reuses it on retry', t => {
+  const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+  t.mock.getter(globalThis, 'crypto', () => ({ getRandomValues }));
+  const entries = new Map();
+  const storage = { getItem: key => entries.get(key), setItem: (key, value) => entries.set(key, value) };
+  const keys = new Set();
+  for (const paymentMethod of ['Cash', 'Wallet', 'ZaloPay']) {
+    const input = { gamingSessionId: 7, items: [{ productId: 1, quantity: 2 }], paymentMethod };
+    const { idempotencyKey } = beginOrderIntent(input, { storage });
+    assert.match(idempotencyKey, /^checkout:[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+    assert.equal(beginOrderIntent(input, { storage }).idempotencyKey, idempotencyKey);
+    keys.add(idempotencyKey);
+  }
+  assert.equal(keys.size, 3);
 });
 
 test('voucher preview needs a code and a non-empty cart', () => {

@@ -1,19 +1,30 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { cdp, evaluate, until, socket, errors, go, input, click, screenshot, sleep } from './cdp.mjs';
+import { cdp, evaluate, until, socket, errors, go, input, click, press, screenshot, sleep } from './cdp.mjs';
 import { computerFixture } from './computer-fixture.mjs';
 
 // UI/SDK fixtures complement the real transaction and SignalR checks in --sessions-only.
 const fixture = computerFixture();
 fixture.permissions.push('computer.manage', 'maintenance.view', 'maintenance.manage',
-  'session.view', 'session.start', 'session.end', 'invoice.create', 'customer.view');
+  'session.view', 'session.start', 'session.end', 'invoice.create', 'customer.view', 'order.view');
 const sdk = await readFile(new URL('./realtime-signalr-fixture.mjs', import.meta.url), 'utf8');
 const requests = [];
 const failures = [];
 const canceled = new Set();
 let session = null;
 let homeStatus = 200;
+let registrationStatus = 'Registered';
 let balance = 77777;
+let orderStatus = 200;
+let orders = [{
+  id: 934, customerId: 7, gamingSessionId: 240, createdAtUtc: new Date().toISOString(),
+  status: 'Pending', version: 'fixture-v1', subtotal: 30000, discountAmount: 0,
+  originalPayable: 30000, cancelledAmount: 0, payableAmount: 30000, cancellationRequests: [],
+  items: [{ id: 1, productId: 1, productNameSnapshot: 'Món SQL', quantity: 2, unitPrice: 15000,
+    discountAmount: 0, netAmount: 30000, status: 'Pending' }],
+  payment: { method: 'Cash', paymentStatus: 'PendingCollection', collectedAmount: 0, refundedAmount: 0,
+    refundPendingAmount: 0, refundUnresolvedAmount: 0, outstandingAmount: 30000, requiresReconciliation: false },
+}];
 const maintenance = new Map();
 const profile = { customerId: 7, fullName: 'SQL customer', phone: '0900024001', email: null, status: 'Active', createdAtUtc: '2026-11-18T00:00:00Z' };
 const makeSession = pc => ({ gamingSessionId: 240, computerId: pc.computerId, customerId: 7,
@@ -76,6 +87,16 @@ async function handle({ requestId, request }) {
     result = { ...session, status: 'Ended', endTimeUtc: new Date().toISOString(), closedByActorType: 'Staff', invoiceId: 19 };
     session = null; pc.status = 'Available'; pc.hasOpenSession = false;
   } else if (path === '/api/client/home') { status = homeStatus; result = { walletBalance: balance, session }; }
+  else if (path === '/api/client/tournaments') {
+    result = [{ id: 1, name: 'Giải thử nghiệm', status: 'RegistrationOpen', teamSize: 5, entryFee: 0,
+      startTimeUtc: new Date(Date.now() + 86400000).toISOString(), registrationStartUtc: new Date(0).toISOString(),
+      registrationEndUtc: new Date(Date.now() + 3600000).toISOString() }];
+  } else if (path === '/api/client/tournaments/1/registrations') {
+    result = [{ isCurrentCustomer: true, status: registrationStatus }, { isCurrentCustomer: false, status: 'Registered' }];
+  } else if (path === '/api/client/orders' || path === '/api/admin/orders') {
+    status = orderStatus;
+    result = { items: orders, totalCount: orders.length, page: 1, pageSize: Number(url.searchParams.get('pageSize')) };
+  }
   else if (path === '/api/customers/me/wallet') result = { customerId: 7, balance, page: 1, pageSize: 20, totalCount: 0, transactions: [] };
   else if (path === '/api/customers/me') result = profile;
   else if (path === '/api/auth/logout' || path === '/api/auth/customer/logout') status = 204;
@@ -107,6 +128,8 @@ try {
   await go('/admin/auth', 'document.querySelector(".auth-form")');
   await input('#auth-identifier', 'fixture'); await input('#auth-password', 'Fixture-Only-2026!');
   await click('Đăng nhập', 'form button');
+  await until('Boolean(document.querySelector(".admin-shell"))');
+  await go('/admin/computers');
   await until('document.querySelectorAll(".cafe-station").length === 4');
   await open('API-PC-01');
   await until(`Boolean(document.querySelector('dialog select option[value="7"]'))`);
@@ -131,12 +154,36 @@ try {
   await until('document.querySelector("dialog [role=alert]")?.textContent.includes("cần đối soát")');
   assert.equal(await evaluate('Array.from(document.querySelectorAll("dialog button")).some(button => button.textContent.includes("Đóng phiên và xuất hóa đơn"))'), false);
 
+  await go('/admin/dashboard');
+  await until('document.body.textContent.includes("Món SQL") && Boolean(document.querySelector(".cafe-station-map"))');
+  assert.equal(await evaluate('Boolean(document.querySelector(".cafe-demo-note"))'), false);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
+  assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), 'Dashboard fits 320px');
+
   await evaluate('localStorage.clear()');
   await go('/client/auth', 'document.querySelector(".auth-form")');
   await input('#auth-identifier', profile.phone); await input('#auth-password', 'Fixture-Only-2026!');
   await click('Đăng nhập', 'form button');
   await until('document.body.textContent.includes("Chưa có phiên chơi") && Boolean(document.querySelector(".home-balance"))');
   assert.ok(await evaluate('document.querySelector(".home-balance").textContent.includes("77.777")'));
+  assert.equal(await evaluate('Boolean(document.querySelector(".client-machine, .home-demo-strip"))'), false);
+  await until('document.querySelector(".home-tournament .home-badge")?.textContent.includes("Bạn đã đăng ký")');
+  registrationStatus = 'Cancelled';
+  await emit('RegistrationChanged');
+  await until('document.querySelector(".home-tournament .home-badge")?.textContent.includes("Đang mở đăng ký")');
+  assert.equal(await evaluate('document.querySelector(".home-tournament button").textContent.trim()'), 'Xem giải đấu');
+  await until('document.body.textContent.includes("Đơn món #GM934")');
+  await click('Đơn món #GM934');
+  await until('document.querySelector("dialog")?.textContent.includes("Món SQL")');
+  await press('Escape');
+  orderStatus = 500;
+  await emit('OrderChanged');
+  await until('document.body.textContent.includes("Thử lại đơn món")');
+  assert.ok(await evaluate('Boolean(document.querySelector(".home-balance"))'));
+  orderStatus = 200;
+  orders = [];
+  await click('Thử lại đơn món');
+  await until('document.body.textContent.includes("Chưa có hoạt động trong mục này")');
   session = makeSession(fixture.computers[0]);
   await emit('SessionChanged');
   await until('document.getElementById("session-title")?.textContent.includes("API-PC-01")');
@@ -152,7 +199,7 @@ try {
   await click('Thử lại phiên');
   await until('document.body.textContent.includes("Chưa có phiên chơi")');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
-  await screenshot('scrum24-home-320');
+  await screenshot('scrum39-home-320');
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth + 1'));
   await sleep(100);
   assert.deepEqual(failures.filter(error => !canceled.has(error.networkId)), []);
@@ -160,6 +207,7 @@ try {
   console.log(JSON.stringify({ passed: true, source: 'HTTP/SDK fixtures', checks: [
     'legacy session needs reconciliation while a valid session can still be opened and closed',
     'Home API empty/data/error/retry; authoritative fees and balance; event/reconnect refetch; 320px',
+    'Dashboard and Home use current order API; order errors do not hide the wallet',
   ] }));
 } finally {
   await evaluate('localStorage.removeItem("cybermanagement.auth.v1")');
