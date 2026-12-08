@@ -2,9 +2,9 @@
 
 **Task:** `S3-T-2 — Finalize-Revenue-Database-Handoff` (Jira `SCRUM-44`)
 **Owner:** Trường · **Reviewer:** Trưởng nhóm (Khang)
-**Ngày cập nhật:** 06/12/2026 · **Nền schema hiện hành:** **45 bảng nghiệp vụ** / **27 EF migrations** (tới `20261205105243_AddOrderCancellationRequests` trên nhánh `SCRUM-44` đồng bộ `dev` tại `d33eda8`).
+**Ngày cập nhật:** 08/12/2026 · **Nền schema hiện hành:** **45 bảng nghiệp vụ** / **29 EF migrations** (tới `20261205182443_AddPromotionConcurrencyVersion` trên nhánh `SCRUM-44` đồng bộ `dev` tại `2419fef`, đã tích hợp `SCRUM-35`).
 
-> **Lưu ý Giai đoạn 2:** Khi `SCRUM-35` (có 2 migration mới trên nhánh riêng) và `SCRUM-39` (nếu phát sinh migration) được merge vào `dev`, cần kéo `dev` về, cập nhật lại `schema.dbml` / `CyberManagement.sql` / ERD và chạy lại `--database-handoff-checks` một lượt chốt trước khi Trưởng nhóm duyệt Done.
+> **Lưu ý Giai đoạn 2:** Đã tích hợp và đồng bộ xong 2 migration mới từ `SCRUM-35`. Khi `SCRUM-39` được merge vào `dev` (nếu phát sinh migration), chỉ cần kéo `dev`, chạy lại `--export-schema` / `--check-schema` và `--database-handoff-checks` một lượt chốt trước khi Trưởng nhóm duyệt Done.
 
 ---
 
@@ -12,9 +12,9 @@
 
 | Thành phần | Đường dẫn trong repo | Vai trò & Trạng thái kiểm chứng |
 | --- | --- | --- |
-| Lịch sử migration chính (EF Core) | `Backend/src/CyberManagement.Infrastructure/Migrations/` | **Nguồn chuẩn duy nhất** — 27 migrations, 0 pending model changes (`--session-schema` 17/17 PASS). |
-| Schema mô tả DBML | [Backend/database/schema.dbml](../Backend/database/schema.dbml) | Khớp **100% 45/45 bảng và 100% cột** với EF `IDesignTimeModel` (đã xác minh tự động bằng `--database-handoff-checks`). |
-| Script SQL đầy đủ (idempotent) | [Backend/database/CyberManagement.sql](../Backend/database/CyberManagement.sql) | Áp đủ 27 migrations đúng thứ tự; **đã sửa lỗi batch compile `BonusAmount`/`TotalAmount`** tại `20261114112818_CounterTopUpBonuses` bằng `EXEC(N'...')` và kiểm chứng chạy sạch trên DB SQL Server rỗng mới (45 bảng, 27 rows `__EFMigrationsHistory`). |
+| Lịch sử migration chính (EF Core) | `Backend/src/CyberManagement.Infrastructure/Migrations/` | **Nguồn chuẩn duy nhất** — 29 migrations, 0 pending model changes (`--session-schema` 17/17 PASS). |
+| Schema mô tả DBML | [Backend/database/schema.dbml](../Backend/database/schema.dbml) | Khớp **100% 45/45 bảng và 100% cột** với EF `IDesignTimeModel` (được xuất bởi `SchemaExport` và xác minh bằng `--check-schema` + `--database-handoff-checks`). |
+| Script SQL đầy đủ (idempotent) | [Backend/database/CyberManagement.sql](../Backend/database/CyberManagement.sql) | Áp đủ 29 migrations đúng thứ tự; `SchemaExport` tự bọc các câu `UPDATE` cùng batch với `ALTER TABLE ADD` (`20261114112818_CounterTopUpBonuses`, `20261205151719_AddTournamentCancellation`) trong `EXEC(N'...')` và kiểm chứng chạy sạch trên DB SQL Server rỗng mới (45 bảng, 29 rows `__EFMigrationsHistory`). |
 | Seed menu NEXORA chính thức | [Backend/database/NexoraMenuSeed.sql](../Backend/database/NexoraMenuSeed.sql) | Nạp 7 danh mục & 62 món chuẩn ảnh/giá (`Stock = 0`); hỗ trợ `CyberManagement_Dev`, `CyberManagement_Trial*`, `CyberManagement_AuthChecks_*`; idempotent (chạy lặp thêm 0 dòng, giữ nguyên sửa đổi về sau). |
 | Seed dữ liệu demo DB thử | [Backend/database/DemoTrialSeed.sql](../Backend/database/DemoTrialSeed.sql) | **Chỉ chạy trên `CyberManagement_Trial*` / `CyberManagement_AuthChecks_*`** (tự chặn trên `CyberManagement_Dev` và DB chung). Nạp idempotent 2 phòng, 2 loại máy, 6 máy, 1 nhà cung cấp, 2 voucher hoạt động (`NEXORA10K`, `NEXORA10P`) và nhập kho khởi tạo `+20` cho 6 món tiêu biểu (`InventoryTransactions.Type = 'Receive'`). Không tạo hóa đơn/Payment/ledger giả. |
 | Seed đăng ký giải đấu mẫu | [Backend/database/seed/tournament-registrations-seed.csv](../Backend/database/seed/tournament-registrations-seed.csv) | Dữ liệu đầu vào kiểm thử giải đấu / chia đội ML. |
@@ -138,7 +138,7 @@ erDiagram
 
 ---
 
-## 3. Thứ tự 27 EF Migrations đã tích hợp
+## 3. Thứ tự 29 EF Migrations đã tích hợp
 
 1. `20261102065247_InitialCreate` (nền 35 bảng CyberManagement)
 2. `20261102073816_CustomerPasswordAuthentication`
@@ -167,6 +167,8 @@ erDiagram
 25. `20261202103200_AddEmployeeMutationIdempotency`
 26. `20261203090000_ConfirmTournamentTeams`
 27. `20261205105243_AddOrderCancellationRequests`
+28. `20261205151719_AddTournamentCancellation`
+29. `20261205182443_AddPromotionConcurrencyVersion`
 
 ---
 
@@ -178,7 +180,7 @@ erDiagram
 - SQL Server đang chạy (`localhost`, `SQLEXPRESS` hoặc LocalDB `(localdb)\MSSQLLocalDB`) và công cụ `sqlcmd`.
 - .NET 10 SDK (theo `global.json`) và script nội bộ `.\scripts\dotnet-local.cmd`, `.\scripts\ef-local.cmd`.
 
-### Bước 1 — Build solution & áp toàn bộ 27 EF migrations lên DB thử mới
+### Bước 1 — Build solution & áp toàn bộ 29 EF migrations lên DB thử mới
 
 Chạy trong PowerShell từ thư mục gốc repository:
 
@@ -258,16 +260,16 @@ Sau khi drop xong, chạy lại **Bước 1 → Bước 2 → Bước 3** ở M�
 
 ---
 
-## 6. Kết quả xác minh thực tế trên SQL Server (06/12/2026)
+## 6. Kết quả xác minh thực tế trên SQL Server (08/12/2026 — sau khi gộp SCRUM-35)
 
-1. **Bộ kiểm tra tự động `--database-handoff-checks`** (`Backend/tests/CyberManagement.API.Checks/DatabaseHandoffChecks.cs`): **20/20 PASS** trên SQL Server `localhost`:
-   - `0` pending model changes; `27` EF migrations; `45` bảng nghiệp vụ.
-   - `schema.dbml` khớp **100% 45 bảng và toàn bộ cột** với EF `IDesignTimeModel`.
-   - `CyberManagement.sql` khớp đủ 27 migrations theo thứ tự và **thực thi thành công từ đầu** trên DB SQL Server rỗng cô lập (`45` bảng, `27` rows `__EFMigrationsHistory`).
+1. **Bộ kiểm tra tự động `--database-handoff-checks`** (`Backend/tests/CyberManagement.API.Checks/DatabaseHandoffChecks.cs`) & **`--check-schema`** (`Backend/tests/CyberManagement.Inventory.Checks/SchemaExport.cs`): **20/20 PASS** trên SQL Server `localhost`:
+   - `0` pending model changes; `29` EF migrations (tới `AddPromotionConcurrencyVersion`); `45` bảng nghiệp vụ.
+   - `schema.dbml` khớp **100% 45 bảng và toàn bộ cột** với EF `IDesignTimeModel` (`--check-schema` PASS).
+   - `CyberManagement.sql` khớp đủ 29 migrations theo thứ tự và **thực thi thành công từ đầu** trên DB SQL Server rỗng cô lập (`45` bảng, `29` rows `__EFMigrationsHistory`).
    - DB thử dựng bằng EF migrations + chạy lặp 2 lần `IdentitySeeder`, `NexoraMenuSeed.sql`, `DemoTrialSeed.sql`: hoàn toàn idempotent (0 trùng lặp).
    - Toàn bộ luồng đăng nhập (`login`) và 9 luồng đọc API (`computers`, `categories`, `products`, `inventory`, `inventory/movements`, `vouchers`, `invoices`, `reports`, `reports/reconciliation`) đều trả `200 OK`, dữ liệu khớp seed và `isBalanced = true`.
 2. **Thử nghiệm CLI thực tế với `CyberManagement_Trial_SCRUM44`:**
-   - `ef-local.cmd database update`: áp đủ 27/27 migrations thành công.
+   - `ef-local.cmd database update`: áp đủ migrations thành công.
    - `sqlcmd -i NexoraMenuSeed.sql` (2 lần): lần 1 thêm `7` danh mục / `62` sản phẩm; lần 2 thêm `0` / `0`.
    - `sqlcmd -i DemoTrialSeed.sql` (2 lần): lần 1 thêm `6` máy / `6` phiếu nhập tồn; lần 2 thêm `0` / `0`.
    - Đã chạy reset sạch `CyberManagement_Trial_SCRUM44` sau kiểm tra, không ảnh hưởng dữ liệu chung.
@@ -275,6 +277,7 @@ Sau khi drop xong, chạy lại **Bước 1 → Bước 2 → Bước 3** ở M�
 
 ```powershell
 $env:AUTH_CHECKS_SQL_CONNECTION = 'Server=localhost;Integrated Security=True;TrustServerCertificate=True'
+.\scripts\dotnet-local.cmd run --project Backend/tests/CyberManagement.Inventory.Checks -- --check-schema
 .\scripts\dotnet-local.cmd run --project Backend/tests/CyberManagement.API.Checks -- --session-schema
 .\scripts\dotnet-local.cmd run --project Backend/tests/CyberManagement.API.Checks -- --menu-seed-only
 .\scripts\dotnet-local.cmd run --project Backend/tests/CyberManagement.API.Checks -- --database-handoff-checks

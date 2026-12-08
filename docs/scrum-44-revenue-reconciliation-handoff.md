@@ -2,9 +2,9 @@
 
 **Task:** `S3-T-2 — Finalize-Revenue-Database-Handoff` (Jira `SCRUM-44`)
 **Owner:** Trường · **Reviewer:** Trưởng nhóm (Khang)
-**Ngày cập nhật:** 06/12/2026 · **Nền tích hợp:** nhánh `SCRUM-44-Finalize-Revenue-Database-Handoff` (dựa trên `dev` tại `d33eda8`, đã có `SCRUM-33`, `SCRUM-37`, `SCRUM-38`, `SCRUM-40`, `SCRUM-41`, `SCRUM-42`, `SCRUM-43`).
+**Ngày cập nhật:** 08/12/2026 · **Nền tích hợp:** nhánh `SCRUM-44-Finalize-Revenue-Database-Handoff` (đã gộp `dev` tại `2419fef`, có `SCRUM-33`, `SCRUM-35`, `SCRUM-37`, `SCRUM-38`, `SCRUM-40`, `SCRUM-41`, `SCRUM-42`, `SCRUM-43`).
 
-> **Trạng thái nghiệm thu:** Tài liệu này bàn giao bảng nguồn số liệu, công thức giải thích demo và kết quả đối chiếu với toàn bộ luồng đã tích hợp trên `dev` (Ví/ZaloPay `SCRUM-37/38`, Kho/Hóa đơn/Voucher `SCRUM-43`, Đơn/Hủy/Hoàn/Menu `SCRUM-41/42`, Phiên S2 `SCRUM-24`). **Chưa đánh dấu Done:** phần đối chiếu cuối cho `SCRUM-39` (phiên/Home/realtime) và đồng bộ bản chốt `ERD/DBML/SQL` sau 2 migration mới của `SCRUM-35` được thực hiện ngay khi hai thẻ đó merge lên `dev`; quyền duyệt cuối thuộc Trưởng nhóm.
+> **Trạng thái nghiệm thu:** Tài liệu này bàn giao bảng nguồn số liệu, công thức giải thích demo và kết quả đối chiếu với toàn bộ luồng đã tích hợp trên `dev` (Auth/Giải đấu/Voucher `SCRUM-35`, Ví/ZaloPay `SCRUM-37/38`, Kho/Hóa đơn/Voucher `SCRUM-43`, Đơn/Hủy/Hoàn/Menu `SCRUM-41/42`, Phiên S2 `SCRUM-24`). **Chưa đánh dấu Done:** chỉ còn chờ `SCRUM-39` (phiên/Home/realtime) merge lên `dev` để đối chiếu bản cuối, chốt chữ ký owner và trình Trưởng nhóm duyệt.
 
 ---
 
@@ -38,7 +38,7 @@ Mọi thành phần trên trang quản trị `/admin/reports` — gồm **bộ l
 | **Đơn món tiền mặt chờ thu** (`pendingCashAmount`) | `Orders` (`PaymentMethod=Cash`, chưa `Cancelled`/`Expired`, chưa có `Payment Succeeded`) | Ảnh chụp nghĩa vụ còn phải thu hiện tại (tổng dòng chưa hủy) | Chỉ ghi doanh thu khi nhân viên bấm xác nhận đã thu (`CollectCashAsync`) | **Không** |
 | **Sản phẩm bán chạy** (`topProducts`) | `OrderDetails` (`ProductNameSnapshot`, `UnitPrice`, `DiscountAmount`, `Quantity`) | Các dòng `Status != Cancelled` của đơn đã thanh toán (hoặc đơn 0đ voucher 100%) trong kỳ | Giữ nguyên tên & giá snapshot lúc đặt, không bị đổi khi sửa sản phẩm sau đó | Tham chiếu |
 | **Phiếu nhập kho & biến động kho** (`operations`) | `StockReceipts.TotalAmount` & `InventoryTransactions` (`Receive`/`Adjust`/`Sale`/`Return`) | `ReceiptDate` / `InventoryTransactions.CreatedAt` trong kỳ | Giá trị phiếu nhập kho **không phải giá vốn tiêu thụ (COGS)** và không dùng để trừ doanh thu thành lợi nhuận | **Không** |
-| **Phí giải đấu** (`TournamentFee`) | `WalletTransactions` (`Type=TournamentFee`) | Ngoài phạm vi doanh thu dịch vụ Food/Gaming | Được loại trừ rõ ràng khỏi báo cáo Food/Gaming | **Không** |
+| **Phí & hoàn phí giải đấu** (`TournamentFee` / `TournamentRefund`) | `WalletTransactions` (`Type IN ('TournamentFee', 'TournamentRefund')`) | Ngoài phạm vi doanh thu dịch vụ Food/Gaming | Được loại trừ rõ ràng khỏi báo cáo & đối soát Food/Gaming (đã đồng bộ `SCRUM-35`) | **Không** |
 | **Hóa đơn** (`Invoices`, `InvoiceDetails`) | Snapshot phát hành (`Subtotal`, `Discount`, `TotalAmount`, `CancelledAmount`) | Đối chiếu qua `/api/admin/reports/reconciliation` | Dùng để kiểm tra khớp nghĩa vụ, snapshot voucher, tiền hủy và liên kết `Payment.InvoiceId` — **không cộng vào doanh thu** | **Không** |
 
 ---
@@ -98,8 +98,8 @@ Bảng dưới ghi nhận kết quả chạy thực tế xuyên suốt các serv
 | **Minh** | Ví, Ledger, Nạp quầy (có bonus), ZaloPay (`SCRUM-37`, `SCRUM-38`) | Tách tiền nạp quầy/ZaloPay & tiền tặng khỏi doanh thu; đối soát `WalletTransaction` ↔ `Payment` & hoàn ZaloPay | Đã chạy đối chiếu kỹ thuật trên `dev` — chờ xác nhận owner sau Giai đoạn 2 |
 | **Khang** | Đơn món, Thanh toán, Hủy/Hoàn, Menu demo (`SCRUM-41`, `SCRUM-42`) | Thu Cash (`Confirmation` basis), hủy một phần/toàn phần, hoàn ví/ZaloPay, `ReplacementOfRefundId`, `TopProducts` snapshot | Đã chạy đối chiếu kỹ thuật trên `dev` — chờ xác nhận owner & Trưởng nhóm duyệt |
 | **Phúc** | Máy, Phiên, Tiền giờ, Home (`SCRUM-24`, chờ `SCRUM-39`) | `SessionCharge` ↔ `GamingCharge` ledger ↔ hóa đơn tiền giờ; số phiên & công suất máy | Đã đối chiếu nền `SCRUM-24` — **chờ merge `SCRUM-39`** để đối chiếu bản cuối |
-| **Đại** | Auth, Quyền, Giải đấu, UI Voucher (chờ `SCRUM-35`) | Ma trận quyền `report.view` (Admin/Manager vs Cashier/Waiter/Technician/Customer); loại `TournamentFee` khỏi doanh thu Food/Gaming; khóa 2 migration mới của `SCRUM-35` | Đã kiểm ma trận quyền — **chờ merge `SCRUM-35`** để chốt DBML/SQL cuối |
-| **Trường** | Kho, Hóa đơn, Voucher, Báo cáo, DB (`SCRUM-43`, `SCRUM-44`) | API/UI/CSV báo cáo, quy tắc đối soát, ERD/DBML/SQL & DB thử mới | Đã hoàn thành Gói 1.1–1.4; tiếp tục Gói 1.5 và chốt Giai đoạn 2 |
+| **Đại** | Auth, Quyền, Giải đấu, UI Voucher (`SCRUM-35`) | Ma trận quyền `report.view` (Admin/Manager vs Cashier/Waiter/Technician/Customer); loại `TournamentFee`/`TournamentRefund` khỏi doanh thu Food/Gaming; đồng bộ 2 migration mới (`29` migrations) | Đã merge `SCRUM-35`, đồng bộ DBML/SQL & kiểm chứng kỹ thuật — chờ xác nhận owner sau Giai đoạn 2 |
+| **Trường** | Kho, Hóa đơn, Voucher, Báo cáo, DB (`SCRUM-43`, `SCRUM-44`) | API/UI/CSV báo cáo, quy tắc đối soát, ERD/DBML/SQL & DB thử mới | Đã hoàn thành Giai đoạn 1 (1.1–1.5) & đồng bộ `SCRUM-35`; chờ `SCRUM-39` để chốt Giai đoạn 2 |
 
 ---
 
