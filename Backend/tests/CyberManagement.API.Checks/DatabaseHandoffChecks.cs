@@ -41,8 +41,8 @@ internal static class DatabaseHandoffChecks
         {
             Check("EF model has zero pending changes vs migrations snapshot", !designDb.Database.HasPendingModelChanges());
             expectedMigrations = designDb.Database.GetMigrations().ToArray();
-            Check($"EF migrations list contains {expectedMigrations.Length} migrations ending at AddOrderCancellationRequests",
-                expectedMigrations.Length == 27 && expectedMigrations[^1] == "20261205105243_AddOrderCancellationRequests");
+            Check($"EF migrations list contains {expectedMigrations.Length} migrations ending at AddPromotionConcurrencyVersion",
+                expectedMigrations.Length == 29 && expectedMigrations[^1] == "20261205182443_AddPromotionConcurrencyVersion");
 
             var efTables = designDb.GetService<IDesignTimeModel>().Model.GetRelationalModel().Tables
                 .ToDictionary(
