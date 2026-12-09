@@ -2,9 +2,9 @@
 
 **Task:** `S3-T-2 — Finalize-Revenue-Database-Handoff` (Jira `SCRUM-44`)
 **Owner:** Trường · **Reviewer:** Trưởng nhóm (Khang)
-**Ngày cập nhật:** 08/12/2026 · **Nền schema hiện hành:** **45 bảng nghiệp vụ** / **29 EF migrations** (tới `20261205182443_AddPromotionConcurrencyVersion` trên nhánh `SCRUM-44` đồng bộ `dev` tại `2419fef`, đã tích hợp `SCRUM-35`).
+**Ngày cập nhật:** 09/12/2026 · **Nền schema chốt:** **45 bảng nghiệp vụ** / **29 EF migrations** (tới `20261205182443_AddPromotionConcurrencyVersion` trên nhánh `SCRUM-44` đồng bộ `dev` tại `0eb3059`, đã tích hợp đầy đủ `SCRUM-35`, `SCRUM-37`, `SCRUM-38`, `SCRUM-39`, `SCRUM-40`, `SCRUM-41`, `SCRUM-42`, `SCRUM-43`).
 
-> **Lưu ý Giai đoạn 2:** Đã tích hợp và đồng bộ xong 2 migration mới từ `SCRUM-35`. Khi `SCRUM-39` được merge vào `dev` (nếu phát sinh migration), chỉ cần kéo `dev`, chạy lại `--export-schema` / `--check-schema` và `--database-handoff-checks` một lượt chốt trước khi Trưởng nhóm duyệt Done.
+> **Trạng thái Giai đoạn 2:** Toàn bộ các thẻ nguồn (`SCRUM-35` và `SCRUM-39` PR #53) đã merge vào `dev` và đồng bộ lên `SCRUM-44` (`SCRUM-39` không phát sinh thêm migration). Schema chốt ở **45 bảng / 29 migrations**, sẵn sàng trình Trưởng nhóm (Khang) review và duyệt Done.
 
 ---
 
@@ -180,7 +180,7 @@ Sau khi drop xong, chạy lại **Bước 1 → Bước 2 → Bước 3** ở M�
 
 ---
 
-## 6. Kết quả xác minh thực tế trên SQL Server (08/12/2026 — sau khi gộp SCRUM-35)
+## 6. Kết quả xác minh thực tế trên SQL Server (09/12/2026 — bản chốt sau khi gộp SCRUM-35 & SCRUM-39)
 
 1. **Bộ kiểm tra tự động `--database-handoff-checks`** (`Backend/tests/CyberManagement.API.Checks/DatabaseHandoffChecks.cs`) & **`--check-schema`** (`Backend/tests/CyberManagement.Inventory.Checks/SchemaExport.cs`): **20/20 PASS** trên SQL Server `localhost`:
    - `0` pending model changes; `29` EF migrations (tới `AddPromotionConcurrencyVersion`); `45` bảng nghiệp vụ.

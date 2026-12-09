@@ -2,9 +2,9 @@
 
 **Task:** `S3-T-2 — Finalize-Revenue-Database-Handoff` (Jira `SCRUM-44`)
 **Owner:** Trường · **Reviewer:** Trưởng nhóm (Khang)
-**Ngày cập nhật:** 08/12/2026 · **Nền tích hợp:** nhánh `SCRUM-44-Finalize-Revenue-Database-Handoff` (đã gộp `dev` tại `2419fef`, có `SCRUM-33`, `SCRUM-35`, `SCRUM-37`, `SCRUM-38`, `SCRUM-40`, `SCRUM-41`, `SCRUM-42`, `SCRUM-43`).
+**Ngày cập nhật:** 09/12/2026 · **Nền tích hợp:** nhánh `SCRUM-44-Finalize-Revenue-Database-Handoff` (đã gộp `dev` tại `0eb3059`, có đầy đủ `SCRUM-33`, `SCRUM-35`, `SCRUM-37`, `SCRUM-38`, `SCRUM-39`, `SCRUM-40`, `SCRUM-41`, `SCRUM-42`, `SCRUM-43`).
 
-> **Trạng thái nghiệm thu:** Tài liệu này bàn giao bảng nguồn số liệu, công thức giải thích demo và kết quả đối chiếu với toàn bộ luồng đã tích hợp trên `dev` (Auth/Giải đấu/Voucher `SCRUM-35`, Ví/ZaloPay `SCRUM-37/38`, Kho/Hóa đơn/Voucher `SCRUM-43`, Đơn/Hủy/Hoàn/Menu `SCRUM-41/42`, Phiên S2 `SCRUM-24`). **Chưa đánh dấu Done:** chỉ còn chờ `SCRUM-39` (phiên/Home/realtime) merge lên `dev` để đối chiếu bản cuối, chốt chữ ký owner và trình Trưởng nhóm duyệt.
+> **Trạng thái nghiệm thu:** Tài liệu này bàn giao bảng nguồn số liệu, công thức giải thích demo và kết quả đối chiếu bản cuối với **toàn bộ luồng nghiệp vụ đã tích hợp trên `dev`** (Auth/Giải đấu/Voucher `SCRUM-35`, Ví/ZaloPay `SCRUM-37/38`, Phiên/Home/Realtime `SCRUM-39`, OP.GG/ML `SCRUM-40`, Đơn/Hủy/Hoàn/Menu `SCRUM-41/42`, Kho/Hóa đơn/Voucher `SCRUM-43`). **Chưa đánh dấu Done:** đã hoàn tất đối chiếu kỹ thuật 100%, chờ xác nhận owner các module trong Mục 5 và duyệt cuối của Trưởng nhóm (Khang).
 
 ---
 
@@ -91,15 +91,15 @@ Bảng dưới ghi nhận kết quả chạy thực tế xuyên suốt các serv
 
 ---
 
-## 5. Xác nhận đối chiếu theo từng Owner (điền ở Giai đoạn 2 trước khi chốt Done)
+## 5. Xác nhận đối chiếu theo từng Owner (bản chốt Giai đoạn 2 — chờ ký xác nhận trước khi duyệt Done)
 
 | Owner | Module phụ trách | Nội dung cần đối chiếu | Trạng thái hiện tại |
 | --- | --- | --- | --- |
-| **Minh** | Ví, Ledger, Nạp quầy (có bonus), ZaloPay (`SCRUM-37`, `SCRUM-38`) | Tách tiền nạp quầy/ZaloPay & tiền tặng khỏi doanh thu; đối soát `WalletTransaction` ↔ `Payment` & hoàn ZaloPay | Đã chạy đối chiếu kỹ thuật trên `dev` — chờ xác nhận owner sau Giai đoạn 2 |
-| **Khang** | Đơn món, Thanh toán, Hủy/Hoàn, Menu demo (`SCRUM-41`, `SCRUM-42`) | Thu Cash (`Confirmation` basis), hủy một phần/toàn phần, hoàn ví/ZaloPay, `ReplacementOfRefundId`, `TopProducts` snapshot | Đã chạy đối chiếu kỹ thuật trên `dev` — chờ xác nhận owner & Trưởng nhóm duyệt |
-| **Phúc** | Máy, Phiên, Tiền giờ, Home (`SCRUM-24`, chờ `SCRUM-39`) | `SessionCharge` ↔ `GamingCharge` ledger ↔ hóa đơn tiền giờ; số phiên & công suất máy | Đã đối chiếu nền `SCRUM-24` — **chờ merge `SCRUM-39`** để đối chiếu bản cuối |
-| **Đại** | Auth, Quyền, Giải đấu, UI Voucher (`SCRUM-35`) | Ma trận quyền `report.view` (Admin/Manager vs Cashier/Waiter/Technician/Customer); loại `TournamentFee`/`TournamentRefund` khỏi doanh thu Food/Gaming; đồng bộ 2 migration mới (`29` migrations) | Đã merge `SCRUM-35`, đồng bộ DBML/SQL & kiểm chứng kỹ thuật — chờ xác nhận owner sau Giai đoạn 2 |
-| **Trường** | Kho, Hóa đơn, Voucher, Báo cáo, DB (`SCRUM-43`, `SCRUM-44`) | API/UI/CSV báo cáo, quy tắc đối soát, ERD/DBML/SQL & DB thử mới | Đã hoàn thành Giai đoạn 1 (1.1–1.5) & đồng bộ `SCRUM-35`; chờ `SCRUM-39` để chốt Giai đoạn 2 |
+| **Minh** | Ví, Ledger, Nạp quầy (có bonus), ZaloPay (`SCRUM-37`, `SCRUM-38`) | Tách tiền nạp quầy/ZaloPay & tiền tặng khỏi doanh thu; đối soát `WalletTransaction` ↔ `Payment` & hoàn ZaloPay | Đã đối chiếu kỹ thuật trên nền `0eb3059` (`--revenue-sql-checks` 25/25, `--revenue-api-checks` 59/59 PASS) — chờ xác nhận owner |
+| **Khang** | Đơn món, Thanh toán, Hủy/Hoàn, Menu demo (`SCRUM-41`, `SCRUM-42`) | Thu Cash (`Confirmation` basis), hủy một phần/toàn phần, hoàn ví/ZaloPay, `ReplacementOfRefundId`, `TopProducts` snapshot | Đã đối chiếu kỹ thuật trên nền `0eb3059` — chờ xác nhận owner & Trưởng nhóm duyệt PR |
+| **Phúc** | Máy, Phiên, Tiền giờ, Home, Realtime (`SCRUM-39`) | `SessionCharge` ↔ `GamingCharge` ledger ↔ hóa đơn tiền giờ; số phiên & công suất máy (`--sessions-only` 73/73 + `--revenue-sql-checks` 25/25 PASS) | Đã merge `SCRUM-39` (`0eb3059`), chạy đối chiếu phiên–doanh thu bản cuối đạt — chờ xác nhận owner |
+| **Đại** | Auth, Quyền, Giải đấu, UI Voucher (`SCRUM-35`) | Ma trận quyền `report.view` (Admin/Manager vs Cashier/Waiter/Technician/Customer); loại `TournamentFee`/`TournamentRefund` khỏi doanh thu Food/Gaming; đồng bộ 2 migration mới (`29` migrations) | Đã merge `SCRUM-35`, đồng bộ DBML/SQL & kiểm chứng kỹ thuật đạt — chờ xác nhận owner |
+| **Trường** | Kho, Hóa đơn, Voucher, Báo cáo, DB (`SCRUM-43`, `SCRUM-44`) | API/UI/CSV báo cáo, quy tắc đối soát, ERD/DBML/SQL & DB thử mới | Đã hoàn thành toàn bộ Giai đoạn 1 & Giai đoạn 2 (đã gộp đủ `SCRUM-35` & `SCRUM-39`, toàn bộ bộ test Backend/Frontend/SQL/Browser PASS) — sẵn sàng mở PR |
 
 ---
 
