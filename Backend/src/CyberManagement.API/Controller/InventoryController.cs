@@ -22,17 +22,20 @@ public sealed class InventoryController : ControllerBase
     private readonly IInventoryRepository _inventoryRepository;
     private readonly IInventoryService _inventoryService;
     private readonly IAuthorizationService _authorizationService;
+    private readonly IRealtimePublisher _realtime;
 
     public InventoryController(
         IInventoryQueries queries,
         IInventoryRepository inventoryRepository,
         IInventoryService inventoryService,
-        IAuthorizationService authorizationService)
+        IAuthorizationService authorizationService,
+        IRealtimePublisher realtime)
     {
         _queries = queries;
         _inventoryRepository = inventoryRepository;
         _inventoryService = inventoryService;
         _authorizationService = authorizationService;
+        _realtime = realtime;
     }
 
     // Xem danh sách tồn kho.
@@ -120,6 +123,7 @@ public sealed class InventoryController : ControllerBase
         var result = await _inventoryService.CreateMovementAsync(
             request, employeeId, key, cancellationToken);
 
+        await _realtime.PublishInventoryChangedAsync(result.ProductId, CancellationToken.None);
         return Created("/api/admin/inventory/movements", result);
     }
 
@@ -134,6 +138,7 @@ public sealed class InventoryController : ControllerBase
         _ = await AuthorizeEmployeeAsync("product.manage", cancellationToken);
         var result = await _inventoryService.UpdateProductStatusAsync(id, request, cancellationToken);
 
+        await _realtime.PublishInventoryChangedAsync(id, CancellationToken.None);
         return Ok(result);
     }
 

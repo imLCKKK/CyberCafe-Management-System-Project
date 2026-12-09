@@ -98,3 +98,93 @@ Các endpoint `/api/admin/__checks/*` chỉ nằm trong test project và yêu c�
 Gõ `stop` tại terminal host A; xác nhận log dọn đúng DB ngẫu nhiên. Dừng Vite, xóa biến môi trường test và đóng các tab/tài khoản thử. Bàn giao commit/nhánh, hai IP, thời điểm, browser, video/FPS, 10 dòng số đo, min/max, kết quả reconnect/restart/quyền và lỗi quan sát. Che token/connection string nếu ảnh có Console/Network.
 
 Trạng thái được ghi nhận ngày 14/11/2026 gồm local integration đạt và Trưởng nhóm xác nhận đã thử hai máy LAN chạy ổn trong phiên review Sprint 1. Bộ số đo thô, IP và thời điểm thực hiện LAN được ghi theo bằng chứng của lần thử thực tế khi bàn giao, các artifact local giữ rõ phạm vi một máy.
+
+## 6. Ma trận kiểm tra Scrum 39
+
+Dùng lại test host, Vite và một origin như mục 2. Địa chỉ người dùng mở trên cả hai máy là
+`http://<IPv4-LAN-A>:5173`, chẳng hạn `http://192.168.1.20:5173` nếu đó là IP tìm thấy bằng
+`ipconfig` trên A. API nghe `127.0.0.1:5089` trên A. Vite chuyển tiếp `/api` và
+`/hubs/realtime`, gồm WebSocket Upgrade. Trình duyệt dùng request cùng origin nên cấu hình
+CORS mặc định đủ cho cách chạy này. Để trống `VITE_API_BASE_URL` và `VITE_REALTIME_URL`
+nếu trước đó đã trỏ frontend sang API khác. `VITE_API_PROXY_TARGET` có ưu tiên cao hơn
+`API_PROXY_TARGET`; cả hai phải trỏ cùng API nếu cùng được đặt.
+
+Giữ một phiên Admin trên A. Trên B, dùng các hồ sơ trình duyệt riêng cho Admin hoặc Waiter
+và hai khách thử `0900000010`, `0900000011` ở `/client/auth` (mật khẩu fixture theo mục 4).
+Mở tab đo và tab đối chiếu quyền trước khi thao tác. Hai tab dùng chung hồ sơ trình duyệt sẽ
+dùng chung phiên đăng nhập, vì vậy cần tách hồ sơ khi thử các tài khoản đồng thời.
+Chạy lượt nạp ví trước khi mở phiên. Nhập tồn cho `LAN check food` trước khi đặt món.
+Tạo voucher thử còn hạn và tạo giải với `LAN check game`, giờ mở đăng ký đã đến và
+giờ đóng đăng ký còn ở tương lai. Test host đã tạo sẵn máy và 10 giải cho lượt chốt đội.
+
+| Luồng | Thao tác cho mỗi lượt | Màn hình/API quan sát ở B | Đối chiếu quyền |
+| --- | --- | --- | --- |
+| Máy | Luân phiên đặt bảo trì và đưa vào sử dụng | Máy và chi tiết máy tự cập nhật | Waiter xem được, khách không nhận `ComputerChanged` |
+| Phiên | Mở/đóng 5 cặp trên một máy và một ví có đủ tiền | Home đọc lại `/api/client/home`, dashboard đọc danh sách phiên đang mở | Khách khác không nhận `SessionChanged` hoặc hóa đơn |
+| Ví | Tạo và duyệt 10 yêu cầu nạp tại quầy bằng DB thử | Trang Ví/Home của đúng khách đọc số dư và lịch sử mới | Khách khác và Waiter không nhận `WalletChanged` của ví đó |
+| Tồn kho | Nhập mỗi lượt 1 đơn vị của sản phẩm thử qua `POST /api/admin/inventory/movements`, dùng UUID mới cho từng lượt | Dashboard/Quản lý kho đọc lại tồn; Home đọc menu khi nhận `MenuChanged` | Khách nhận tín hiệu chung về menu, event kho dành cho quyền `stockreceipt.view` |
+| Giải | Mở/đóng đăng ký luân phiên cho giải có hạn đăng ký còn hiệu lực | Trang Giải/Home đọc lại giải đã công bố | Waiter không có `tournament.view`; khách không nhận event tạo/sửa bản nháp |
+| Voucher | Bật/tắt luân phiên voucher thử qua `PUT /api/admin/vouchers/{id}/status`, dùng phiên bản hiện tại | Trang Voucher nhận `PromotionChanged` và tải lại dữ liệu | Khách và Waiter không nhận event nội bộ |
+| Đơn | Tạo/hủy luân phiên đơn tiền mặt chưa thu trong phiên thử | Home/dashboard cập nhật đơn và menu/kho cập nhật tồn | Đơn theo chủ tài khoản hoặc quyền xem đơn |
+| Đội | Dùng lần lượt `LAN teams 01` đến `LAN teams 10`, chọn đề xuất cân bằng và chốt đúng một lần cho mỗi giải | Admin giữ chi tiết giải và thấy hai đội đã lưu. Trang Giải của khách thấy trạng thái đã chia đội | Waiter nhận 403 ở thao tác chốt và không nhận `TournamentChanged` |
+
+Đo 10 lượt riêng cho mỗi dòng theo mục 3 và ghi rõ phương pháp đo.
+Runner local mục 1 đo máy từ click đến DOM và đo phiên/ví/đơn/tồn/giải/đội/voucher từ lúc gửi mutation
+đến khi SDK nhận event và GET trả dữ liệu mới. Runner lưu `rounds` và `apiRefetchMs`
+trong `realtime-live.json`. Với bộ test phiên, đặt lại `AUTH_CHECKS_SQL_CONNECTION` như mục 1.
+
+```powershell
+npm.cmd --prefix frontend run test:frontend -- sessions-billing realtime computers-api
+dotnet run --project Backend/tests/CyberManagement.API.Checks --no-restore -- --sessions-only
+```
+
+Mẫu ghi kết quả cho một lượt đo. Dùng cùng video hoặc cùng đồng hồ cho cả hai mốc.
+
+| Luồng | Lượt | Thao tác ở A | Kết quả ở B | Frame A | Frame B | FPS | Giây | Đạt ≤ 2 s | B tự cập nhật | Bằng chứng |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | | | |
+
+Ghi thêm mã nhánh/commit, hai IPv4, trình duyệt, thời điểm, kết quả kiểm tra quyền, thời gian
+reconnect và người chạy lại hướng dẫn. Nếu một lượt lỗi, giữ lượt đó và gắn kết quả đo lại
+với thay đổi đã sửa. Trạng thái nghiệm thu LAN của SCRUM-39 chỉ cập nhật sau khi có đủ bằng chứng này.
+
+Thử ngắt mạng B khi phiên đang mở, restart API A, kiểm tra phiên/máy vẫn còn trong SQL.
+Đóng phiên khi B còn offline, đưa B online và xác nhận Home tự đọc lại số dư/phiên/hóa đơn.
+Gửi lại cùng khóa đóng phiên và đối chiếu tổng `SessionCharge`, biến động ví, khoản thu và
+dòng hóa đơn. Ca tự hết tiền dùng ví thử có số dư nhỏ, kiểm tra actor System và một hóa đơn
+cho phần phí chưa phát hành. Bộ `--sessions-only` chạy ca này trên SQL cô lập.
+
+Nếu B không mở được trang, dùng `Test-NetConnection <IPv4-LAN-A> -Port 5173` trên B và
+xác nhận hai máy cùng LAN, mạng khách không cô lập thiết bị và Vite bind `0.0.0.0`. Nếu
+trang mở nhưng API trả 502 hoặc proxy báo `ECONNREFUSED`, kiểm tra dòng `ready` của
+test host và cổng đích của Vite. Nếu API hoạt động nhưng Hub rớt, xem request negotiate,
+WebSocket Upgrade hoặc transport dự phòng trong Network. `401` cần đăng nhập lại,
+`403` cần đối chiếu quyền theo bảng. Nếu trình duyệt báo CORS, kiểm tra request đang
+trỏ sang origin nào và đưa API/Hub về cùng origin Vite. Che token trước khi bàn giao log.
+
+## 7. Kết quả chạy SCRUM-39 trên một máy ngày 07/12/2026
+
+Lần chạy lúc 20:54 (UTC+07) trên nhánh `SCRUM-39-Finalize-Sessions-Dashboard-Realtime`
+gồm hai hồ sơ trình duyệt loopback, Vite, Kestrel và SQL Server cô lập.
+
+| Luồng | 10 lượt theo thứ tự (ms) | Tối đa (ms) |
+| --- | --- | ---: |
+| Máy | 105, 48, 49, 59, 46, 64, 47, 47, 50, 61 | 105 |
+| Phiên | 581, 143, 36, 31, 68, 68, 77, 77, 18, 81 | 581 |
+| Ví | 252, 156, 75, 105, 42, 78, 86, 80, 79, 61 | 252 |
+| Đơn | 662, 235, 72, 90, 111, 121, 109, 144, 107, 117 | 662 |
+| Tồn kho | 210, 42, 23, 23, 18, 19, 18, 25, 19, 23 | 210 |
+| Giải | 162, 15, 23, 12, 12, 72, 70, 14, 76, 79 | 162 |
+| Đội | 304, 128, 111, 47, 98, 99, 44, 41, 32, 50 | 304 |
+| Voucher | 59, 11, 11, 9, 10, 65, 8, 11, 56, 58 | 65 |
+
+Phiên đang mở và trạng thái máy giữ nguyên qua restart. Gửi lại yêu cầu đóng trả cùng kết quả
+và chỉ có một hóa đơn. Trình duyệt quan sát reconnect và tự đọc thay đổi đã bỏ lỡ. Phép thử
+đối chiếu quyền của Admin, Waiter, chủ ví và khách khác. Hai lần chạy trước đã thu được mẫu
+nhưng thất bại ở phép đếm transport khi đổi tài khoản; lần chạy đạt xác nhận vòng đời kết nối
+trực tiếp bằng Hub filter của test host.
+
+73 kiểm tra phiên SQL/API đạt. Bộ trình duyệt Home, máy và realtime với fixture HTTP/SDK
+đạt, gồm lỗi API, thử lại và viewport 320/390 px. File số đo gốc nằm tại
+`.tools/frontend-retest/2026-12-07T13-54-45-674Z/realtime-live.json` trên máy chạy.
+Nghiệm thu trên hai máy vật lý và xác nhận người thứ hai chạy lại hướng dẫn đang chờ máy B.

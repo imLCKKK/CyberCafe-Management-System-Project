@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using CyberManagement.Application.DTOs.Invoices;
+using CyberManagement.Application.DTOs.Realtime;
 using CyberManagement.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,7 +17,7 @@ namespace CyberManagement.API.Controller;
 [ProducesResponseType(StatusCodes.Status403Forbidden)]
 [ProducesResponseType(StatusCodes.Status404NotFound)]
 [ProducesResponseType(StatusCodes.Status409Conflict)]
-public sealed class InvoicesController(IInvoiceService invoices) : ControllerBase
+public sealed class InvoicesController(IInvoiceService invoices, IRealtimePublisher realtime) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = "permission:invoice.view")]
@@ -66,6 +67,9 @@ public sealed class InvoicesController(IInvoiceService invoices) : ControllerBas
     {
         if (Request.Headers["Idempotency-Key"].Count != 1) throw new ArgumentException("Phải gửi đúng một Idempotency-Key.");
         var invoice = await invoices.IssueAsync(request, InvoiceIdentity.Employee(User), operationKey, ct);
+        var message = new RealtimeEvent(Guid.NewGuid(), "InvoiceChanged", invoice.Id, DateTimeOffset.UtcNow);
+        await realtime.PublishToPermissionAsync("invoice.view", message, CancellationToken.None);
+        await realtime.PublishToAccountAsync(RealtimeAccountType.Customer, invoice.CustomerId, message, CancellationToken.None);
         return CreatedAtAction(nameof(Detail), new { id = invoice.Id }, invoice);
     }
 

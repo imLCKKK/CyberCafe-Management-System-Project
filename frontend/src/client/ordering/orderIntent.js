@@ -1,3 +1,5 @@
+import { createIdempotencyKey } from '../../shared/idempotencyKey.js';
+
 const INTENT_KEY = 'cybermanagement.order.intent.v1';
 
 function readStorage(storage) {
@@ -19,7 +21,7 @@ export function readOrderIntent(storage = globalThis.sessionStorage) {
   } catch { return null; }
 }
 
-export function beginOrderIntent(input, { storage = globalThis.sessionStorage, createKey = () => globalThis.crypto?.randomUUID?.() } = {}) {
+export function beginOrderIntent(input, { storage = globalThis.sessionStorage, createKey = createIdempotencyKey } = {}) {
   const existing = readOrderIntent(storage);
   const items = (input.items || []).map(item => ({ productId: item.productId, quantity: item.quantity }));
   const sameCart = existing && existing.gamingSessionId === input.gamingSessionId

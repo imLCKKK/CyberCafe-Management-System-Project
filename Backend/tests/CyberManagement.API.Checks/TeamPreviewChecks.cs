@@ -36,19 +36,23 @@ internal sealed class PreviewFixtureScorer : ITeamBalanceScorer
 
 internal static class TeamPreviewChecks
 {
-    public static async Task<(Tournament Tournament, List<TournamentRegistration> Registrations)> SeedAsync(ApplicationDbContext db)
+    public static async Task<(Tournament Tournament, List<TournamentRegistration> Registrations)> SeedAsync(
+        ApplicationDbContext db, int? realtimeRound = null, GameRank? sharedRank = null)
     {
         var admin = await db.Employees.SingleAsync(e => e.Username == "admin");
-        var t = new Tournament { Game = new Game { GameName = "VALORANT", TeamSize = 5, IsActive = true }, CreatedBy = admin.EmployeeId,
-            TournamentName = "Preview integration", Status = "RegistrationClosed", RegistrationStart = DateTime.UtcNow.AddDays(-1),
+        var game = sharedRank?.Game ?? new Game { GameName = "VALORANT", TeamSize = 5, IsActive = true };
+        var t = new Tournament { Game = game, CreatedBy = admin.EmployeeId,
+            TournamentName = realtimeRound is int round ? $"LAN teams {round:00}" : "Preview integration",
+            Status = "RegistrationClosed", RegistrationStart = DateTime.UtcNow.AddDays(-1),
             RegistrationEnd = DateTime.UtcNow, FullRefundBeforeUtc = DateTime.UtcNow, StartTime = DateTime.UtcNow.AddHours(1) };
-        var rank = new GameRank { Game = t.Game, RankName = "Declared", RankOrder = 1 };
+        var rank = sharedRank ?? new GameRank { Game = game, RankName = "Declared", RankOrder = 1 };
         var rows = new List<TournamentRegistration>();
         for (var i = 0; i < 10; i++)
         {
-            var riot = $"Preview{i}#VN";
+            var riot = $"Preview{realtimeRound:D2}{i}#VN";
+            var phone = realtimeRound is int fixture ? $"09878{fixture:00}{i:000}" : $"098780{i:0000}";
             var r = new TournamentRegistration { Tournament = t, Rank = rank, PreferredRole = "Flex", RiotId = riot, FeeCharged = 0,
-                Customer = new Customer { FullName = $"Preview {i}", Phone = $"098780{i:0000}" } };
+                Customer = new Customer { FullName = $"Preview {i}", Phone = phone } };
             var snapshotId = Guid.NewGuid();
             var time = DateTime.UtcNow.AddMinutes(-1);
             string Stamp(DateTime value) => value.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);

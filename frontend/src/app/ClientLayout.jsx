@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { Home, Utensils, WalletCards, Trophy, ReceiptText, UserRound, Bell, Monitor, LifeBuoy, LogOut } from 'lucide-react';
 import { ClientDemoProvider, useClientDemo } from '../client/shared/ClientDemoContext';
 import { dateTime, money } from '../client/shared/demoModel';
@@ -32,10 +32,11 @@ function ClientShell() {
   const [dialog, setDialog] = useState(null);
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(timer); }, []);
   const pageTitle = menu.find(([path]) => path === pathname)?.[1] || 'Khu vực người chơi';
+  const isHome = Boolean(useMatch('/client/home'));
   const displayName = principal?.type === 'customer' ? principal.fullName : account.display_name;
   const displayPhone = principal?.type === 'customer' ? principal.phone : account.phone;
   const initials = displayName.split(' ').filter(Boolean).slice(-2).map((part) => part[0]).join('');
-  const waiting = db.top_ups.filter((r) => r.customer_id === customer.id && ['Pending', 'CreditedUnpaid'].includes(r.status));
+  const waiting = isHome ? [] : db.top_ups.filter((r) => r.customer_id === customer.id && ['Pending', 'CreditedUnpaid'].includes(r.status));
   return (
     <div className="client-shell">
       <a className="skip-link" href="#client-content">Đến nội dung chính</a>
@@ -90,13 +91,15 @@ function ClientShell() {
           </div>
           <div className="client-top-actions">
             <time className="client-time" dateTime={now.toISOString()}>{dateTime(now)}</time>
-            <span className="client-machine"><Monitor size={16} /> {computer?.code || 'CHƯA CÓ PHIÊN'}</span>
-            <button className="client-bell" aria-label="Thông báo" onClick={() => setDialog('notifications')}><Bell size={16}/>{waiting.length > 0 && <i/>}</button>
+            {!isHome && <>
+              <span className="client-machine"><Monitor size={16} /> {computer?.code || 'CHƯA CÓ PHIÊN'}</span>
+              <button className="client-bell" aria-label="Thông báo" onClick={() => setDialog('notifications')}><Bell size={16}/>{waiting.length > 0 && <i/>}</button>
+            </>}
           </div>
         </header>
         <Outlet />
       </main>
-      {dialog && <HomeDialog title={dialog === 'support' ? 'NEXORA luôn sẵn sàng hỗ trợ' : 'Thông báo của bạn'} onClose={() => setDialog(null)}>{dialog === 'support' ? <div className="home-info-box"><LifeBuoy size={24}/><span>Bạn có thể liên hệ nhân viên tại quầy để được hỗ trợ về máy, nạp tiền hoặc đơn món. Cho nhân viên biết vị trí {computer?.code || 'máy của bạn'} để được phục vụ nhanh hơn.</span></div> : <>{waiting.length ? waiting.map((r) => <div className="home-detail-row" key={r.id}><span>Yêu cầu nạp #NT{r.id}<small>{r.status === 'Pending' ? 'Đang chờ nhân viên xác nhận' : 'Đã cộng ví · chờ thu tiền tại quầy'}</small></span><strong>{money(r.amount)}</strong></div>) : <p className="home-dialog-intro">Bạn đã xem hết thông báo. Chúc bạn có một buổi chơi vui vẻ!</p>}</>}</HomeDialog>}
+      {dialog && (dialog === 'support' || !isHome) && <HomeDialog title={dialog === 'support' ? 'Liên hệ tại quầy' : 'Thông báo của bạn'} onClose={() => setDialog(null)}>{dialog === 'support' ? <div className="home-info-box"><LifeBuoy size={24}/><span>Bạn có thể liên hệ nhân viên tại quầy để được hỗ trợ về máy, nạp tiền hoặc đơn món. Cho nhân viên biết vị trí {(!isHome && computer?.code) || 'máy của bạn'} để được phục vụ nhanh hơn.</span></div> : <>{waiting.length ? waiting.map((r) => <div className="home-detail-row" key={r.id}><span>Yêu cầu nạp #NT{r.id}<small>{r.status === 'Pending' ? 'Đang chờ nhân viên xác nhận' : 'Đã cộng ví · chờ thu tiền tại quầy'}</small></span><strong>{money(r.amount)}</strong></div>) : <p className="home-dialog-intro">Bạn đã xem hết thông báo. Chúc bạn có một buổi chơi vui vẻ!</p>}</>}</HomeDialog>}
     </div>
   );
 }

@@ -464,5 +464,7 @@ internal static class OrderZaloPayChecks
         public Task PublishToPermissionAsync(string p, RealtimeEvent e, CancellationToken ct) { Messages.Enqueue(e); return Task.CompletedTask; }
         public Task PublishToAccountAsync(RealtimeAccountType t, int id, RealtimeEvent e, CancellationToken ct) { Messages.Enqueue(e); return Task.CompletedTask; }
         public Task PublishTournamentChangedAsync(RealtimeEvent e, CancellationToken ct) => Task.CompletedTask;
+        public Task PublishInventoryChangedAsync(int productId, CancellationToken ct) => Task.CompletedTask;
+        public Task PublishMenuChangedAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

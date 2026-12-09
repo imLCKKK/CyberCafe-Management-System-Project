@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Printer, RefreshCw, RotateCcw, Search, Plus, ReceiptText } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
+import { createIdempotencyKey } from '../idempotencyKey';
 import Dialog from '../../client/shared/Dialog';
 import {
   exportInvoicesCsv,
@@ -52,7 +53,7 @@ function IssueForm({ onSaved, onClose }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const key = useRef(crypto.randomUUID());
+  const [key] = useState(createIdempotencyKey);
   const sending = useRef(false);
   async function submit(event) {
     event.preventDefault();
@@ -64,7 +65,7 @@ function IssueForm({ onSaved, onClose }) {
     sending.current = true; setBusy(true); setError('');
     try {
       const body = { kind, orderIds: kind === 'Orders' ? [...new Set(values)].sort((a, b) => a - b) : [], gamingSessionId: kind === 'Session' ? values[0] : null };
-      const saved = await issueInvoice(body, key.current);
+      const saved = await issueInvoice(body, key);
       onSaved(saved);
     } catch (failure) {
       const unknown = failure.status === 0 || failure.status >= 500;

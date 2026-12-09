@@ -120,6 +120,7 @@ public sealed class OrderService(IOrderRepository repository, IInventoryReposito
             return new OrderResult(await repository.ReadAsync(order.OrderId, Owner(actor), ct), false);
         }, ct);
         await PublishAsync(result, request.PaymentMethod == "Wallet", ct);
+        if (!result.Replayed) await realtime.PublishInventoryChangedAsync(0, CancellationToken.None);
         if (request.PaymentMethod == "ZaloPay" && result.Order.Status == "AwaitingPayment")
         {
             await StartGatewayAsync(result.Order.Id, ct);

@@ -16,8 +16,10 @@ public sealed class OrderZaloPaySettlement(IOrderRepository orders, IInventoryRe
     {
         var ct = cancellationToken;
         var customerId = await orders.FindCustomerIdAsync(orderId, null, ct);
+        var stockReturned = false;
         var changed = await orders.ExecuteAsync(async () =>
         {
+            stockReturned = false;
             await wallet.LockCustomerAsync(customerId, ct);
             await orders.LockRelatedSessionAsync(orderId, ct);
             var order = await orders.LockAsync(orderId, ct) ?? throw new EntityNotFoundException("Không tìm thấy đơn.");
@@ -45,6 +47,7 @@ public sealed class OrderZaloPaySettlement(IOrderRepository orders, IInventoryRe
                     ActorType = "System", ChangedAt = now.UtcDateTime, Reason = "ReservationExpired" });
                 await orders.SaveAsync(ct);
                 await vouchers.ReleaseForCancelledOrderAsync(orderId, ct);
+                stockReturned = true;
                 if (payment.Status != "Failed") payment.Status = "Expired";
             }
 
@@ -140,5 +143,6 @@ public sealed class OrderZaloPaySettlement(IOrderRepository orders, IInventoryRe
             await realtime.PublishToPermissionAsync("order.view", message, CancellationToken.None);
             await realtime.PublishToAccountAsync(RealtimeAccountType.Customer, customerId, message, CancellationToken.None);
         }
+        if (stockReturned) await realtime.PublishInventoryChangedAsync(0, CancellationToken.None);
     }
 }

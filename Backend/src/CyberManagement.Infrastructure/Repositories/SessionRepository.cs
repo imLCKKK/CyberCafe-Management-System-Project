@@ -68,7 +68,7 @@ public sealed class SessionRepository(ApplicationDbContext db, IWalletLedgerWrit
             db.GamingSessions.Add(session);
             computer.Status = "Occupied";
             await db.SaveChangesAsync(ct);
-            Queue(session);
+            Queue(session, computerChanged: true, walletChanged: false);
             return ToDto(await ReadQuery.SingleAsync(x => x.GamingSessionId == session.GamingSessionId, ct));
         }, ct);
 
@@ -146,6 +146,7 @@ public sealed class SessionRepository(ApplicationDbContext db, IWalletLedgerWrit
         if (total < collected || session.LastChargedAt > through)
             throw new BusinessRuleException("Mốc thu phí vượt giới hạn hoặc không khớp sổ.");
         var exhausted = elapsed >= affordable;
+        var walletChanged = collected < total;
         const decimal maximumCharge = 999_999_999m; // Wallet writer limit per debit.
         var chargeFrom = session.LastChargedAt ?? session.StartTime;
         while (collected < total)
@@ -174,7 +175,8 @@ public sealed class SessionRepository(ApplicationDbContext db, IWalletLedgerWrit
         }
         session.TotalCost = total;
         session.LastChargedAt = through;
-        if (close || exhausted)
+        var ended = close || exhausted;
+        if (ended)
         {
             session.EndTime = exhausted ? through : nowUtc;
             session.Status = "Ended";
@@ -193,7 +195,7 @@ public sealed class SessionRepository(ApplicationDbContext db, IWalletLedgerWrit
                     $"SessionCloseInvoice:{session.GamingSessionId}", ct)).Id;
         }
         await db.SaveChangesAsync(ct);
-        Queue(session);
+        if (walletChanged || ended) Queue(session, computerChanged: ended, walletChanged);
     }
 
     private async Task AuthorizeAsync(int employeeId, string permission, CancellationToken ct)
@@ -214,8 +216,10 @@ public sealed class SessionRepository(ApplicationDbContext db, IWalletLedgerWrit
     private Task<GamingSession> LockSessionAsync(int id, CancellationToken ct) =>
         db.GamingSessions.FromSqlInterpolated($"SELECT * FROM [GamingSessions] WITH (UPDLOCK, HOLDLOCK) WHERE [GamingSessionId] = {id}").SingleAsync(ct);
 
-    private void Queue(GamingSession session) => events.Enqueue(db.Database.CurrentTransaction!.TransactionId,
-        new SessionChange(session.CustomerId, session.ComputerId, session.GamingSessionId));
+    private void Queue(GamingSession session, bool computerChanged, bool walletChanged) =>
+        events.Enqueue(db.Database.CurrentTransaction!.TransactionId, new SessionChange(
+            session.CustomerId, session.ComputerId, session.GamingSessionId, computerChanged,
+            walletChanged, session.ClosingInvoiceId));
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
     private static SessionDto ToDto(GamingSession x) => new(x.GamingSessionId, x.ComputerId, x.CustomerId,
