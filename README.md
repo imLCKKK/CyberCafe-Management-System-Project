@@ -75,6 +75,7 @@ Frontend ở http://127.0.0.1:5173. Cấu hình DB mới/signing key/seed và ch
 
 ## Tài liệu cho nhóm
 
+- [Hướng dẫn cài đặt, cấu hình, rà soát secret và diễn tập bàn giao (SCRUM-36)](docs/setup-and-final-demo-guide.md).
 - [Kiến trúc và luồng dữ liệu](docs/architecture.md).
 - [Định danh và ma trận quyền](Backend/docs/001-monorepo.md).
 - [Hướng dẫn AI](codex/PROJECT_GUIDE.md), [hướng dẫn review](codex/REVIEW_GUIDE.md).
