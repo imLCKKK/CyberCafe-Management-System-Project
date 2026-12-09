@@ -1,5 +1,7 @@
 # Tài liệu hệ thống
 
+- [Hướng dẫn cài đặt, cấu hình, rà soát secret và diễn tập bàn giao (SCRUM-36)](setup-and-final-demo-guide.md): bảng cấu hình đầy đủ, kết quả rà soát secret, cách cài/chạy frontend/API/SQL/OP.GG/ML/LAN/ZaloPay, kịch bản diễn tập toàn hệ thống, giới hạn thật và danh sách đạt/chưa đạt.
+- [Kịch bản test & demo toàn bộ chức năng (32 test cases)](test-scenarios-final-demo.md): bảng test chi tiết `TC-01` → `TC-32` cho diễn tập nhóm và báo cáo giảng viên.
 - [Kiến trúc và luồng dữ liệu](architecture.md): nền CyberManagement/SQL Server mới 35 bảng, frontend demo và OP.GG.
 - [Hướng dẫn backend](../Backend/README.md): build, config secrets, SQL/EF và kiểm tra auth.
 - [Định danh và ma trận quyền](../Backend/docs/001-monorepo.md).
