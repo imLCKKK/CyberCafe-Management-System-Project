@@ -63,7 +63,7 @@ public sealed class TournamentService(ITournamentRepository repository, IRealtim
             request.RegistrationEndUtc, request.StartTimeUtc, request.EntryFee);
         var result = await repository.CreateAsync(employeeId, key, request, cancellationToken);
         if (!result.Replayed)
-            await PublishAsync(RealtimeEvent.TournamentChanged, result.Tournament.Id);
+            await PublishAsync(RealtimeEvent.TournamentChanged, result.Tournament.Id, publicEvent: false);
         return result;
     }
 
@@ -76,7 +76,7 @@ public sealed class TournamentService(ITournamentRepository repository, IRealtim
         ValidateTournament(request.GameId, request.Name, request.RegistrationStartUtc,
             request.RegistrationEndUtc, request.StartTimeUtc, request.EntryFee);
         var tournament = await repository.UpdateAsync(employeeId, tournamentId, request, cancellationToken);
-        await PublishAsync(RealtimeEvent.TournamentChanged, tournament.Id);
+        await PublishAsync(RealtimeEvent.TournamentChanged, tournament.Id, publicEvent: tournament.Status != "Draft");
         return tournament;
     }
 
@@ -171,10 +171,13 @@ public sealed class TournamentService(ITournamentRepository repository, IRealtim
         return result;
     }
 
-    private async Task PublishAsync(string eventType, int tournamentId) =>
-        await publisher.PublishTournamentChangedAsync(
-            new RealtimeEvent(Guid.NewGuid(), eventType, tournamentId, DateTimeOffset.UtcNow),
-            CancellationToken.None);
+    private Task PublishAsync(string eventType, int tournamentId, bool publicEvent = true)
+    {
+        var message = new RealtimeEvent(Guid.NewGuid(), eventType, tournamentId, DateTimeOffset.UtcNow);
+        return publicEvent
+            ? publisher.PublishTournamentChangedAsync(message, CancellationToken.None)
+            : publisher.PublishToPermissionAsync("tournament.view", message, CancellationToken.None);
+    }
 
     private static void ValidateTournament(
         int gameId, string? name, DateTime registrationStart, DateTime registrationEnd, DateTime startTime, decimal entryFee)

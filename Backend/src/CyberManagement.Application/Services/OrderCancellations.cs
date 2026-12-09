@@ -90,13 +90,13 @@ public sealed class OrderCancellations(IOrderRepository orders, IInventoryReposi
         var expected = ParseVersion(request.ExpectedVersion);
         var hash = Hash(new { orderId, itemIds, reason, request.CancellationRequestId, version = request.ExpectedVersion });
 
-        var result = await orders.ExecuteAsync<OrderResult>(async () =>
+        var (result, walletChanged) = await orders.ExecuteAsync<(OrderResult, bool)>(async () =>
         {
             await orders.AuthorizeAsync(actor, "order.cancel", ct);
             var customerId = await orders.FindCustomerIdAsync(orderId, null, ct);
             await wallet.LockCustomerAsync(customerId, ct);
             var replay = await ReplayOrderAsync(actor, Route(orderId), key, hash, ct);
-            if (replay is not null) return replay;
+            if (replay is not null) return (replay, false);
             await orders.LockRelatedSessionAsync(orderId, ct);
             var order = await orders.LockAsync(orderId, ct) ?? throw new EntityNotFoundException("Không tìm thấy đơn.");
             if (!order.Version.SequenceEqual(expected)) throw Conflict("OrderVersionConflict", "Đơn đã thay đổi, cần đọc lại.");
@@ -129,7 +129,7 @@ public sealed class OrderCancellations(IOrderRepository orders, IInventoryReposi
                 throw Conflict("InvalidOrderTransition", "Đơn đã có món được nhận, không hủy toàn đơn được.");
 
             var now = clock.GetUtcNow();
-            var releaseVoucher = await ApplyCancellationAsync(order, lines, actor, reason, now, ct);
+            var refundedToWallet = await ApplyCancellationAsync(order, lines, actor, reason, now, ct);
             // Duyệt yêu cầu khớp: chuyển sang Approved cùng transaction với lần hủy.
             if (pending is not null)
             {
@@ -144,12 +144,23 @@ public sealed class OrderCancellations(IOrderRepository orders, IInventoryReposi
             SaveOperation(actor, Route(orderId), key, hash, orderId, now);
             // Lưu trạng thái đơn trước khi giải phóng lượt voucher: voucher khoá lại chính dòng đơn này.
             await orders.SaveAsync(ct);
-            if (releaseVoucher) await vouchers.ReleaseForCancelledOrderAsync(orderId, ct);
+            if (order.Status == "Cancelled") await vouchers.ReleaseForCancelledOrderAsync(orderId, ct);
             await invoices.ApplyFinancialChangeAsync(orderId, null, ct);
-            return new OrderResult(await orders.ReadAsync(orderId, null, ct), false);
+            return (new OrderResult(await orders.ReadAsync(orderId, null, ct), false), refundedToWallet);
         }, ct);
 
-        await PublishAsync(orderId, result.Order.CustomerId, ct);
+        if (!result.Replayed)
+        {
+            await PublishAsync(orderId, result.Order.CustomerId, ct);
+            if (walletChanged)
+            {
+                var customerId = result.Order.CustomerId;
+                var message = new RealtimeEvent(Guid.NewGuid(), "WalletChanged", customerId, clock.GetUtcNow());
+                await realtime.PublishToPermissionAsync("wallet.view", message, CancellationToken.None);
+                await realtime.PublishToAccountAsync(RealtimeAccountType.Customer, customerId, message, CancellationToken.None);
+            }
+            await realtime.PublishInventoryChangedAsync(0, CancellationToken.None);
+        }
         return result;
     }
 
@@ -196,7 +207,7 @@ public sealed class OrderCancellations(IOrderRepository orders, IInventoryReposi
         return result;
     }
 
-    // Hủy dòng: trả tồn, hoàn tiền theo phương thức gốc. Trả về true khi cần giải phóng lượt voucher.
+    // Trả về true khi hủy món đã ghi một khoản hoàn mới vào ví.
     private async Task<bool> ApplyCancellationAsync(Order order, IReadOnlyList<OrderDetail> lines, OrderActor actor,
         string reason, DateTimeOffset now, CancellationToken ct)
     {
@@ -216,6 +227,7 @@ public sealed class OrderCancellations(IOrderRepository orders, IInventoryReposi
         var collected = payments.Where(row => row.Type == "Payment" && row.Status == "Succeeded")
             .OrderBy(row => row.PaymentId).ToArray();
         var original = collected.FirstOrDefault();
+        var refundedToWallet = false;
         if (original is not null)
         {
             if (original.Method == "Wallet")
@@ -235,6 +247,7 @@ public sealed class OrderCancellations(IOrderRepository orders, IInventoryReposi
                         amount, "OrderRefund", "OrderDetail", source, operationKey,
                         new WalletActor(actor.Type, actor.EmployeeId), now, debitId, reason), ct);
                     if (credit.Replayed) continue;
+                    refundedToWallet = true;
                     orders.AddPayment(new Payment
                     {
                         OrderId = orderId, OrderDetailId = line.OrderDetailId, RefundOfPaymentId = original.PaymentId,
@@ -267,9 +280,7 @@ public sealed class OrderCancellations(IOrderRepository orders, IInventoryReposi
             ChangedBy = actor.Id, ActorType = actor.Type, ChangedAt = now.UtcDateTime, Reason = "OrderCancelled" });
         order.LastChangedAtUtc = now.UtcDateTime;
 
-        // Hủy hết đơn mới giải phóng lượt voucher; hủy một phần thì giữ lượt.
-        // Việc giải phóng chạy sau khi đã lưu trạng thái đơn, cùng cách luồng hết hạn gateway làm.
-        return order.Details.All(line => line.Status == "Cancelled");
+        return refundedToWallet;
     }
 
     // ZaloPay: ghi nghĩa vụ hoàn Pending chưa duyệt cho phần hủy chưa được hoàn.

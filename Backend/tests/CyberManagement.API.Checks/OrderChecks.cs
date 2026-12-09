@@ -520,5 +520,7 @@ internal static class OrderChecks
         public Task PublishToPermissionAsync(string permission, RealtimeEvent message, CancellationToken ct) { Messages.Enqueue(message); return Task.CompletedTask; }
         public Task PublishToAccountAsync(RealtimeAccountType type, int id, RealtimeEvent message, CancellationToken ct) { Messages.Enqueue(message); return Task.CompletedTask; }
         public Task PublishTournamentChangedAsync(RealtimeEvent message, CancellationToken ct) => Task.CompletedTask;
+        public Task PublishInventoryChangedAsync(int productId, CancellationToken ct) => Task.CompletedTask;
+        public Task PublishMenuChangedAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

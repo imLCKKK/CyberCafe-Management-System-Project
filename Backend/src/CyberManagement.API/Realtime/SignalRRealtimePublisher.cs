@@ -16,6 +16,16 @@ public sealed class SignalRRealtimePublisher(
         await PublishAsync(RealtimeGroups.TournamentPublic, message, cancellationToken);
     }
 
+    public Task PublishInventoryChangedAsync(int productId, CancellationToken cancellationToken) =>
+        Task.WhenAll(
+            PublishToPermissionAsync("stockreceipt.view",
+                new RealtimeEvent(Guid.NewGuid(), "InventoryChanged", productId, DateTimeOffset.UtcNow), cancellationToken),
+            PublishMenuChangedAsync(cancellationToken));
+
+    public Task PublishMenuChangedAsync(CancellationToken cancellationToken) =>
+        PublishAsync(RealtimeGroups.CustomerMenu,
+            new RealtimeEvent(Guid.NewGuid(), "MenuChanged", 0, DateTimeOffset.UtcNow), cancellationToken);
+
     public Task PublishToAccountAsync(
         RealtimeAccountType accountType, int accountId, RealtimeEvent message, CancellationToken cancellationToken) =>
         PublishAsync(RealtimeGroups.ForAccount(accountType, accountId), message, cancellationToken);

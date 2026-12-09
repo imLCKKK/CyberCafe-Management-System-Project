@@ -3,12 +3,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CyberManagement.Application.DTOs.Catalog;
 using CyberManagement.Infrastructure.Persistance;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 internal static class CatalogChecks
 {
-    public static async Task<int> RunAsync(IServiceProvider services, HttpClient client,
+    public static async Task<int> RunAsync(IServiceProvider services, TestServer server, HttpClient client,
         IReadOnlyDictionary<string, string> tokens, string customerToken)
     {
         var checks = 0;
@@ -78,7 +79,11 @@ internal static class CatalogChecks
             (await db.Products.SingleAsync(p => p.ProductId == product.Id)).Stock = 7;
             await db.SaveChangesAsync();
         }
-        await Status("Manager edits price", HttpStatusCode.OK, await Send(HttpMethod.Put, $"/api/admin/products/{product.Id}", tokens["Manager"], ProductBody(35000)));
+        await using (var customer = await RealtimeTestPeer.ConnectAsync(server, customerToken))
+        {
+            await Status("Manager edits price", HttpStatusCode.OK, await Send(HttpMethod.Put, $"/api/admin/products/{product.Id}", tokens["Manager"], ProductBody(35000)));
+            await ExpectMenuChanged(customer, "a price update");
+        }
         var menu = await Menu();
         Check("Menu uses persisted price and inventory", menu.Products.Single(p => p.Id == product.Id) is { CurrentPrice: 35000, StockQuantity: 7 });
         Check("An older caller can edit price without clearing image", menu.Products.Single(p => p.Id == product.Id).ImageUrl == imageUrl);
@@ -91,15 +96,20 @@ internal static class CatalogChecks
         Check("Menu reload observes cleared image", (await Menu()).Products.Single(p => p.Id == product.Id).ImageUrl is null);
         await Status("Restore image", HttpStatusCode.OK, await Send(HttpMethod.Put, $"/api/admin/products/{product.Id}", admin,
             new { name = "TEST_Mì bò", categoryId = category.Id, currentPrice = 35000, isActive = true, imageUrl }));
+        await using var menuObserver = await RealtimeTestPeer.ConnectAsync(server, customerToken);
         await Status("Disable product", HttpStatusCode.NoContent, await Send(HttpMethod.Delete, $"/api/admin/products/{product.Id}", admin));
+        await ExpectMenuChanged(menuObserver, "disabling a product");
         Check("Disabled product is absent from menu", !(await Menu()).Products.Any(p => p.Id == product.Id));
         await Status("Re-enable zero-price product", HttpStatusCode.OK, await Send(HttpMethod.Put, $"/api/admin/products/{product.Id}", admin, ProductBody(0)));
+        await ExpectMenuChanged(menuObserver, "re-enabling a product");
         Check("Zero-price product remains selectable", (await Menu()).Products.Any(p => p.Id == product.Id && p.CurrentPrice == 0));
         await Status("Disable category", HttpStatusCode.NoContent, await Send(HttpMethod.Delete, $"/api/admin/categories/{category.Id}", admin));
+        await ExpectMenuChanged(menuObserver, "disabling a category");
         menu = await Menu();
         Check("Disabled category hides its products", !menu.Categories.Any(c => c.Id == category.Id) && !menu.Products.Any(p => p.Id == product.Id));
         await Status("Cannot assign inactive category", HttpStatusCode.Conflict, await Send(HttpMethod.Post, "/api/admin/products", admin, ProductBody()));
         await Status("Manager reactivates category", HttpStatusCode.OK, await Send(HttpMethod.Put, $"/api/admin/categories/{category.Id}", tokens["Manager"], categoryBody));
+        await ExpectMenuChanged(menuObserver, "re-enabling a category");
         Check("Category reactivation restores active products", (await Menu()).Products.Any(p => p.Id == product.Id));
         await using (var scope = services.CreateAsyncScope())
         {
@@ -109,6 +119,14 @@ internal static class CatalogChecks
             Check("Invalid requests did not insert products", await db.Products.CountAsync(p => p.CategoryId == category.Id) == 1);
         }
         return checks;
+
+        async Task ExpectMenuChanged(RealtimeTestPeer customer, string operation)
+        {
+            var notification = await customer.NextAsync();
+            Check($"Customer receives MenuChanged after {operation}",
+                notification.GetProperty("target").GetString() == "MenuChanged"
+                && notification.GetProperty("arguments")[0].GetProperty("entityId").GetInt32() == 0);
+        }
 
         async Task<MenuDto> Menu()
         {

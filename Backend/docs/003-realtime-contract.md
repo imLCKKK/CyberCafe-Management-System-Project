@@ -22,6 +22,7 @@ Tham chiếu cơ chế nền: [Microsoft — SignalR authentication/authorizatio
 | `account:staff:<EmployeeId>` | Các kết nối của đúng nhân viên |
 | `account:customer:<CustomerId>` | Các kết nối của đúng khách |
 | `permission:<permission>` | Nhân viên có claim permission tương ứng trong JWT |
+| `tournament:public`, `menu:customers` | Khách đã xác thực, nhận tín hiệu giải công bố và thực đơn |
 
 `staff:1` và `customer:1` là hai nhóm tài khoản khác nhau. Customer không được thêm vào nhóm quyền nhân viên dù token có claim permission. Hub không có phương thức cho client join nhóm, chọn account hoặc phát event. Khi có kết nối mới, nhóm được tính lại từ principal đã xác thực.
 
@@ -31,7 +32,13 @@ Tham chiếu cơ chế nền: [Microsoft — SignalR authentication/authorizatio
 | --- | --- | --- |
 | `RealtimeReady` | Caller, không có arguments | Server đã thêm xong các nhóm; client có thể refetch sau khi đăng ký handler |
 | `ComputerChanged` | Nhóm `permission:computer.view` | Trạng thái máy thực sự thay đổi và đã lưu thành công |
-| `TournamentChanged` | Nhóm `permission:tournament.view` và `tournament:public` | Thông tin giải đã đổi và commit thành công |
+| `SessionChanged` | `permission:session.view` và khách sở hữu phiên | Phiên mở, đóng hoặc thu phí đã commit |
+| `WalletChanged` | `permission:wallet.view` và khách sở hữu ví | Ví có thay đổi đã commit |
+| `InvoiceChanged` | `permission:invoice.view` và khách sở hữu hóa đơn | Hóa đơn đã phát hành |
+| `OrderChanged` | `permission:order.view` và khách sở hữu đơn | Đơn thay đổi đã commit |
+| `InventoryChanged` | `permission:stockreceipt.view` | Tồn cần đọc lại sau thao tác kho hoặc tạo/hủy/hết hạn đơn; ID bằng 0 khi có thể đổi nhiều món |
+| `MenuChanged` | `menu:customers` | Thực đơn cần đọc lại, ID bằng 0 |
+| `TournamentChanged` | `permission:tournament.view`, thêm `tournament:public` cho giải đã công bố | Thông tin giải hoặc đội đã thay đổi và commit thành công |
 | `RegistrationChanged` | Nhóm `permission:tournament.view` và `tournament:public` | Danh sách đăng ký đã đổi và commit thành công |
 | `PromotionChanged` | Nhóm `permission:promotion.view` | Tạo/sửa/bật–tắt voucher đã commit; `entityId` là PromotionId, client đọc lại API quản trị |
 

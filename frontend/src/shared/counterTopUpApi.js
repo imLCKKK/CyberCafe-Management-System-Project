@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from './apiClient.js';
+import { createIdempotencyKey } from './idempotencyKey.js';
 
 export const COUNTER_TOPUP_AMOUNTS = [10000, 20000, 30000, 50000, 100000, 200000, 300000, 500000];
 const id = value => Number.isSafeInteger(value) && value > 0;
@@ -86,7 +87,7 @@ export function readCounterTopUpIntent(customerId, storage = globalThis.localSto
     return { amount: intent.amount, idempotencyKey: intent.idempotencyKey };
   } catch { throw new Error('Khóa yêu cầu cũ không hợp lệ. Hãy nhờ nhân viên kiểm tra yêu cầu trước khi nạp tiếp.'); }
 }
-export function beginCounterTopUpIntent(customerId, cashAmount, storage = globalThis.localStorage, createUuid = () => globalThis.crypto.randomUUID()) {
+export function beginCounterTopUpIntent(customerId, cashAmount, storage = globalThis.localStorage, createUuid = createIdempotencyKey) {
   const existing = readCounterTopUpIntent(customerId, storage);
   if (existing) return existing;
   if (!amount(cashAmount)) throw invalid();

@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDownToLine, Boxes, Package, RefreshCw } from 'lucide-react';
 import { Modal } from '../computers/components/CafeUI';
 import { AdminPage, ExportButton, Filter, Notice, Panel, StatCard, Status, Table, Toolbar } from '../shared/AdminUI';
 import { matches, money } from '../shared/adminModel';
 import { useAuth } from '../../shared/auth/AuthContext';
+import { createIdempotencyKey } from '../../shared/idempotencyKey';
+import { useRealtime } from '../../shared/realtime/useRealtime';
 import {
   createInventoryMovement,
   getInventory,
@@ -29,7 +31,7 @@ function MovementDialog({ items, initialProductId, canReceive, canAdjust, onSave
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const key = useRef(crypto.randomUUID());
+  const [key] = useState(createIdempotencyKey);
   const sending = useRef(false);
 
   const selectedProduct = items.find(item => String(item.id) === String(productId));
@@ -61,7 +63,7 @@ function MovementDialog({ items, initialProductId, canReceive, canAdjust, onSave
     try {
       const saved = await createInventoryMovement(
         { productId: pid, type, quantityDelta: delta, reason: trimmedReason },
-        key.current,
+        key,
       );
       onSaved(saved);
     } catch (failure) {
@@ -118,7 +120,7 @@ function MovementDialog({ items, initialProductId, canReceive, canAdjust, onSave
 }
 
 export function InventoryPage() {
-  const { principal } = useAuth();
+  const { principal, accessToken } = useAuth();
   const canRead = principal?.type === 'employee' && principal.permissions.includes('stockreceipt.view');
   const canReceive = canRead && principal.permissions.includes('stockreceipt.create');
   const canAdjust = canRead && principal.permissions.includes('inventory.adjust');
@@ -140,6 +142,9 @@ export function InventoryPage() {
   const [movementModal, setMovementModal] = useState(null);
   const [togglingId, setTogglingId] = useState(null);
   const [reload, setReload] = useState(0);
+  const refreshInventory = useCallback(() => setReload(value => value + 1), []);
+  useRealtime({ enabled: canRead, accessToken, events: ['InventoryChanged'],
+    onEvent: refreshInventory, onReady: refreshInventory });
 
   const invalidHistoryRange = Boolean(historyFilters.from && historyFilters.to && historyFilters.from > historyFilters.to);
   const invalidOrderId = Boolean(historyFilters.orderId.trim() && (!Number.isSafeInteger(Number(historyFilters.orderId.trim())) || Number(historyFilters.orderId.trim()) <= 0));
