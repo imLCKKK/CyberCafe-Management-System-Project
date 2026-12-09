@@ -2,7 +2,7 @@
 
 > **Phạm vi:** Hướng dẫn kỹ thuật cài/chạy toàn hệ thống (Frontend, API .NET, SQL Server, OP.GG adapter, ML model, LAN 2 máy, ZaloPay Sandbox), kết quả rà soát secret, giới hạn thật, kịch bản diễn tập trên bản nộp và danh sách đạt/chưa đạt. **Không bao gồm slide báo cáo.**
 >
-> **Cơ sở kiểm chứng:** Nhánh `SCRUM-36-prepare-setup-guide-final-demo`, commit nền `2419fef`, kiểm tra ngày 09/12/2026. Reviewer duyệt cuối: **Trưởng nhóm (Khang)**.
+> **Cơ sở kiểm chứng:** Nhánh `SCRUM-36-prepare-setup-guide-final-demo` (nền tích hợp `0eb3059`, gồm `SCRUM-39`; kiểm tra chạy lại trên `52047e0` ngày 09/12/2026). Reviewer duyệt cuối: **Trưởng nhóm (Khang)**.
 
 ---
 
@@ -53,7 +53,7 @@ Nguồn đọc: [appsettings.json](../Backend/src/CyberManagement.API/appsetting
 
 ## 2. Rà soát Secret trước bàn giao
 
-Đã chạy quét trên toàn bộ danh sách file tracked của Git (`git ls-files`) tại commit `2419fef`:
+Đã chạy quét trên toàn bộ danh sách file tracked của Git (`git ls-files`) trên nền `0eb3059` / `52047e0`:
 
 - **File cấu hình/secret được theo dõi:** Chỉ có 2 file mẫu [Backend/.env.example](../Backend/.env.example) (`DB_PASSWORD=YourPasswordHere`) và [Backend/zalopay-sandbox.env.example](../Backend/zalopay-sandbox.env.example) (`Key1=`, `Key2=` trống). Không có file `.env`, `appsettings.Development.json`, `appsettings.Local.json`, `.pfx`, `.pem`, `.key` nào trong Git.
 - **Khóa JWT & Connection String:** [appsettings.json](../Backend/src/CyberManagement.API/appsettings.json) để trống `ConnectionStrings:DefaultConnection` và không chứa `SigningKey` hay `SeedAccounts`.
@@ -78,12 +78,21 @@ Nguồn đọc: [appsettings.json](../Backend/src/CyberManagement.API/appsetting
 ```
 
 ### Bước 2 — Cấu hình User Secrets cho Backend API
-Thay các giá trị trong `<...>` bằng chuỗi bí mật riêng trên máy của bạn:
+Thay các giá trị trong `<...>` bằng chuỗi bí mật riêng trên máy của bạn (lệnh tạo khóa tương thích cả **Windows PowerShell 5.1** và **PowerShell 7+**, dừng ngay nếu sinh khóa lỗi):
 
 ```powershell
-# Tạo JWT SigningKey ngẫu nhiên 48 byte (Base64)
+# Tạo JWT SigningKey ngẫu nhiên 48 byte (Base64) — tương thích Windows PowerShell 5.1 & 7+
+$ErrorActionPreference = 'Stop'
 $bytes = New-Object byte[] 48
-[Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $rng.GetBytes($bytes)
+} finally {
+    $rng.Dispose()
+}
+if (($bytes | Where-Object { $_ -ne 0 }).Count -eq 0) {
+    throw 'Không thể sinh khóa JWT ngẫu nhiên; dừng cấu hình User Secrets.'
+}
 $signingKey = [Convert]::ToBase64String($bytes)
 
 .\scripts\dotnet-local.cmd user-secrets set "Authentication:Jwt:SigningKey" $signingKey --project Backend\src\CyberManagement.API
@@ -119,12 +128,14 @@ $env:ConnectionStrings__DefaultConnection = 'Server=.\SQLEXPRESS;Database=CyberM
 
 ### Bước 5 — Khởi chạy Frontend & OP.GG Adapter
 - **Terminal 2 (Frontend Vite — cổng `5173`, tự gắn OP.GG middleware & proxy `/api/*`, `/hubs/realtime` sang `5088`):**
-  ```powershell
-  .\scripts\start.cmd
-  ```
-  Mở trình duyệt:
-  - Nhân viên / Admin: `http://127.0.0.1:5173/admin/auth`
-  - Khách hàng: `http://127.0.0.1:5173/client/auth`
+  - Chế độ **1 máy cục bộ** (`127.0.0.1:5173`):
+    ```powershell
+    .\scripts\start.cmd
+    ```
+  - Nếu dự định demo **LAN 2 máy** ngay, bỏ qua `scripts/start.cmd` và dùng luôn lệnh `--host 0.0.0.0` ở Bước 7 (không chạy song song cả hai vì cùng chiếm cổng `5173`).
+  - Mở trình duyệt:
+    - Nhân viên / Admin: `http://127.0.0.1:5173/admin/auth`
+    - Khách hàng: `http://127.0.0.1:5173/client/auth`
 - **Terminal 3 (OP.GG standalone — cổng `8787`, bắt buộc khi dùng nút Refresh OP.GG lưu snapshot vào SQL từ Backend API):**
   ```powershell
   node Backend/integrations/opgg/index.js
@@ -149,7 +160,7 @@ $env:TeamBalancing__ManifestSha256 = '<sha256-trong-model-manifest>'
 Khi chưa có model đạt gate, API từ chối chiến lược `ML` với HTTP `503 MODEL_UNAVAILABLE` và người vận hành chọn chiến lược dự phòng **`Balanced`** (`rank-snake-v1`).
 
 ### Bước 7 — Chạy chế độ LAN 2 máy (SignalR) và ZaloPay Sandbox
-- **LAN 2 máy (SignalR):** Máy A chạy API tại `127.0.0.1:5088`, chạy Vite lắng nghe toàn mạng:
+- **LAN 2 máy (SignalR):** Máy A giữ API chạy tại `127.0.0.1:5088`. **Dừng tiến trình Vite ở Terminal 2 (`Ctrl+C`) nếu đã chạy `scripts/start.cmd` ở Bước 5** (hoặc chọn chạy lệnh này ngay từ Bước 5 để tránh lỗi chiếm cổng `5173` do `--strictPort`), sau đó khởi chạy Vite lắng nghe toàn mạng:
   ```powershell
   $env:API_PROXY_TARGET = 'http://127.0.0.1:5088'
   .\scripts\npm-local.cmd --prefix frontend run dev -- --host 0.0.0.0 --port 5173 --strictPort
@@ -171,9 +182,9 @@ Các owner cùng chạy lần lượt 6 chặng trên cùng một bản nộp v�
 | **1. Auth & Nhân viên** | Đại | Đăng nhập `admin` (`/admin/auth`) và `waiter01` trên máy B; thử gọi quyền quản trị bằng `waiter01`; tạo/khóa nhân viên; đổi mật khẩu chính chủ; kiểm tra tự đăng xuất khi hết hạn JWT. | Phân quyền đúng theo role; tài khoản bị khóa lập tức nhận `403` (`ActiveAccount`); đổi mật khẩu ghi `AuditLogs`; hết hạn/401 tự xóa phiên `cybermanagement.auth.v1` và chuyển về trang login. |
 | **2. Khách hàng & Ví** | Minh | Tạo khách mới tại `/admin/customers`; đăng nhập khách tại `/client/auth`; gửi yêu cầu nạp 50.000đ tại `/client/wallet`; nhân viên duyệt thực thu tại `/admin/topups`; thử gửi/duyệt lặp. *(Nếu bật Sandbox HTTPS)*: tạo mã nạp ZaloPay 20.000đ và đối chiếu trạng thái. | Số dư cộng đúng `55.000đ` (50K + 5K tặng) qua 1 ledger; gửi/duyệt lặp không cộng trùng; SignalR `WalletChanged` cập nhật ví khách không cần F5. |
 | **3. Máy, Phiên & SignalR LAN** | Phúc | Trên máy A đổi trạng thái bảo trì 1 máy; mở phiên cho khách trên `PC-01` → máy B và màn hình `/client/home` của khách tự cập nhật; kiểm tra phí giờ tự quyết toán theo worker; đóng phiên. | Máy B cập nhật ≤ 2 giây không F5; mở/đóng phiên khóa máy đúng SQL; đóng phiên tạo hóa đơn tiền giờ riêng và giải phóng máy. |
-| **4. Menu, Vòng quay, Voucher & Đơn món** | Khang | Khách mở `/client/ordering`, xem ảnh món, thử vòng quay gợi ý, thêm món vào giỏ, áp mã `NEXORA10`/`GIAM15K`, đặt đơn bằng `Wallet` (và 1 đơn `Cash`). Nhân viên xác nhận thu tiền mặt, nhận làm món tại `/admin/orders`; thử luồng khách gửi yêu cầu hủy món và nhân viên duyệt/từ chối. | Server tính giá/giảm giá/trừ tồn nguyên tử; nhân viên bị chặn nhận món khi đơn chưa thanh toán đủ; hủy đơn đã thanh toán hoàn tiền theo policy, trả tồn đúng 1 lần. |
+| **4. Menu, Vòng quay, Voucher & Đơn món** | Khang | Khách mở `/client/ordering`, xem ảnh món, thử vòng quay gợi ý, thêm món vào giỏ, áp mã `NEXORA10`/`GIAM15K`, đặt đơn bằng `Wallet` (và 1 đơn `Cash`). Cashier/Admin xác nhận thu tiền mặt, sau đó Waiter nhận làm món tại `/admin/orders`; thử luồng khách gửi yêu cầu hủy món và nhân viên duyệt/từ chối. | Server tính giá/giảm giá/trừ tồn nguyên tử; Waiter bị chặn nhận món khi đơn chưa thanh toán đủ; hủy đơn đã thanh toán hoàn tiền theo policy, trả tồn đúng 1 lần. |
 | **5. Kho, Hóa đơn & Báo cáo** | Trường | Xem biến động kho (`/admin/inventory`) sau đơn món ở chặng 4; nhập thêm hàng và điều chỉnh tồn; xuất/in hóa đơn tiền giờ riêng và hóa đơn món riêng (`/admin/invoices`); mở `/admin/reports` đối chiếu doanh thu với đơn/phiên/hoàn. | Tồn kho khớp biến động `Receive`/`Sale`/`Refund`; nạp ví **không** bị tính là doanh thu; tổng hóa đơn & báo cáo khớp SQL. |
-| **6. Giải đấu, OP.GG & Chia đội** | Phúc + Đại | Tạo/mở giải VALORANT (`/admin/tournaments`); khách đăng ký nhập Riot ID; bấm làm mới thống kê OP.GG (cần adapter cổng `8787`); chuyển trạng thái đóng đăng ký; bấm Preview chia đội (`Balanced` hoặc `ML` nếu đã nạp model đạt gate) → Xác nhận lưu đội. | Snapshot OP.GG lưu SHA-256 trong SQL; lỗi OP.GG báo lỗi thật, không bịa chỉ số; không có model đạt gate thì `ML` báo `503 MODEL_UNAVAILABLE` và cho chọn `Balanced`; chốt đội lưu `PlanSnapshot` + audit. |
+| **6. Giải đấu, OP.GG & Chia đội** | Phúc + Đại | Tạo/mở giải VALORANT (`/admin/tournaments`); khách đăng ký nhập Riot ID; đảm bảo có đúng 10 đăng ký `Registered` và làm mới snapshot OP.GG hợp lệ cho **cả 10 người** (cần adapter cổng `8787`); chuyển trạng thái `RegistrationClosed`; bấm Preview chia đội (`Balanced` hoặc `ML` nếu đã nạp model đạt gate) → Xác nhận lưu đội. | Snapshot OP.GG lưu SHA-256 trong SQL (thiếu snapshot của bất kỳ người nào sẽ báo `STATS_UNAVAILABLE`); lỗi OP.GG báo lỗi thật, không bịa chỉ số; không có model đạt gate thì `ML` báo `503 MODEL_UNAVAILABLE` và cho chọn `Balanced`; chốt đội lưu `PlanSnapshot` + audit. |
 
 ---
 
@@ -195,16 +206,17 @@ Không ghi nhận fixture/InMemory là bằng chứng tích hợp môi trường
 
 ### 6.1. Bằng chứng kiểm tra đã chạy trên nhánh `SCRUM-36-prepare-setup-guide-final-demo` (09/12/2026)
 
-| Hạng mục | Lệnh chạy | Kết quả | Phạm vi / Lưu ý |
-| --- | --- | --- | --- |
-| Build Backend .NET | `.\scripts\dotnet-local.cmd build Backend\CyberManagement.slnx --nologo` | **ĐẠT** (0 error, 1 warning CS8604 ở `OrderCancellationChecks.cs`) | Toàn bộ 8 project trong solution |
-| Backend API & Contract Checks | `.\scripts\dotnet-local.cmd run --no-build --project Backend\tests\CyberManagement.API.Checks` | **ĐẠT** (`966` checks passed) | Chế độ InMemory; các ca SQL cạnh tranh ghi rõ `SKIP` |
-| Backend ML & TeamBalancing Checks | `.\scripts\dotnet-local.cmd run --no-build --project Backend\tests\CyberManagement.TeamBalancing.Checks` | **ĐẠT** (`111` checks passed) | Fixture sinh tự động, không thay thế nghiệm thu dataset thật |
-| Kiểm tra đồng bộ `schema.dbml` | `.\scripts\dotnet-local.cmd run --no-build --project Backend\tests\CyberManagement.Inventory.Checks -- --check-schema` | **CHƯA ĐẠT** (`Stale schema artifact: schema.dbml; run --export-schema`) | Cần owner DB (Trường) xuất lại `schema.dbml`/`CyberManagement.sql` theo 29 migrations |
-| Build Frontend (Vite) | `.\scripts\npm-local.cmd --prefix frontend run build` | **ĐẠT** (built in 37.98s) | Production bundle `frontend/dist/` |
-| Frontend Unit, API & Render Tests | `test:auth` (11), `test:frontend:render` (Admin 11 routes + Home + Tournaments), `test:frontend:models` (84), `test:catalog` (5), `test:customer-wallet` (8), `test:counter-topups` (9), `test:zalopay-payments` (12), `test:inventory` (4), `test:invoices` (11), `test:vouchers` (7) | **ĐẠT** (`151` unit tests + 3 render smoke passed, 0 failed) | Unit/render trên Node; chưa thay thế browser E2E trên SQL thật |
-| Khởi chạy Local End-to-End | API `127.0.0.1:5088` (`CyberManagement_Dev`, 29 migrations) + Vite `127.0.0.1:5173` + Seed menu (62 món), 12 máy, 2 voucher, 1 giải đấu + 11 đăng ký CSV | **ĐẠT** | `/health` 200, đăng nhập Admin & Customer qua Vite proxy đều 200, dữ liệu đọc lại từ SQL khớp |
-| Rà soát Secret trên `git ls-files` | Quét regex secret + danh sách file `.env`/`.key`/`appsettings.Development` | **ĐẠT** | Không có secret thật trong file tracked |
+| Hạng mục | Commit chạy | Lệnh chạy | Kết quả | Phạm vi / Lưu ý |
+| --- | --- | --- | --- | --- |
+| Build Backend .NET | `52047e0` (gồm `0eb3059`) | `.\scripts\dotnet-local.cmd build Backend\CyberManagement.slnx --nologo` | **ĐẠT** (0 error, 1 warning CS8604 ở `OrderCancellationChecks.cs`) | Toàn bộ 8 project trong solution (đã gồm SCRUM-39) |
+| Backend API & Contract Checks | `52047e0` (gồm `0eb3059`) | `.\scripts\dotnet-local.cmd run --no-build --project Backend\tests\CyberManagement.API.Checks` | **ĐẠT** (`971` checks passed) | Chế độ InMemory; các ca SQL cạnh tranh ghi rõ `SKIP` |
+| Backend ML & TeamBalancing Checks | `52047e0` (gồm `0eb3059`) | `.\scripts\dotnet-local.cmd run --no-build --project Backend\tests\CyberManagement.TeamBalancing.Checks` | **ĐẠT** (`111` checks passed) | Fixture sinh tự động, không thay thế nghiệm thu dataset thật |
+| Kiểm tra đồng bộ `schema.dbml` | `52047e0` (gồm `0eb3059`) | `.\scripts\dotnet-local.cmd run --no-build --project Backend\tests\CyberManagement.Inventory.Checks -- --check-schema` | **CHƯA ĐẠT** (`Stale schema artifact: schema.dbml; run --export-schema`) | Cần owner DB (Trường) xuất lại `schema.dbml`/`CyberManagement.sql` theo 29 migrations |
+| Build Frontend (Vite) | `52047e0` (gồm `0eb3059`) | `.\scripts\npm-local.cmd --prefix frontend run build` | **ĐẠT** (built in 32.56s) | Production bundle `frontend/dist/` |
+| Frontend Unit, API & Render Tests (chịu ảnh hưởng SCRUM-39) | `52047e0` (gồm `0eb3059`) | `test:frontend:render` (Admin 11 routes + Home + Tournaments), `test:frontend:models` (84), `test:counter-topups` (9), `test:auth` (11) | **ĐẠT** (`104` unit tests + 3 render smoke passed, 0 failed) | Chạy lại sau khi nhận `0eb3059`; các bộ không đổi (`test:catalog` 5, `test:customer-wallet` 8, `test:zalopay-payments` 12, `test:inventory` 4, `test:invoices` 11, `test:vouchers` 7 — tổng `47` tests) đã pass cùng ngày trên `2419fef` |
+| Khởi chạy Local End-to-End | `2419fef` | API `127.0.0.1:5088` (`CyberManagement_Dev`, 29 migrations) + Vite `127.0.0.1:5173` + Seed menu (62 món), 12 máy, 2 voucher, 1 giải đấu + 11 đăng ký CSV | **ĐẠT** | `/health` 200, đăng nhập Admin & Customer qua Vite proxy đều 200; cần lặp lại khi diễn tập toàn nhóm trên bản nộp cuối |
+| Rà soát Secret trên `git ls-files` | `52047e0` (gồm `0eb3059`) | Quét regex secret + danh sách file `.env`/`.key`/`appsettings.Development` | **ĐẠT** | Không có secret thật trong file tracked |
+| Xác minh lệnh sinh JWT key trên Windows PowerShell 5.1 | `52047e0` | `powershell.exe` 5.1 chạy `RandomNumberGenerator.Create().GetBytes($bytes)` (48 byte) | **ĐẠT** | Sinh chuỗi Base64 dài 64 ký tự hợp lệ trên PS `5.1.26100.9818` |
 
 ### 6.2. Danh sách Chưa đạt / Blocker & Việc cần hoàn tất trước khi chốt Done
 
