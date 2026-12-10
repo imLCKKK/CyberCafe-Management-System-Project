@@ -130,24 +130,25 @@ sqlcmd -S $SqlServer -d $TrialDb -E -C -b -I -i Backend\database\DemoTrialSeed.s
 
 ### Bước 3 — Khởi chạy API trỏ DB thử để nạp tài khoản/quyền qua `IdentitySeeder` và kiểm tra luồng đọc
 
-Đặt signing key và mật khẩu seed qua biến môi trường hoặc `dotnet user-secrets` (không đưa vào Git):
+Đặt signing key và mật khẩu đủ 5 vai trò theo cấu hình `SeedAccounts:<Role>:Password` của [Program.cs](../Backend/src/CyberManagement.API/Program.cs) (dùng biến môi trường hoặc `dotnet user-secrets`, không đưa mật khẩu vào Git). Chỉ định `--no-launch-profile --urls http://127.0.0.1:5088` để chạy cố định ở cổng `5088` thay vì cổng mặc định `5248` trong `launchSettings.json`:
 
 ```powershell
+$TrialDb = 'CyberManagement_Trial'
+$SqlServer = 'localhost'
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 $env:ConnectionStrings__DefaultConnection = "Server=$SqlServer;Database=$TrialDb;Integrated Security=True;TrustServerCertificate=True"
 $env:Authentication__Jwt__SigningKey = 'dev-trial-signing-key-at-least-32-bytes-long!'
 $env:Database__InitializeOnStartup = 'true'
-$env:Seed__Enabled = 'true'
-$env:Seed__RolePasswords__Admin = 'TrialAdmin@2026!'
-$env:Seed__RolePasswords__Manager = 'TrialManager@2026!'
-$env:Seed__RolePasswords__Cashier = 'TrialCashier@2026!'
-$env:Seed__RolePasswords__Waiter = 'TrialWaiter@2026!'
-$env:Seed__RolePasswords__Technician = 'TrialTech@2026!'
+$env:SeedAccounts__Admin__Password = 'TrialAdmin@2026!'
+$env:SeedAccounts__Manager__Password = 'TrialManager@2026!'
+$env:SeedAccounts__Cashier__Password = 'TrialCashier@2026!'
+$env:SeedAccounts__Waiter__Password = 'TrialWaiter@2026!'
+$env:SeedAccounts__Technician__Password = 'TrialTech@2026!'
 
-.\scripts\dotnet-local.cmd run --project Backend\src\CyberManagement.API
+.\scripts\dotnet-local.cmd run --no-launch-profile --project Backend\src\CyberManagement.API -- --urls http://127.0.0.1:5088
 ```
 
-Sau khi API khởi chạy (`http://127.0.0.1:5088`), kiểm tra nhanh các luồng đọc chính bằng tài khoản `admin` / mật khẩu vừa cấu hình:
+Sau khi API khởi chạy tại `http://127.0.0.1:5088`, kiểm tra nhanh các luồng đọc chính bằng tài khoản `admin` / `TrialAdmin@2026!`:
 
 - `GET /health`
 - `POST /api/auth/login` → lấy `accessToken`
@@ -180,7 +181,7 @@ Sau khi drop xong, chạy lại **Bước 1 → Bước 2 → Bước 3** ở M�
 
 ---
 
-## 6. Kết quả xác minh thực tế trên SQL Server (09/12/2026 — bản chốt sau khi gộp SCRUM-35 & SCRUM-39)
+## 6. Kết quả xác minh thực tế trên SQL Server (10/12/2026 — bản chốt sau khi gộp SCRUM-35, SCRUM-39 & xác minh Bước 3 API thật)
 
 1. **Bộ kiểm tra tự động `--database-handoff-checks`** (`Backend/tests/CyberManagement.API.Checks/DatabaseHandoffChecks.cs`) & **`--check-schema`** (`Backend/tests/CyberManagement.Inventory.Checks/SchemaExport.cs`): **20/20 PASS** trên SQL Server `localhost`:
    - `0` pending model changes; `29` EF migrations (tới `AddPromotionConcurrencyVersion`); `45` bảng nghiệp vụ.
@@ -188,11 +189,12 @@ Sau khi drop xong, chạy lại **Bước 1 → Bước 2 → Bước 3** ở M�
    - `CyberManagement.sql` khớp đủ 29 migrations theo thứ tự và **thực thi thành công từ đầu** trên DB SQL Server rỗng cô lập (`45` bảng, `29` rows `__EFMigrationsHistory`).
    - DB thử dựng bằng EF migrations + chạy lặp 2 lần `IdentitySeeder`, `NexoraMenuSeed.sql`, `DemoTrialSeed.sql`: hoàn toàn idempotent (0 trùng lặp).
    - Toàn bộ luồng đăng nhập (`login`) và 9 luồng đọc API (`computers`, `categories`, `products`, `inventory`, `inventory/movements`, `vouchers`, `invoices`, `reports`, `reports/reconciliation`) đều trả `200 OK`, dữ liệu khớp seed và `isBalanced = true`.
-2. **Thử nghiệm CLI thực tế với `CyberManagement_Trial_SCRUM44`:**
-   - `ef-local.cmd database update`: áp đủ migrations thành công.
+2. **Thử nghiệm CLI thực tế với DB thử mới (`CyberManagement_Trial_SCRUM44` & `CyberManagement_Trial_P1Verify`):**
+   - `ef-local.cmd database update`: áp đủ `29/29` migrations thành công.
    - `sqlcmd -i NexoraMenuSeed.sql` (2 lần): lần 1 thêm `7` danh mục / `62` sản phẩm; lần 2 thêm `0` / `0`.
    - `sqlcmd -i DemoTrialSeed.sql` (2 lần): lần 1 thêm `6` máy / `6` phiếu nhập tồn; lần 2 thêm `0` / `0`.
-   - Đã chạy reset sạch `CyberManagement_Trial_SCRUM44` sau kiểm tra, không ảnh hưởng dữ liệu chung.
+   - Khởi chạy trực tiếp `dotnet-local.cmd run --no-launch-profile --project Backend\src\CyberManagement.API -- --urls http://127.0.0.1:5088` với biến `SeedAccounts__<Role>__Password`: `GET /health` trả `ok`, `POST /api/auth/login` (`admin` / `TrialAdmin@2026!`) lấy được JWT và cả 9 endpoint đọc (`computers=6`, `categories=7`, `products=62`, `inventory=62`, `movements=6`, `vouchers=2`, `invoices=0`, `reports.netRevenue=0`, `reconciliation.isBalanced=true`) đều đạt.
+   - Đã chạy reset sạch DB thử sau kiểm tra, không ảnh hưởng dữ liệu chung.
 3. **Lệnh chạy lại bộ xác minh DB bàn giao:**
 
 ```powershell
