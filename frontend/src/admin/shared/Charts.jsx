@@ -39,16 +39,16 @@ export function SignedBarChart({ data, label = 'Biểu đồ giá trị có dấ
         <text x={zeroX + halfWidth} y={height - 6} textAnchor="end" fontSize="10" fill="var(--muted, #8a94a3)">{currency ? `+${Math.round(maxAbs / 1000)}k` : `+${maxAbs}`}</text>
         {data.map((row, index) => {
           const val = Number(row.value) || 0;
-          const width = Math.abs(val) / maxAbs * halfWidth;
-          const barX = val < 0 ? zeroX - width : zeroX;
+          const barWidth = val === 0 ? 0 : Math.max(4, Math.abs(val) / maxAbs * halfWidth);
+          const barX = val < 0 ? zeroX - barWidth : zeroX;
           const y = 20 + index * rowHeight;
           const color = val < 0 ? 'var(--danger, #e88188)' : chartColors[index % chartColors.length];
           return (
             <g key={row.name}>
               <text x="6" y={y + 16} fontSize="12" fill="var(--text, #e5f0ff)" fontWeight="500">{row.name}</text>
               <rect x={zeroX - halfWidth} y={y + 4} width={halfWidth * 2} height="16" rx="4" fill="var(--panel2, rgba(255,255,255,0.04))" />
-              {width > 0
-                ? <rect x={barX} y={y + 4} width={Math.max(4, width)} height="16" rx="4" fill={color}><title>{`${row.name}: ${fmt(val)}`}</title></rect>
+              {barWidth > 0
+                ? <rect x={barX} y={y + 4} width={barWidth} height="16" rx="4" fill={color}><title>{`${row.name}: ${fmt(val)}`}</title></rect>
                 : <circle cx={zeroX} cy={y + 12} r="3.5" fill="var(--muted, #8a94a3)"><title>{`${row.name}: ${fmt(val)}`}</title></circle>}
               <text x="424" y={y + 16} textAnchor="end" fontSize="12" fontWeight="600" fill={val < 0 ? 'var(--danger, #e88188)' : 'var(--text, #e5f0ff)'}>{fmt(val)}</text>
             </g>
