@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../shared/auth/AuthContext';
 import { AdminPage, Notice, Panel, Row, StatCard, Status, Table } from '../shared/AdminUI';
-import { DonutChart, TrendChart } from '../shared/Charts';
+import { DonutChart, SignedBarChart, TrendChart } from '../shared/Charts';
 import {
   addDays,
   buildChartRows,
@@ -21,6 +21,7 @@ import {
   formatVietnamDateTime,
   getReconciliationReport,
   getRevenueReport,
+  matchesReportRange,
   methodLabel,
   paymentStatusLabel,
   sourceLabel,
@@ -64,6 +65,8 @@ export function ReportsPage() {
   const [refreshTick, setRefreshTick] = useState(0);
   const [state, setState] = useState({
     loading: true,
+    requestedFrom: '',
+    requestedTo: '',
     report: null,
     reconciliation: null,
     reportError: '',
@@ -79,6 +82,8 @@ export function ReportsPage() {
     if (!canView) {
       setState({
         loading: false,
+        requestedFrom: range.from,
+        requestedTo: range.to,
         report: null,
         reconciliation: null,
         reportError: 'Bạn không có quyền xem báo cáo doanh thu (cần quyền report.view).',
@@ -89,6 +94,8 @@ export function ReportsPage() {
     if (rangeError) {
       setState({
         loading: false,
+        requestedFrom: range.from,
+        requestedTo: range.to,
         report: null,
         reconciliation: null,
         reportError: '',
@@ -100,8 +107,11 @@ export function ReportsPage() {
     const controller = new AbortController();
     let active = true;
     setState(current => ({
-      ...current,
       loading: true,
+      requestedFrom: range.from,
+      requestedTo: range.to,
+      report: matchesReportRange(current.report, range) ? current.report : null,
+      reconciliation: matchesReportRange(current.reconciliation, range) ? current.reconciliation : null,
       reportError: '',
       reconciliationError: '',
     }));
@@ -121,6 +131,8 @@ export function ReportsPage() {
         : '';
       setState({
         loading: false,
+        requestedFrom: range.from,
+        requestedTo: range.to,
         report: nextReport,
         reconciliation: nextRecon,
         reportError: nextReportError,
@@ -134,8 +146,13 @@ export function ReportsPage() {
     };
   }, [canView, identity, range.from, range.to, rangeError, refreshTick]);
 
+  const isRangeMatched = !rangeError && state.requestedFrom === range.from && state.requestedTo === range.to;
+  const report = !rangeError && matchesReportRange(state.report, range) ? state.report : null;
+  const reconciliation = !rangeError && matchesReportRange(state.reconciliation, range) ? state.reconciliation : null;
+  const isLoadingCurrentRange = canView && !rangeError && (state.loading || !isRangeMatched);
+
   async function handleExportCsv() {
-    if (exporting || rangeError || !state.report) return;
+    if (exporting || isLoadingCurrentRange || rangeError || !report) return;
     setExporting(true);
     setActionError('');
     setActionNotice('');
@@ -150,11 +167,10 @@ export function ReportsPage() {
     }
   }
 
-  const report = !rangeError ? state.report : null;
-  const reconciliation = !rangeError ? state.reconciliation : null;
   const chartRows = useMemo(() => (report ? buildChartRows(report.daily) : []), [report]);
   const gamingSource = report?.sources.find(x => x.source === 'Gaming') ?? { collectedAmount: 0, refundedAmount: 0, netRevenue: 0 };
   const foodSource = report?.sources.find(x => x.source === 'Food') ?? { collectedAmount: 0, refundedAmount: 0, netRevenue: 0 };
+  const hasNegativeSource = gamingSource.netRevenue < 0 || foodSource.netRevenue < 0;
   const occupancyPercent = report && report.operations.totalComputersCount > 0
     ? Math.round((report.operations.occupiedComputersCount / report.operations.totalComputersCount) * 100)
     : 0;
@@ -162,7 +178,9 @@ export function ReportsPage() {
     { key: 'gaming', name: 'Tiền máy' },
     { key: 'food', name: 'Đơn món / đồ uống' },
   ];
-  const combinedError = rangeError || actionError || state.reportError || state.reconciliationError;
+  const activeReportError = (!canView || isRangeMatched) ? state.reportError : '';
+  const activeReconciliationError = (!canView || isRangeMatched) ? state.reconciliationError : '';
+  const combinedError = rangeError || actionError || activeReportError || activeReconciliationError;
 
   const breakdownRows = report ? [
     ...report.sources.map(row => ({
@@ -193,19 +211,19 @@ export function ReportsPage() {
           <button
             type="button"
             className="cafe-button"
-            disabled={state.loading || !canView || Boolean(rangeError)}
+            disabled={isLoadingCurrentRange || !canView || Boolean(rangeError)}
             onClick={() => {
               setActionError('');
               setActionNotice('');
               setRefreshTick(value => value + 1);
             }}
           >
-            <RefreshCw size={15} /> {state.loading ? 'Đang tải…' : 'Làm mới'}
+            <RefreshCw size={15} /> {isLoadingCurrentRange ? 'Đang tải…' : 'Làm mới'}
           </button>
           <button
             type="button"
             className="cafe-button primary"
-            disabled={state.loading || exporting || !canView || Boolean(rangeError) || !report}
+            disabled={isLoadingCurrentRange || exporting || !canView || Boolean(rangeError) || !report}
             onClick={handleExportCsv}
           >
             <Download size={15} /> {exporting ? 'Đang xuất…' : 'Xuất CSV'}
@@ -253,9 +271,9 @@ export function ReportsPage() {
         </button>
       </div>
 
-      {state.loading && !report && !rangeError && (
+      {isLoadingCurrentRange && !report && !reconciliation && (
         <div className="admin-report-loading" role="status" aria-live="polite">
-          Đang tải số liệu báo cáo và đối soát từ máy chủ…
+          {`Đang tải số liệu báo cáo và đối soát giai đoạn ${range.from} → ${range.to} từ máy chủ…`}
         </div>
       )}
 
@@ -287,19 +305,33 @@ export function ReportsPage() {
             </Panel>
             <Panel
               title="Cơ cấu doanh thu dịch vụ"
-              description="Tách Tiền máy và Đơn món từ cùng số liệu API; không bao gồm tiền nạp ví."
+              description={hasNegativeSource
+                ? 'Kỳ đang có nguồn thu ròng âm do khoản hoàn; hiển thị biểu đồ cột trục 0 với giá trị có dấu khớp bảng & CSV.'
+                : 'Tách Tiền máy và Đơn món từ cùng số liệu API; không bao gồm tiền nạp ví.'}
             >
-              <DonutChart
-                label="doanh thu"
-                currency
-                data={[
-                  { name: 'Tiền máy', value: Math.max(0, gamingSource.netRevenue) },
-                  { name: 'Đơn món', value: Math.max(0, foodSource.netRevenue) },
-                ]}
-              />
-              {(gamingSource.netRevenue < 0 || foodSource.netRevenue < 0) && (
+              {hasNegativeSource ? (
+                <SignedBarChart
+                  label="Doanh thu ròng"
+                  currency
+                  formatValue={formatReportMoney}
+                  data={[
+                    { name: 'Tiền máy', value: gamingSource.netRevenue },
+                    { name: 'Đơn món', value: foodSource.netRevenue },
+                  ]}
+                />
+              ) : (
+                <DonutChart
+                  label="doanh thu"
+                  currency
+                  data={[
+                    { name: 'Tiền máy', value: gamingSource.netRevenue },
+                    { name: 'Đơn món', value: foodSource.netRevenue },
+                  ]}
+                />
+              )}
+              {hasNegativeSource && (
                 <p className="admin-report-explanation">
-                  Một nguồn thu đang âm trong kỳ do khoản hoàn phát sinh từ giao dịch kỳ trước; xem biểu đồ đường và bảng chi tiết bên dưới để đối chiếu.
+                  Một nguồn thu đang âm trong kỳ do khoản hoàn phát sinh từ giao dịch kỳ trước; biểu đồ cột giữ nguyên giá trị có dấu khớp bảng chi tiết và CSV.
                 </p>
               )}
             </Panel>

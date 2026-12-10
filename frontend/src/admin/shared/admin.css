@@ -212,3 +212,25 @@
   margin: 0 0 10px;
   color: var(--danger);
 }
+.admin-signed-bars svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.admin-signed-bars-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+.admin-signed-bars-summary strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.admin-signed-bars-summary strong.negative {
+  color: var(--danger);
+}

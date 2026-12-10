@@ -78,6 +78,10 @@ export function buildReportQuery({ from, to } = {}) {
   return encoded ? `?${encoded}` : '';
 }
 
+export function matchesReportRange(payload, range) {
+  return Boolean(payload && range && payload.from === range.from && payload.to === range.to);
+}
+
 export function validateRevenueReport(data) {
   if (!data || typeof data !== 'object') throw invalidReport();
   if (!validDateKey(data.from) || !validDateKey(data.to) || data.from > data.to) throw invalidReport();
