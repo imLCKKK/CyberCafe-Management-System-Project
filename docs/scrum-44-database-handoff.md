@@ -98,6 +98,14 @@ _(Tổng cộng `11 + 6 + 20 + 8 = 45` bảng nghiệp vụ — trùng khớp 10
 
 - SQL Server đang chạy (`localhost`, `SQLEXPRESS` hoặc LocalDB `(localdb)\MSSQLLocalDB`) và công cụ `sqlcmd`.
 - .NET 10 SDK (theo `global.json`) và script nội bộ `.\scripts\dotnet-local.cmd`, `.\scripts\ef-local.cmd`.
+- Kiểm tra công cụ EF Core CLI trước khi chạy Bước 1:
+  ```powershell
+  .\scripts\ef-local.cmd --version
+  ```
+  Nếu báo thiếu `dotnet-ef`, cài công cụ local phiên bản `10.0.14` theo hướng dẫn tại [Backend/README.md](../Backend/README.md#L290-L294):
+  ```powershell
+  .\scripts\dotnet-local.cmd tool install dotnet-ef --version 10.0.14 --tool-path .tools\dotnet-tools
+  ```
 
 ### Bước 1 — Build solution & áp toàn bộ 29 EF migrations lên DB thử mới
 
@@ -174,6 +182,9 @@ if ($TrialDb -notmatch '^CyberManagement_Trial(_[A-Za-z0-9]+)?$') {
 }
 
 sqlcmd -S $SqlServer -d master -E -C -b -Q "IF DB_ID(N'$TrialDb') IS NOT NULL BEGIN ALTER DATABASE [$TrialDb] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$TrialDb]; END"
+if ($LASTEXITCODE -ne 0) {
+    throw "Reset DB thu that bai (exit code $LASTEXITCODE); dung lai truoc khi dung lai DB."
+}
 ```
 
 Sau khi drop xong, chạy lại **Bước 1 → Bước 2 → Bước 3** ở Mục 4 để dựng mới sạch sẽ.

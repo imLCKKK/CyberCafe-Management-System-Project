@@ -87,7 +87,12 @@ Bảng dưới ghi nhận kết quả chạy thực tế xuyên suốt các serv
 | 6. Hủy nốt dòng `40k` còn lại (`SCRUM-41`) | `OrderCancellations.CancelAsync` | `55.000` (`+36.000`) | — | `90.000` (Food) | `10.000` | `49.500` | `-4 / +2` | `1` (hoàn lượt `REVP10`) | `IsBalanced = true`; Hóa đơn `Cancelled = 49.500`, `Paid = 0` |
 | 7. Đặt đơn 0đ (`15k`, voucher `REVFREE` 100%) | `OrderService.CreateAsync` | `55.000` | Không tạo Payment 0đ | `90.000` (Food) | `25.000` | `49.500` | `-5 / +2` | `2` | `IsBalanced = true`; `TopProducts` có món 0đ |
 | 8. Mở phiên máy (`36.000đ/giờ`) → đóng phiên sau `> 1s` | `SessionRepository.OpenAsync` + `CloseAsync` | `55.000 − C` | — | `90.000 + C` (`Food 90k`, `Gaming C`) | `25.000` | `49.500` | `-5 / +2` | `2` | `IsBalanced = true`; `SessionsStarted >= 1`, tự xuất hóa đơn giờ |
-| 9. Hoàn ZaloPay `50.000đ` ngày `16/11` cho đơn ngày `15/11` (`Basis=Confirmation`) | `reports-live.mjs` (SQL) | Không đổi | — | `-50.000` (ngày 16/11) | `0` | `50.000` | `-1 / +1` | `0` | `IsBalanced = true`; `ConfirmationSummary`: 1 GD, hoàn `50.000đ` |
+| 9. Hoàn ZaloPay `50.000đ` ngày `16/11` cho đơn ngày `15/11` (`Basis=Confirmation`) | `reports-live.mjs` (SQL fixture — không gọi provider thật) | Không đổi | — | `-50.000` (ngày 16/11) | `0` | `50.000` | `-1 / +1` | `0` | `IsBalanced = true`; `ConfirmationSummary`: 1 GD, hoàn `50.000đ` |
+
+> **Blocker P1 đang mở trước khi chốt Done (ZaloPay Sandbox — phụ thuộc `SCRUM-38`):**
+> - Ca số 9 ở trên xác minh chính xác cách báo cáo và đối soát của `SCRUM-44` đọc khoản hoàn ZaloPay đã lưu trên SQL Server, **không** thay thế bằng chứng ZaloPay Sandbox thật.
+> - Hiện tại `ZaloPaySandboxGateway` chỉ mới có tạo đơn, truy vấn và callback cho TopUp/Order; luồng gửi Refund, gọi Query Refund tới ZaloPay Sandbox và cập nhật chứng từ theo xác nhận gateway thuộc phạm vi `SCRUM-38` (xem ghi chú tại [OrderRefundManagement.cs](../Backend/src/CyberManagement.Application/Services/OrderRefundManagement.cs#L15-L17)) và workspace chưa có cấu hình secret Sandbox thật.
+> - `SCRUM-44` giữ trạng thái **chưa Done** cho đến khi có đủ 3 giao dịch ZaloPay Sandbox thật (nạp ví, thanh toán đơn, hoàn tiền) để đối soát chéo trên DB và đủ xác nhận của các owner ở Mục 5 (hoặc quyết định chốt blocker của Trưởng nhóm).
 
 ---
 
