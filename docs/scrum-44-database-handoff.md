@@ -116,7 +116,7 @@ $env:ConnectionStrings__DefaultConnection = "Server=$SqlServer;Database=$TrialDb
   --no-build
 ```
 
-_(Tuỳ chọn dùng file SQL thay EF CLI: tạo trước database rỗng `CREATE DATABASE [CyberManagement_Trial];` rồi chạy `sqlcmd -S localhost -d CyberManagement_Trial -E -C -b -I -i Backend\database\CyberManagement.sql`.)_
+_(Tuỳ chọn dùng file SQL thay EF CLI: tạo trước database rỗng `CREATE DATABASE [$TrialDb];` rồi chạy `sqlcmd -S $SqlServer -d $TrialDb -E -C -b -I -i Backend\database\CyberManagement.sql`.)_
 
 ### Bước 2 — Nạp menu NEXORA và dữ liệu demo DB thử (idempotent)
 
@@ -130,11 +130,9 @@ sqlcmd -S $SqlServer -d $TrialDb -E -C -b -I -i Backend\database\DemoTrialSeed.s
 
 ### Bước 3 — Khởi chạy API trỏ DB thử để nạp tài khoản/quyền qua `IdentitySeeder` và kiểm tra luồng đọc
 
-Đặt signing key và mật khẩu đủ 5 vai trò theo cấu hình `SeedAccounts:<Role>:Password` của [Program.cs](../Backend/src/CyberManagement.API/Program.cs) (dùng biến môi trường hoặc `dotnet user-secrets`, không đưa mật khẩu vào Git). Chỉ định `--no-launch-profile --urls http://127.0.0.1:5088` để chạy cố định ở cổng `5088` thay vì cổng mặc định `5248` trong `launchSettings.json`:
+Chạy tiếp trong **cùng phiên PowerShell ở Bước 1** để dùng xuyên suốt hai biến `$TrialDb` và `$SqlServer` đã khai báo (tránh trỏ nhầm sang DB mặc định khác). Đặt signing key và mật khẩu đủ 5 vai trò theo cấu hình `SeedAccounts:<Role>:Password` của [Program.cs](../Backend/src/CyberManagement.API/Program.cs) (dùng biến môi trường hoặc `dotnet user-secrets`, không đưa mật khẩu vào Git). Chỉ định `--no-launch-profile --urls http://127.0.0.1:5088` để chạy cố định ở cổng `5088` thay vì cổng mặc định `5248` trong `launchSettings.json`:
 
 ```powershell
-$TrialDb = 'CyberManagement_Trial'
-$SqlServer = 'localhost'
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 $env:ConnectionStrings__DefaultConnection = "Server=$SqlServer;Database=$TrialDb;Integrated Security=True;TrustServerCertificate=True"
 $env:Authentication__Jwt__SigningKey = 'dev-trial-signing-key-at-least-32-bytes-long!'
@@ -167,8 +165,9 @@ Sau khi API khởi chạy tại `http://127.0.0.1:5088`, kiểm tra nhanh các l
 > **KHÔNG CHẠY** lệnh này với tên `CyberManagement_Dev` hoặc bất kỳ database dùng chung nào. Đoạn lệnh dưới có khóa kiểm tra tên bắt buộc bắt đầu bằng `CyberManagement_Trial`.
 
 ```powershell
-$TrialDb = 'CyberManagement_Trial'
-$SqlServer = 'localhost'
+# Dùng lại $TrialDb / $SqlServer đã khai báo ở Bước 1 (hoặc gán rõ nếu mở phiên mới)
+if (-not $TrialDb) { $TrialDb = 'CyberManagement_Trial' }
+if (-not $SqlServer) { $SqlServer = 'localhost' }
 
 if ($TrialDb -notmatch '^CyberManagement_Trial(_[A-Za-z0-9]+)?$') {
     throw "Tu choi reset: chi cho phep reset DB thu co ten CyberManagement_Trial hoac CyberManagement_Trial_*."
