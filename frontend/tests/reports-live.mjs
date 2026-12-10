@@ -87,15 +87,50 @@ try {
   await until('Boolean(document.querySelector("[role=alert]"))');
   assert.equal(await evaluate('Boolean(document.querySelector(".admin-chart"))'), false);
 
-  // 5. Lọc ngày có hoàn tiền ZaloPay khác kỳ (2026-11-16) -> doanh thu âm -50.000 đ + cảnh báo ConfirmationSummary.
+  // 5. Lọc ngày có hoàn tiền ZaloPay khác kỳ (2026-11-16) -> doanh thu âm -50.000 đ hiển thị biểu đồ cột có dấu (không dùng biểu đồ tròn 0đ) + cảnh báo ConfirmationSummary.
   await input('.admin-date-filter input', meta.historicalRefundDay);
   await input('.admin-date-filter label:nth-child(2) input', meta.historicalRefundDay);
-  await until('Boolean(document.querySelector(".admin-chart")) && document.body.innerText.includes("-50.000 đ")');
+  await until('Boolean(document.querySelector(".admin-signed-bars")) && document.body.innerText.includes("-50.000 đ")');
+  assert.equal(await evaluate('Boolean(document.querySelector(".admin-donut"))'), false, 'Negative source revenue must not render zero-clamped DonutChart');
+  const signedBarText = await evaluate('document.querySelector(".admin-signed-bars").textContent');
+  assert.ok(signedBarText.includes('-50.000 đ'), 'Signed bar chart displays exact negative amount');
+  assert.ok(!signedBarText.includes('Chưa có dữ liệu'), 'Signed bar chart never reports missing data for negative revenue');
   const negativeText = await evaluate('document.body.innerText');
   assert.ok(negativeText.includes('Một nguồn thu đang âm trong kỳ'), 'Negative revenue explanation shown');
   assert.ok(negativeText.includes('ZaloPay ghi nhận theo giờ xác nhận hệ thống: 1 giao dịch'), 'ZaloPay confirmation summary shown');
+  await screenshot('reports-live-negative-signed-bars.png');
 
-  // 6. Kiểm tra 409 Conflict: làm sai bằng chứng Payment -> ẩn số liệu tổng, báo 409, VẪN hiển thị bảng đối soát lỗi PaymentTimeInvalid.
+  // 5b. Đổi bộ lọc ngày khi API đang phản hồi chậm -> lập tức ẩn số liệu/đối soát kỳ trước và hiện trạng thái tải.
+  const pausedRequests = [];
+  const onFetchPaused = ({ data }) => {
+    const msg = JSON.parse(data);
+    if (msg.method === 'Fetch.requestPaused') pausedRequests.push(msg.params.requestId);
+  };
+  socket.addEventListener('message', onFetchPaused);
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*api/admin/reports*', requestStage: 'Request' }] });
+  try {
+    await input('.admin-date-filter input', '2030-01-01');
+    await input('.admin-date-filter label:nth-child(2) input', '2030-01-02');
+    await until('Boolean(document.querySelector(".admin-report-loading"))');
+    const loadingSnapshot = await evaluate('document.body.innerText');
+    assert.ok(loadingSnapshot.includes('2030-01-01 → 2030-01-02'), 'Loading indicator reflects newly selected range');
+    assert.equal(await evaluate('Boolean(document.querySelector(".admin-chart"))'), false, 'Stale chart hidden while loading new date range');
+    assert.equal(await evaluate('Boolean(document.querySelector(".admin-signed-bars"))'), false, 'Stale negative bar chart hidden while loading new date range');
+    assert.ok(!loadingSnapshot.includes('-50.000 đ'), 'Stale previous-period figures hidden while loading new date range');
+    assert.ok(!loadingSnapshot.includes('Đối soát nguồn số liệu & giao dịch'), 'Stale previous-period reconciliation hidden while loading new date range');
+  } finally {
+    socket.removeEventListener('message', onFetchPaused);
+    for (const requestId of pausedRequests) {
+      await cdp('Fetch.continueRequest', { requestId }).catch(() => {});
+    }
+    await cdp('Fetch.disable').catch(() => {});
+  }
+  await until('Boolean(document.querySelector(".admin-chart")) && document.body.innerText.includes("Chưa có món bán ra trong khoảng ngày đã chọn.")');
+
+  // 6. Kiểm tra 409 Conflict: quay về ngày hoàn tiền lịch sử và làm sai bằng chứng Payment -> ẩn số liệu tổng, báo 409, VẪN hiển thị bảng đối soát lỗi PaymentTimeInvalid.
+  await input('.admin-date-filter input', meta.historicalRefundDay);
+  await input('.admin-date-filter label:nth-child(2) input', meta.historicalRefundDay);
+  await until('Boolean(document.querySelector(".admin-signed-bars")) && document.body.innerText.includes("-50.000 đ")');
   await fetch(`${api}/__checks/reports/corrupt-payment`, { method: 'POST', headers: adminHeaders });
   try {
     await click('Làm mới');
@@ -107,10 +142,7 @@ try {
     await fetch(`${api}/__checks/reports/restore-payment`, { method: 'POST', headers: adminHeaders });
   }
 
-  // 7. Lọc khoảng ngày tương lai rỗng (2030-01-01 -> 2030-01-02) -> hiển thị 0 đ sạch sẽ, không fallback demo.
-  await input('.admin-date-filter input', '2030-01-01');
-  await input('.admin-date-filter label:nth-child(2) input', '2030-01-02');
-  await until('Boolean(document.querySelector(".admin-chart")) && document.body.innerText.includes("Chưa có món bán ra trong khoảng ngày đã chọn.")');
+  // 7. Chọn lại 7 ngày -> khôi phục số liệu chính xác.
   await click('7 ngày');
   await until(`document.body.innerText.includes(${JSON.stringify(formatMoney(meta.expectedTotalNet))})`);
 
@@ -160,7 +192,8 @@ try {
       'chart legend toggle and keyboard readout bound to API daily figures',
       'CSV export download from /api/admin/reports/export matches API totals and separates top-up',
       'invalid date range alert and chart suppression',
-      'cross-period ZaloPay negative revenue and ConfirmationSummary warning',
+      'cross-period ZaloPay negative revenue renders SignedBarChart (not zero-clamped DonutChart) and ConfirmationSummary warning',
+      'slow date range change immediately hides stale previous-period data/reconciliation and shows loading state',
       '409 conflict suppresses misleading charts while displaying PaymentTimeInvalid reconciliation panel',
       'empty future period returns zero without demo fallback',
       'mobile 390px responsive layout with no horizontal overflow',

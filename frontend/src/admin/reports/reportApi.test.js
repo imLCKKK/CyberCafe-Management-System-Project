@@ -9,6 +9,7 @@ import {
   firstDayOfMonth,
   getReconciliationReport,
   getRevenueReport,
+  matchesReportRange,
   validateDateRange,
   validateReconciliationReport,
   validateRevenueReport,
@@ -117,6 +118,9 @@ test('validateDateRange enforces format, calendar validity, order and 366-day li
   assert.equal(addDays('2026-11-16', -6), '2026-11-10');
   assert.equal(firstDayOfMonth('2026-11-16'), '2026-11-01');
   assert.equal(buildReportQuery({ from: '2026-11-01', to: '2026-11-16' }), '?from=2026-11-01&to=2026-11-16');
+  assert.equal(matchesReportRange({ from: '2026-11-15', to: '2026-11-16' }, { from: '2026-11-15', to: '2026-11-16' }), true);
+  assert.equal(matchesReportRange({ from: '2026-11-15', to: '2026-11-16' }, { from: '2026-11-16', to: '2026-11-16' }), false);
+  assert.equal(matchesReportRange(null, { from: '2026-11-15', to: '2026-11-16' }), false);
 });
 
 test('getRevenueReport and getReconciliationReport call authenticated admin endpoints', async () => {
