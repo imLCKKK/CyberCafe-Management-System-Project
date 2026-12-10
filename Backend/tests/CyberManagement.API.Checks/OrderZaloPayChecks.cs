@@ -55,6 +55,10 @@ internal static class OrderZaloPayChecks
         builder.Services.AddScoped<IZaloPayIntentRepository, ZaloPayIntentRepository>();
         builder.Services.AddZaloPaySettlements();
         builder.Services.AddScoped<IZaloPayPaymentService, ZaloPayPaymentService>();
+        var refundGateway = new RefundFixtureGateway();
+        builder.Services.AddSingleton<IZaloPayRefundGateway>(refundGateway);
+        builder.Services.AddScoped<ZaloPayRefundProcessor>();
+        builder.Services.AddScoped<IOrderRefundService, OrderRefundService>();
         builder.Services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
         await using var app = builder.Build();
         var checks = 0; int owner = 0, product = 0, adminId = 0;
@@ -138,6 +142,46 @@ internal static class OrderZaloPayChecks
             }
             snapshot = await Snapshot(late.Id); await Task.WhenAll(Apply(late.Id), Apply(late.Id));
             Check("Late settlement replay does not duplicate refund/audit", snapshot == await Snapshot(late.Id));
+            int refundId;
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var service = scope.ServiceProvider.GetRequiredService<IOrderRefundService>();
+                var page = await service.ListAsync(actor, late.Id, 1, 20, default);
+                refundId = page.Items.Single().Id;
+                Check("Unapproved late refund is discoverable", page.Items.Single().CanApprove);
+            }
+            await ProcessRefund(refundId);
+            Check("Unapproved refund never calls gateway", refundGateway.Submissions == 0);
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var service = scope.ServiceProvider.GetRequiredService<IOrderRefundService>();
+                var pendingRefund = await service.GetAsync(actor, late.Id, refundId, default);
+                var approval = await service.ApproveAsync(actor, late.Id, refundId, pendingRefund.OrderVersion, "late-refund-approve", default);
+                Check("Approval does not claim financial success", approval.Refund.Status == "Pending"
+                    && approval.Refund.ApprovedByEmployeeId == adminId && approval.Refund.OrderVersion != pendingRefund.OrderVersion);
+            }
+            await Task.WhenAll(ProcessRefund(refundId), ProcessRefund(refundId));
+            Check("Concurrent submission uses one durable attempt and retains Pending on timeout",
+                refundGateway.Submissions == 1 && (await Read(late.Id)).Payment.RefundPendingAmount == 10000);
+            clock.Now = clock.Now.AddSeconds(31);
+            await ProcessRefund(refundId);
+            Check("NotFound remains unresolved; no second Refund call", refundGateway.Submissions == 1
+                && (await Read(late.Id)).Payment.RefundPendingAmount == 10000);
+            refundGateway.QueryResult = new("Succeeded", "261120000000099", 1, 1);
+            clock.Now = clock.Now.AddSeconds(31);
+            await Task.WhenAll(ProcessRefund(refundId), ProcessRefund(refundId));
+            await ProcessRefund(refundId);
+            var refunded = await Read(late.Id);
+            Check("Verified Query makes refund final once without reopening order", refunded.Status == "Expired"
+                && refunded.Payment.PaymentStatus == "Refunded" && refunded.Payment.RefundedAmount == 10000
+                && refunded.Payment.RefundPendingAmount == 0 && refundGateway.Submissions == 1);
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = Db(scope);
+                Check("Refund retains one provider attempt and no wallet credit", await db.RefundAttempts.CountAsync(a => a.PaymentId == refundId) == 1
+                    && await db.RefundAttempts.AnyAsync(a => a.PaymentId == refundId && a.Status == "Succeeded" && a.GatewayRefundId == "261120000000099")
+                    && await db.WalletTransactions.CountAsync() == 0);
+            }
             clock.Reset();
 
             // Keep the one-use voucher on an unpaid order, then prove the expiry releases it.
@@ -379,6 +423,8 @@ internal static class OrderZaloPayChecks
             }
             async Task<OrderDto> Read(int id)
             { await using var scope = app.Services.CreateAsyncScope(); return await scope.ServiceProvider.GetRequiredService<OrderService>().GetAsync(actor, id); }
+            async Task ProcessRefund(int id)
+            { await using var scope = app.Services.CreateAsyncScope(); await scope.ServiceProvider.GetRequiredService<ZaloPayRefundProcessor>().ProcessAsync(id, default); }
             async Task Apply(int id)
             { await using var scope = app.Services.CreateAsyncScope(); await scope.ServiceProvider.GetRequiredService<IOrderZaloPaySettlement>().ApplyAsync(id, default); }
             async Task Succeed(int id, string providerId)
@@ -440,6 +486,20 @@ internal static class OrderZaloPayChecks
     private static ApplicationDbContext Db(AsyncServiceScope scope) => scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     private static async Task ExpectFailure(Func<Task> action)
     { try { await action(); } catch (InvalidOperationException e) when (e.Message == "Injected checkout failure") { return; } throw new Exception("Expected injected failure"); }
+    private sealed class RefundFixtureGateway : IZaloPayRefundGateway
+    {
+        private int submissions;
+        public int Submissions => Volatile.Read(ref submissions);
+        public bool Enabled => true;
+        public int AppId => 2553;
+        public GatewayRefundResult QueryResult { get; set; } = new("NotFound", null, 2, -101);
+        public Task<GatewayRefundResult> RefundAsync(int appId, string merchantRefundId, string originalTransactionId, decimal amount, CancellationToken ct)
+        {
+            Interlocked.Increment(ref submissions);
+            return Task.FromResult(new GatewayRefundResult("Unavailable"));
+        }
+        public Task<GatewayRefundResult> QueryRefundAsync(int appId, string merchantRefundId, CancellationToken ct) => Task.FromResult(QueryResult);
+    }
     private sealed class CheckoutClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;

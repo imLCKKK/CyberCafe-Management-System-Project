@@ -10,3 +10,7 @@ public sealed record GatewayReceipt(int AppId, string TransactionId, decimal Amo
 public sealed record GatewayQueryResult(string State, GatewayReceipt? Receipt, string? FailureReason, bool RetryableFailure = false);
 public sealed record GatewayCallback(int AppId, string MerchantTransactionId, string AppUser,
     long AppTime, decimal AmountVnd, string TransactionId, DateTimeOffset ProviderOccurredAtUtc);
+
+// Submission is never proof of a completed refund.
+public sealed record GatewayRefundResult(string State, string? GatewayRefundId = null,
+    int? ReturnCode = null, int? SubReturnCode = null);
