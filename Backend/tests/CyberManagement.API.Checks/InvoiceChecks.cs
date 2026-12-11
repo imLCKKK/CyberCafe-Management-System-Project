@@ -83,7 +83,13 @@ internal static class InvoiceChecks
                 {
                     await using var scope=app.Services.CreateAsyncScope(); var db=Db(scope);
                     var product=await db.Products.SingleAsync(x=>x.ProductId==productId);
-                    product.ProductName="Changed after issue"; product.Price=999999; await db.SaveChangesAsync();
+                    product.ProductName="Changed after issue"; product.Price=999999;
+                    var promo=await db.Promotions.SingleOrDefaultAsync(x=>x.Code=="SALE10");
+                    if(promo is null)
+                        db.Promotions.Add(new Promotion{Code="SALE10",PromoName="Changed voucher",DiscountType="Percent",DiscountValue=50,
+                            StartDate=DateTimeOffset.UtcNow.AddDays(-1),EndDate=DateTimeOffset.UtcNow.AddDays(1),IsActive=false});
+                    else { promo.DiscountType="Percent"; promo.DiscountValue=50; promo.IsActive=false; }
+                    await db.SaveChangesAsync();
                     return new {product.ProductId,product.Price};
                 }).RequireAuthorization("permission:invoice.create");
                 await app.StartAsync();
@@ -338,11 +344,295 @@ internal static class InvoiceChecks
 
             checks += await InvoiceReadConsistencyChecks.RunAsync(app.Services, readGate, employeeId, customerA, productId);
 
+            // SCRUM-43: Bộ lọc server-side, xuất TXT/CSV, snapshot khi sửa Product + Voucher (trước & sau phát hành) và đối chiếu 3 nơi.
+            {
+                int snapVoucherId;
+                int snapProductId;
+                int snapOrderId;
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var cat = await db.Categories.FirstAsync();
+                    var prod = new Product { ProductName = "Mì đặc biệt snapshot", Price = 80000, Stock = 10, IsActive = true, CategoryId = cat.CategoryId };
+                    var promo = new Promotion
+                    {
+                        Code = "SNAPVOUCHER", PromoName = "Giảm cố định ban đầu", DiscountType = "Fixed", DiscountValue = 15000,
+                        MinOrderAmount = 50000, StartDate = DateTimeOffset.UtcNow.AddDays(-1), EndDate = DateTimeOffset.UtcNow.AddDays(1), IsActive = true
+                    };
+                    db.Products.Add(prod);
+                    db.Promotions.Add(promo);
+                    await db.SaveChangesAsync();
+                    snapProductId = prod.ProductId;
+                    snapVoucherId = promo.PromotionId;
+
+                    var ord = new Order { CustomerId = customerA, EmployeeId = employeeId, TotalAmount = 80000m };
+                    ord.Details.Add(new OrderDetail { ProductId = prod.ProductId, ProductNameSnapshot = prod.ProductName, UnitPrice = 80000m, Quantity = 1, LineNumber = 1 });
+                    db.Orders.Add(ord);
+                    await db.SaveChangesAsync();
+                    snapOrderId = ord.OrderId;
+
+                    await scope.ServiceProvider.GetRequiredService<IVoucherUnitOfWork>().ExecuteAsync(async () =>
+                    {
+                        await db.Customers.FromSqlInterpolated($"SELECT * FROM [dbo].[Customers] WITH (UPDLOCK, HOLDLOCK) WHERE [CustomerId] = {customerA}").AsNoTracking().SingleAsync();
+                        return await scope.ServiceProvider.GetRequiredService<IVoucherService>().ValidateAndUseAsync(snapOrderId, "SNAPVOUCHER", customerA);
+                    });
+                    await AddCash(snapOrderId, 65000, true);
+
+                    // Sửa Product & Voucher TRƯỚC khi phát hành hóa đơn.
+                    var pEdit = await db.Products.SingleAsync(x => x.ProductId == snapProductId);
+                    pEdit.ProductName = "Mì đã đổi trước phát hành"; pEdit.Price = 123000m;
+                    var vEdit = await db.Promotions.SingleAsync(x => x.PromotionId == snapVoucherId);
+                    vEdit.DiscountValue = 40000m; vEdit.IsActive = false;
+                    await db.SaveChangesAsync();
+                }
+
+                var snapInvoice = await Issue(Orders(snapOrderId), "scrum43-voucher-snapshot");
+                Check("Invoice keeps order/voucher snapshot even when product & voucher changed before issue",
+                    snapInvoice.Subtotal == 80000 && snapInvoice.Discount == 15000 && snapInvoice.GrossAmount == 65000
+                    && snapInvoice.PaidAmount == 65000 && snapInvoice.Status == "Paid"
+                    && snapInvoice.Lines[0].Description == "Mì đặc biệt snapshot"
+                    && snapInvoice.Lines[0].VoucherCode == "SNAPVOUCHER"
+                    && snapInvoice.Lines[0].VoucherDiscountValue == 15000);
+
+                // Sửa Product & Voucher SAU khi phát hành hóa đơn lần nữa.
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var pEdit = await db.Products.SingleAsync(x => x.ProductId == snapProductId);
+                    pEdit.ProductName = "Mì đã đổi sau phát hành"; pEdit.Price = 777000m;
+                    var vEdit = await db.Promotions.SingleAsync(x => x.PromotionId == snapVoucherId);
+                    vEdit.DiscountType = "Percent"; vEdit.DiscountValue = 90m; vEdit.IsActive = true;
+                    await db.SaveChangesAsync();
+                }
+
+                // Đối chiếu DTO = Print HTML = Export TXT = Export CSV.
+                var dtoAfter = await Read(snapInvoice.Id);
+                using (var printResp = await Send(HttpMethod.Get, $"{route}/{snapInvoice.Id}/print", admin))
+                {
+                    await Status("Print after product+voucher edits", HttpStatusCode.OK, printResp);
+                    var html = WebUtility.HtmlDecode(await printResp.Content.ReadAsStringAsync());
+                    Check("Print uses UTC+07:00, Vietnamese labels and immutable snapshot",
+                        html.Contains("UTC+07:00") && !html.Contains(" UTC</p>")
+                        && html.Contains("Đã thanh toán") && html.Contains("Mì đặc biệt snapshot")
+                        && html.Contains("SNAPVOUCHER") && html.Contains("65.000 đ") && html.Contains("15.000 đ")
+                        && !html.Contains("Mì đã đổi") && !html.Contains("777.000"));
+                }
+                using (var txtAdmin = await Send(HttpMethod.Get, $"{route}/{snapInvoice.Id}/export", admin))
+                {
+                    await Status("Admin TXT export", HttpStatusCode.OK, txtAdmin);
+                    var bytes = await txtAdmin.Content.ReadAsByteArrayAsync();
+                    var txt = System.Text.Encoding.UTF8.GetString(bytes);
+                    Check("Admin TXT export has UTF-8 BOM and matches DTO/Print snapshot",
+                        bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
+                        && txt.Contains($"#{dtoAfter.Id}") && txt.Contains("UTC+07:00") && txt.Contains("Đã thanh toán")
+                        && txt.Contains("Mì đặc biệt snapshot") && txt.Contains("SNAPVOUCHER")
+                        && txt.Contains("65.000 đ") && txt.Contains("15.000 đ")
+                        && !txt.Contains("Mì đã đổi") && !txt.Contains("777.000"));
+                }
+                using (var txtClient = await Send(HttpMethod.Get, $"/api/client/invoices/{snapInvoice.Id}/export", customerTokens[0]))
+                {
+                    await Status("Client own TXT export", HttpStatusCode.OK, txtClient);
+                    var txt = await txtClient.Content.ReadAsStringAsync();
+                    Check("Client TXT export matches snapshot", txt.Contains("SNAPVOUCHER") && txt.Contains("65.000 đ"));
+                }
+                await ExpectHttp("Other customer cannot export invoice TXT", HttpStatusCode.NotFound,
+                    HttpMethod.Get, $"/api/client/invoices/{snapInvoice.Id}/export", customerTokens[1]);
+                await ExpectHttp("Waiter cannot export admin invoice TXT", HttpStatusCode.Forbidden,
+                    HttpMethod.Get, $"{route}/{snapInvoice.Id}/export", tokens["waiter01"]);
+                await ExpectHttp("Technician cannot export admin CSV", HttpStatusCode.Forbidden,
+                    HttpMethod.Get, $"{route}/export", tokens["tech01"]);
+                await ExpectHttp("Customer cannot export admin CSV", HttpStatusCode.Forbidden,
+                    HttpMethod.Get, $"{route}/export", customerTokens[0]);
+
+                // Kiểm tra bộ lọc server-side (status, kind, hasRefund, from/to +07:00, query không dấu, customerId).
+                var vnToday = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime)
+                    .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                using (var qSearch = await Send(HttpMethod.Get, $"{route}?query=mi%20dac%20biet&kind=Orders&status=Paid&from={vnToday}&to={vnToday}", admin))
+                {
+                    await Status("Filtered admin list (diacritic-insensitive + kind + status + VN date)", HttpStatusCode.OK, qSearch);
+                    var rows = (await qSearch.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Filtered admin list finds exact snapshot invoice", rows.Length == 1 && rows[0].Id == snapInvoice.Id);
+                }
+                using (var qVoucher = await Send(HttpMethod.Get, $"/api/client/invoices?query=snapvoucher&customerId={customerB}", customerTokens[0]))
+                {
+                    await Status("Client filtered list ignores customerId query param", HttpStatusCode.OK, qVoucher);
+                    var rows = (await qVoucher.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Client filter searches voucher snapshot and stays scoped to own customer", rows.Length == 1 && rows[0].Id == snapInvoice.Id);
+                }
+                using (var qSession = await Send(HttpMethod.Get, $"{route}?kind=Session", admin))
+                {
+                    await Status("Kind=Session filter", HttpStatusCode.OK, qSession);
+                    var rows = (await qSession.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Kind=Session returns only session invoices", rows.Length >= 1 && rows.All(x => x.OrderIds.Count == 0 && x.GamingSessionId is not null));
+                }
+                using (var qRefund = await Send(HttpMethod.Get, $"{route}?hasRefund=true", admin))
+                {
+                    await Status("hasRefund=true filter", HttpStatusCode.OK, qRefund);
+                    var rows = (await qRefund.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("hasRefund=true returns only invoices with refund records", rows.Length >= 1 && rows.All(x => x.RefundAmount > 0 || x.Payments.Any(p => p.Type == "Refund")));
+                }
+                using (var qEmptyDate = await Send(HttpMethod.Get, $"{route}?from=2000-01-01&to=2000-01-02", admin))
+                {
+                    await Status("Past date filter returns empty", HttpStatusCode.OK, qEmptyDate);
+                    Check("Past date filter returns empty array", (await qEmptyDate.Content.ReadFromJsonAsync<InvoiceDto[]>())!.Length == 0);
+                }
+                using (var csvResp = await Send(HttpMethod.Get, $"{route}/export?query=snapvoucher", admin))
+                {
+                    await Status("Filtered admin CSV export", HttpStatusCode.OK, csvResp);
+                    var csvBytes = await csvResp.Content.ReadAsByteArrayAsync();
+                    var csv = System.Text.Encoding.UTF8.GetString(csvBytes);
+                    Check("Admin CSV export has UTF-8 BOM and exact filtered row",
+                        csvBytes.Length >= 3 && csvBytes[0] == 0xEF && csvBytes[1] == 0xBB && csvBytes[2] == 0xBF
+                        && csv.Contains($"#{snapInvoice.Id}") && csv.Contains("SNAPVOUCHER") && csv.Contains("65000") && csv.Contains("15000"));
+                }
+                foreach (var badFilter in new[]
+                {
+                    $"{route}?from=2026-12-02&to=2026-12-01",
+                    $"{route}?from=bad-date",
+                    $"{route}?status=Unknown",
+                    $"{route}?kind=Mixed",
+                    $"{route}?customerId=0",
+                    "/api/client/invoices?from=2026-12-02&to=2026-12-01"
+                })
+                {
+                    await ExpectHttp("Invalid invoice filter " + badFilter, HttpStatusCode.BadRequest, HttpMethod.Get, badFilter,
+                        badFilter.StartsWith("/api/client") ? customerTokens[0] : admin);
+                }
+
+                // Kiểm tra P3: CSV chống formula injection kể cả khi có khoảng trắng hoặc xuống dòng đứng trước =, +, -, @.
+                int formulaOrder1;
+                int formulaOrder2;
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var c1 = new Customer { FullName = " -1+1", Phone = "0900319801", Status = "Active" };
+                    var c2 = new Customer { FullName = "\n=SUM(A1,B1)", Phone = "0900319802", Status = "Active" };
+                    db.Customers.AddRange(c1, c2);
+                    await db.SaveChangesAsync();
+
+                    var o1 = new Order
+                    {
+                        CustomerId = c1.CustomerId, EmployeeId = employeeId, TotalAmount = 900, DiscountAmount = 100,
+                        VoucherCodeSnapshot = " =1+1", VoucherDiscountTypeSnapshot = "Fixed", VoucherDiscountValueSnapshot = 100
+                    };
+                    o1.Details.Add(new OrderDetail { ProductId = productId, ProductNameSnapshot = "FormulaCheck1", Quantity = 1, UnitPrice = 1000, DiscountAmount = 100 });
+
+                    var o2 = new Order { CustomerId = c2.CustomerId, EmployeeId = employeeId, TotalAmount = 1000, DiscountAmount = 0 };
+                    o2.Details.Add(new OrderDetail { ProductId = productId, ProductNameSnapshot = "FormulaCheck2", Quantity = 1, UnitPrice = 1000, DiscountAmount = 0 });
+
+                    db.Orders.AddRange(o1, o2);
+                    await db.SaveChangesAsync();
+                    formulaOrder1 = o1.OrderId;
+                    formulaOrder2 = o2.OrderId;
+                }
+                var formulaInvoice1 = await Issue(Orders(formulaOrder1), "scrum43-formula-1");
+                var formulaInvoice2 = await Issue(Orders(formulaOrder2), "scrum43-formula-2");
+                using (var csvFormula1 = await Send(HttpMethod.Get, $"{route}/export?query=FormulaCheck1", admin))
+                {
+                    await Status("CSV formula injection with leading whitespace", HttpStatusCode.OK, csvFormula1);
+                    var csv = await csvFormula1.Content.ReadAsStringAsync();
+                    Check("CSV escapes leading-whitespace '-' and '=' formulas",
+                        csv.Contains($"#{formulaInvoice1.Id}") && csv.Contains(",' -1+1,") && csv.Contains(",' =1+1"));
+                }
+                using (var csvFormula2 = await Send(HttpMethod.Get, $"{route}/export?query=FormulaCheck2", admin))
+                {
+                    await Status("CSV formula injection with leading newline", HttpStatusCode.OK, csvFormula2);
+                    var csv = await csvFormula2.Content.ReadAsStringAsync();
+                    Check("CSV escapes leading-newline formula and quotes cell",
+                        csv.Contains($"#{formulaInvoice2.Id}") && csv.Contains("\"\'\n=SUM(A1,B1)\""));
+                }
+
+                // Kiểm tra P1: hóa đơn cũ nằm ngoài mốc Take(500) admin / Take(200) client vẫn tìm được khi lọc status/hasRefund/query.
+                var pendingRefundOrder = await NewOrder(customerA, 30000);
+                var pendingRefundPayment = await AddCash(pendingRefundOrder, 30000, true);
+                var pendingRefundInvoice = await Issue(Orders(pendingRefundOrder), "scrum43-pending-refund-beyond-500");
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var detailId = await db.OrderDetails.Where(x => x.OrderId == pendingRefundOrder).Select(x => x.OrderDetailId).SingleAsync();
+                    db.Payments.Add(new Payment
+                    {
+                        OrderId = pendingRefundOrder, OrderDetailId = detailId, RefundOfPaymentId = pendingRefundPayment,
+                        Type = "Refund", Method = "Cash", Amount = 10000, Status = "Pending",
+                        Reason = "Pending refund beyond 500", OperationKey = "refund:scrum43-pending-beyond-500"
+                    });
+                    await db.SaveChangesAsync();
+                }
+                await Financial(pendingRefundOrder);
+
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var db = Db(scope);
+                    var futureBase = DateTime.UtcNow.AddMinutes(30);
+                    var fillers = new List<Invoice>(510);
+                    for (var i = 0; i < 510; i++)
+                    {
+                        fillers.Add(new Invoice
+                        {
+                            CustomerId = i < 205 ? customerA : customerB,
+                            EmployeeId = employeeId,
+                            ActorType = "Staff",
+                            InvoiceDate = futureBase.AddSeconds(i),
+                            Subtotal = 0, Discount = 0, TotalAmount = 0,
+                            Status = "Cancelled"
+                        });
+                    }
+                    db.Invoices.AddRange(fillers);
+                    await db.SaveChangesAsync();
+                }
+
+                using (var oldPending = await Send(HttpMethod.Get, $"{route}?status=Pending", admin))
+                {
+                    await Status("Admin status=Pending beyond 500", HttpStatusCode.OK, oldPending);
+                    var rows = (await oldPending.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Admin status=Pending finds old Unpaid invoice beyond Take(500)", rows.Any(x => x.Id == invoice.Id));
+                }
+                using (var oldPaid = await Send(HttpMethod.Get, $"{route}?status=Paid", admin))
+                {
+                    await Status("Admin status=Paid beyond 500", HttpStatusCode.OK, oldPaid);
+                    var rows = (await oldPaid.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Admin status=Paid finds old invoice beyond Take(500)", rows.Any(x => x.Id == snapInvoice.Id));
+                }
+                using (var oldRefund = await Send(HttpMethod.Get, $"{route}?hasRefund=true", admin))
+                {
+                    await Status("Admin hasRefund=true beyond 500", HttpStatusCode.OK, oldRefund);
+                    var rows = (await oldRefund.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Admin hasRefund=true finds both Pending and Succeeded refunds beyond Take(500)",
+                        rows.Any(x => x.Id == pendingRefundInvoice.Id) && rows.Any(x => x.Id == lateInvoice.Id));
+                }
+                using (var oldQuery = await Send(HttpMethod.Get, $"{route}?query=mi%20dac%20biet", admin))
+                {
+                    await Status("Admin diacritic-insensitive query beyond 500", HttpStatusCode.OK, oldQuery);
+                    var rows = (await oldQuery.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Admin query finds old Vietnamese invoice beyond Take(500)", rows.Length == 1 && rows[0].Id == snapInvoice.Id);
+                }
+                using (var oldCsv = await Send(HttpMethod.Get, $"{route}/export?query=snapvoucher", admin))
+                {
+                    await Status("Admin CSV export query beyond 500", HttpStatusCode.OK, oldCsv);
+                    var csv = await oldCsv.Content.ReadAsStringAsync();
+                    Check("Admin CSV export finds old voucher invoice beyond Take(500)", csv.Contains($"#{snapInvoice.Id}") && csv.Contains("SNAPVOUCHER"));
+                }
+                using (var clientOldQuery = await Send(HttpMethod.Get, "/api/client/invoices?status=Paid&query=mi%20dac%20biet", customerTokens[0]))
+                {
+                    await Status("Client status+query beyond 200", HttpStatusCode.OK, clientOldQuery);
+                    var rows = (await clientOldQuery.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Client filter finds own old invoice beyond Take(200)", rows.Length == 1 && rows[0].Id == snapInvoice.Id);
+                }
+                using (var clientOldRefund = await Send(HttpMethod.Get, "/api/client/invoices?hasRefund=true", customerTokens[0]))
+                {
+                    await Status("Client hasRefund=true beyond 200", HttpStatusCode.OK, clientOldRefund);
+                    var rows = (await clientOldRefund.Content.ReadFromJsonAsync<InvoiceDto[]>())!;
+                    Check("Client hasRefund=true finds pending refund beyond Take(200)", rows.Any(x => x.Id == pendingRefundInvoice.Id));
+                }
+            }
+
             await using(var scope=app.Services.CreateAsyncScope())
             {
                 var db=Db(scope);var employee=await db.Employees.SingleAsync(x=>x.EmployeeId==employeeId);employee.IsActive=false;await db.SaveChangesAsync();
             }
             await ExpectHttp("Current disabled employee denied despite JWT",HttpStatusCode.Forbidden,HttpMethod.Get,route,admin);
+            await ExpectHttp("Disabled employee denied on TXT export",HttpStatusCode.Forbidden,HttpMethod.Get,$"{route}/{invoice.Id}/export",admin);
+            await ExpectHttp("Disabled employee denied on CSV export",HttpStatusCode.Forbidden,HttpMethod.Get,$"{route}/export",admin);
             await ExpectHttp("Replay still checks current permission",HttpStatusCode.Forbidden,HttpMethod.Post,route,admin,request,"issue:original");
             await using(var scope=app.Services.CreateAsyncScope())
             {
@@ -364,13 +654,17 @@ internal static class InvoiceChecks
                 await using var oldDb=new ApplicationDbContext(options.Options);
                 await upgradeFixture.InitializeAsync(oldDb);
                 await oldDb.GetService<IMigrator>().MigrateAsync("20261114071953_AddInventoryMovementOperationKey");
-                var oldCustomer=new Customer{FullName="Historical invoice",Phone="0900319999"};
-                var oldEmployee=new Employee{Username="historical-invoice",FullName="Historical employee",PasswordHash="test-only-no-login",Role=new Role{RoleName="HistoricalRole"}};
-                oldDb.AddRange(oldCustomer,oldEmployee);await oldDb.SaveChangesAsync();
-                await oldDb.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO dbo.Invoices (CustomerId, EmployeeId, InvoiceDate, Subtotal, Discount, TotalAmount, Status) VALUES ({oldCustomer.CustomerId}, {oldEmployee.EmployeeId}, {DateTime.UtcNow}, {1000m}, {0m}, {1000m}, N'Unpaid')");
+                // Chèn dữ liệu lịch sử bằng SQL thuần tương thích schema cũ (trước các cột mới của Employee).
+                await oldDb.Database.ExecuteSqlRawAsync("INSERT INTO dbo.Customers (FullName, Phone, WalletBalance, Status, CreatedAt) VALUES (N'Historical invoice', N'0900319999', 0, N'Active', SYSUTCDATETIME())");
+                await oldDb.Database.ExecuteSqlRawAsync("INSERT INTO dbo.Roles (RoleName) VALUES (N'HistoricalRole')");
+                var oldCustomerId=await oldDb.Database.SqlQueryRaw<int>("SELECT CustomerId AS Value FROM dbo.Customers WHERE Phone = N'0900319999'").SingleAsync();
+                var oldRoleId=await oldDb.Database.SqlQueryRaw<int>("SELECT RoleId AS Value FROM dbo.Roles WHERE RoleName = N'HistoricalRole'").SingleAsync();
+                await oldDb.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO dbo.Employees (RoleId, FullName, Username, PasswordHash, IsActive, CreatedAt) VALUES ({oldRoleId}, N'Historical employee', N'historical-invoice', N'test-only-no-login', 1, SYSUTCDATETIME())");
+                var oldEmployeeId=await oldDb.Database.SqlQueryRaw<int>("SELECT EmployeeId AS Value FROM dbo.Employees WHERE Username = N'historical-invoice'").SingleAsync();
+                await oldDb.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO dbo.Invoices (CustomerId, EmployeeId, InvoiceDate, Subtotal, Discount, TotalAmount, Status) VALUES ({oldCustomerId}, {oldEmployeeId}, {DateTime.UtcNow}, {1000m}, {0m}, {1000m}, N'Unpaid')");
                 await oldDb.Database.MigrateAsync();
                 var historical=await oldDb.Invoices.AsNoTracking().SingleAsync();
-                Check("Upgrade preserves historical money and employee",historical.TotalAmount==1000&&historical.EmployeeId==oldEmployee.EmployeeId&&historical.ActorType=="Staff");
+                Check("Upgrade preserves historical money and employee",historical.TotalAmount==1000&&historical.EmployeeId==oldEmployeeId&&historical.ActorType=="Staff");
                 Check("Model and migration are synchronized",!oldDb.Database.HasPendingModelChanges());
             }
             finally{await upgradeFixture.CleanupAsync();}

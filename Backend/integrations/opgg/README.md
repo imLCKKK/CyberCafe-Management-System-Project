@@ -17,6 +17,15 @@ Hợp đồng response, cache, giới hạn và hướng dẫn kiểm tra với 
 
 Adapter giữ nguyên endpoint công khai; chỉ thay đổi nơi đặt mã nguồn.
 
+SCRUM-40 chia sẻ cache và lookup đang chạy cho các Riot ID chỉ khác chữ hoa/thường.
+GET hồ sơ nhận tối đa một lần thử lại khi upstream trả 502/503/504 và không báo
+`Retry-After`. Hai lần gọi dùng chung giới hạn 25 giây của lượt lookup. Các bước
+đọc bundle và gọi action thống kê chỉ thử một lần. Cache thành công giữ 10 phút,
+cache lỗi giữ tối thiểu 30 giây. Khi provider gửi `Retry-After`, adapter dùng
+mốc đó nếu muộn hơn thời hạn cache mặc định và API refresh trả cùng mốc. Với
+429 thiếu header hợp lệ, adapter chờ 60 giây. Nhật ký nguồn tiếp tục dùng thời điểm của lần lấy dữ liệu,
+kể cả khi bản thống kê được đọc từ cache.
+
 ## SCRUM-25 · Thống kê theo đăng ký
 
 Chạy `node Backend/integrations/opgg/index.js` trên máy API. API gọi loopback, mặc định cổng 8787. Để đổi cổng, cấu hình `STATS_PORT` cho Node và `Opgg__AdapterPort` cho .NET. Vite vẫn phục vụ endpoint tra cứu công khai. Bản lưu SQL dùng migration `20261118094500_RegistrationStatsSnapshots`.

@@ -16,6 +16,8 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             t.HasCheckConstraint("CK_Payments_Time", "([Status] = 'Succeeded' AND [PaymentTime] IS NOT NULL AND [ConfirmedAt] IS NOT NULL AND [PaymentTimeBasis] IS NOT NULL AND ([PaymentTimeBasis] = 'Source' OR ([PaymentTimeBasis] = 'Confirmation' AND [PaymentTime] = [ConfirmedAt]))) OR ([Status] <> 'Succeeded' AND [PaymentTime] IS NULL AND [ConfirmedAt] IS NULL AND [PaymentTimeBasis] IS NULL)");
             t.HasCheckConstraint("CK_Payments_Method", "([Method] <> 'Wallet' OR [Status] <> 'Succeeded' OR [WalletTransactionId] IS NOT NULL) AND ([Method] <> 'ZaloPay' OR [Type] <> 'Payment' OR ([MerchantTransactionId] IS NOT NULL AND LEN(LTRIM(RTRIM([MerchantTransactionId]))) > 0 AND ([Status] <> 'Succeeded' OR ([GatewayTransactionId] IS NOT NULL AND LEN(LTRIM(RTRIM([GatewayTransactionId]))) > 0))))");
             t.HasCheckConstraint("CK_Payments_ZaloPayIntent", "([ZaloPayIntentId] IS NULL AND [GatewayReservationExpiresAtUtc] IS NULL) OR ([ZaloPayIntentId] IS NOT NULL AND [GatewayReservationExpiresAtUtc] IS NOT NULL AND [Method] = 'ZaloPay' AND [Type] = 'Payment' AND [OrderId] IS NOT NULL AND [SessionChargeId] IS NULL)");
+            // Khoản hoàn thay thế chỉ hợp lệ với Refund ZaloPay, khác chính nó và trỏ về Refund khác.
+            t.HasCheckConstraint("CK_Payments_Replacement", "[ReplacementOfRefundId] IS NULL OR ([Type] = 'Refund' AND [Method] = 'ZaloPay' AND [ReplacementOfRefundId] <> [PaymentId])");
         });
         builder.HasKey(x => x.PaymentId);
         builder.HasOne<Employee>().WithMany().HasForeignKey(x => x.ApprovedByEmployeeId).OnDelete(DeleteBehavior.NoAction);
@@ -28,18 +30,22 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.Property(x => x.MerchantTransactionId).HasMaxLength(40);
         builder.Property(x => x.GatewayTransactionId).HasMaxLength(50);
         builder.Property(x => x.Reason).HasMaxLength(250);
+        builder.Property(x => x.RefundSourceSnapshot).HasColumnType("nvarchar(max)");
         builder.HasIndex(x => x.OperationKey).IsUnique();
         builder.HasIndex(x => x.WalletTransactionId).IsUnique().HasFilter("[WalletTransactionId] IS NOT NULL");
         builder.HasIndex(x => x.ZaloPayIntentId).IsUnique().HasFilter("[ZaloPayIntentId] IS NOT NULL");
         builder.HasIndex(x => new { x.Method, x.MerchantTransactionId }).IsUnique().HasFilter("[MerchantTransactionId] IS NOT NULL AND [Type] = 'Payment'");
         builder.HasIndex(x => new { x.Method, x.GatewayTransactionId }).IsUnique().HasFilter("[GatewayTransactionId] IS NOT NULL AND [Type] = 'Payment'");
         builder.HasIndex(x => new { x.RefundOfPaymentId, x.Status });
+        // Mỗi khoản hoàn ZaloPay Failed tối đa một yêu cầu thay thế trực tiếp.
+        builder.HasIndex(x => x.ReplacementOfRefundId).IsUnique().HasFilter("[ReplacementOfRefundId] IS NOT NULL");
         builder.HasOne(x => x.Invoice).WithMany(x => x.Payments).HasForeignKey(x => x.InvoiceId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne(x => x.Order).WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne(x => x.SessionCharge).WithMany().HasForeignKey(x => x.SessionChargeId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne(x => x.OrderDetail).WithMany().HasForeignKey(x => x.OrderDetailId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne(x => x.WalletTransaction).WithMany().HasForeignKey(x => x.WalletTransactionId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne(x => x.RefundOfPayment).WithMany().HasForeignKey(x => x.RefundOfPaymentId).OnDelete(DeleteBehavior.NoAction);
+        builder.HasOne(x => x.ReplacementOfRefund).WithMany().HasForeignKey(x => x.ReplacementOfRefundId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne(x => x.ZaloPayIntent).WithMany().HasForeignKey(x => x.ZaloPayIntentId).OnDelete(DeleteBehavior.NoAction);
     }
 }

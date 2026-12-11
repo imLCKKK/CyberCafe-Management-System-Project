@@ -22,7 +22,11 @@ namespace CyberManagement.Application
             services.AddScoped<ITournamentService, TournamentService>();
             services.AddScoped<ITeamBalancingService, TeamBalancingService>();
             services.AddScoped<CounterTopUpService>();
+            services.AddScoped<EmployeesService>();
             services.AddScoped<OrderService>();
+            services.AddScoped<OrderWalletRefunds>();
+            services.AddScoped<OrderCancellations>();
+            services.AddScoped<OrderRefundManagement>();
             services.AddSingleton(TimeProvider.System);
             services.AddScoped<IOrderZaloPaySettlement, OrderZaloPaySettlement>();
             services.AddScoped<IVoucherService, VoucherService>();

@@ -5,6 +5,13 @@ const vietnamOffset = 7 * 60 * 60 * 1000;
 
 export const voucherInputDate = (value) => new Date(Date.parse(value) + vietnamOffset).toISOString().slice(0, 23);
 
+export function voucherAvailability(row, now = Date.now()) {
+  if (!row.isActive) return 'inactive';
+  if (now < Date.parse(row.startDate)) return 'scheduled';
+  if (now >= Date.parse(row.endDate)) return 'expired';
+  return 'active';
+}
+
 function number(value, label, { optional = false, integer = true, min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
   if (String(value ?? '').trim() === '') {
     if (optional) return null;
@@ -53,7 +60,8 @@ function readVoucher(row) {
     || !money(row.minOrderAmount) || !(row.maxDiscountAmount === null || money(row.maxDiscountAmount))
     || !limit(row.totalUsageLimit) || !limit(row.perCustomerUsageLimit)
     || !Number.isFinite(Date.parse(row.startDate)) || !Number.isFinite(Date.parse(row.endDate))
-    || Date.parse(row.startDate) >= Date.parse(row.endDate) || typeof row.isActive !== 'boolean')
+    || Date.parse(row.startDate) >= Date.parse(row.endDate) || typeof row.isActive !== 'boolean'
+    || typeof row.version !== 'string' || !/^[A-Za-z0-9+/]{11}=$/.test(row.version))
     throw new ApiError('Dữ liệu voucher không hợp lệ hoặc vượt giới hạn hiển thị số an toàn.', 200);
   return row;
 }
@@ -66,5 +74,7 @@ export const voucherApi = {
   },
   create: (body) => apiRequest(route, { method: 'POST', body }).then(readVoucher),
   update: (id, body) => apiRequest(`${route}/${id}`, { method: 'PUT', body }).then(readVoucher),
-  setStatus: (id, isActive) => apiRequest(`${route}/${id}/status`, { method: 'PUT', body: { isActive } }).then(readVoucher),
+  setStatus: (id, isActive, expectedVersion) => apiRequest(`${route}/${id}/status`, {
+    method: 'PUT', body: { isActive, expectedVersion },
+  }).then(readVoucher),
 };

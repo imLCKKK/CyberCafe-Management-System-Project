@@ -25,7 +25,7 @@ public sealed class OpggCollector(HttpClient client) : IOpggCollector
                 using var error = JsonDocument.Parse(content);
                 var message = error.RootElement.GetProperty("message").GetString();
                 if (string.IsNullOrWhiteSpace(message) || message.Length > 300) throw new JsonException();
-                throw new OpggProviderException(status, message);
+                throw new OpggProviderException(status, message, response.Headers.RetryAfter?.ToString());
             }
             if (response.Content.Headers.ContentType?.MediaType != captureType) throw new JsonException();
             var snapshot = OpggSnapshot.FromCanonical(content)!;

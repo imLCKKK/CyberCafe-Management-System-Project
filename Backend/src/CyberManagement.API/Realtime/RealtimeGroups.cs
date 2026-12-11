@@ -7,6 +7,7 @@ namespace CyberManagement.API.Realtime;
 public static class RealtimeGroups
 {
     public const string TournamentPublic = "tournament:public";
+    public const string CustomerMenu = "menu:customers";
 
     public static string ForAccount(RealtimeAccountType accountType, int accountId)
     {

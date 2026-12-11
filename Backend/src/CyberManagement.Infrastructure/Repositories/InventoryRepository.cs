@@ -164,5 +164,41 @@ namespace CyberManagement.Infrastructure.Repositories
 
             return products;
         }
+
+        // Kiểm tra nhân viên còn hoạt động và hiện vẫn có đúng quyền trong SQL.
+        public Task<bool> EmployeeHasPermissionAsync(
+            int employeeId,
+            string permission,
+            CancellationToken cancellationToken = default)
+        {
+            if (employeeId <= 0 || string.IsNullOrWhiteSpace(permission))
+            {
+                return Task.FromResult(false);
+            }
+
+            return _context.Employees
+                .AsNoTracking()
+                .AnyAsync(
+                    x => x.EmployeeId == employeeId
+                        && x.IsActive
+                        && x.Role.RolePermissions.Any(rp => rp.Permission.PermissionName == permission),
+                    cancellationToken);
+        }
+
+        public Task<string?> GetEmployeeFullNameAsync(
+            int employeeId,
+            CancellationToken cancellationToken = default)
+        {
+            if (employeeId <= 0)
+            {
+                return Task.FromResult<string?>(null);
+            }
+
+            return _context.Employees
+                .AsNoTracking()
+                .Where(x => x.EmployeeId == employeeId)
+                .Select(x => (string?)x.FullName)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
     }
 }

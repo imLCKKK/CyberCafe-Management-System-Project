@@ -5,6 +5,7 @@ using System.Text.Json;
 using CyberManagement.Application.DTOs.Tournaments;
 using CyberManagement.Application.Exceptions;
 using CyberManagement.Application.Interfaces.Repositories;
+using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.Wallets;
 using CyberManagement.Domain.Entities;
 using CyberManagement.Infrastructure.Persistance;
@@ -14,8 +15,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CyberManagement.Infrastructure.Repositories;
 
-public sealed class TournamentRepository(
-    ApplicationDbContext database, IWalletLedgerWriter wallet, ISessionSettlement settlement) : ITournamentRepository
+public sealed partial class TournamentRepository(
+    ApplicationDbContext database, IWalletLedgerWriter wallet, ISessionSettlement settlement, ITeamBalancingService balancing) : ITournamentRepository
 {
     public async Task<IReadOnlyList<GameDto>> GetGamesAsync(bool includeInactive, CancellationToken cancellationToken) =>
         await database.Games.AsNoTracking()
@@ -56,7 +57,7 @@ public sealed class TournamentRepository(
                 registration.Customer.FullName, registration.RiotId, registration.RankId,
                 registration.Rank.RankName, registration.PreferredRole, registration.WinRate,
                 registration.HoursPlayed, registration.SkillScore, registration.Status,
-                AsUtc(registration.RegisteredAt), registration.FeeCharged,
+                AsUtc(registration.RegisteredAt), Convert.ToBase64String(registration.Version), registration.FeeCharged,
                 OpggSnapshot.ForRegistration(registration.StatsSnapshots.Where(s => s.RiotId == registration.RiotId).OrderByDescending(s => s.FetchedAt)
                     .Select(s => s.CanonicalJson).FirstOrDefault(), registration.RiotId)))
             .ToListAsync(cancellationToken);
@@ -64,13 +65,14 @@ public sealed class TournamentRepository(
     public async Task<IReadOnlyList<ClientTournamentRegistrationDto>> GetClientRegistrationsAsync(
         int tournamentId, int customerId, CancellationToken cancellationToken) =>
         await database.TournamentRegistrations.AsNoTracking()
-            .Where(registration => registration.TournamentId == tournamentId && registration.Status != "Cancelled")
+            .Where(registration => registration.TournamentId == tournamentId
+                && (registration.Status != "Cancelled" || registration.CustomerId == customerId))
             .OrderBy(registration => registration.RegisteredAt).ThenBy(registration => registration.RegistrationId)
             .Select(registration => new ClientTournamentRegistrationDto(
                 registration.RegistrationId, registration.Customer.FullName, registration.RiotId,
                 registration.Rank.RankName, registration.PreferredRole, registration.WinRate,
                 registration.HoursPlayed, registration.Status, AsUtc(registration.RegisteredAt),
-                registration.CustomerId == customerId,
+                Convert.ToBase64String(registration.Version), registration.CustomerId == customerId,
                 OpggSnapshot.ForRegistration(registration.StatsSnapshots.Where(s => s.RiotId == registration.RiotId).OrderByDescending(s => s.FetchedAt)
                     .Select(s => s.CanonicalJson).FirstOrDefault(), registration.RiotId)))
             .ToListAsync(cancellationToken);
@@ -141,6 +143,7 @@ public sealed class TournamentRepository(
             request.GameId, Name = request.Name.Trim(),
             RegistrationStart = AsUtc(request.RegistrationStartUtc),
             RegistrationEnd = AsUtc(request.RegistrationEndUtc),
+            FullRefundBeforeUtc = AsUtc(request.RegistrationEndUtc),
             StartTime = AsUtc(request.StartTimeUtc), EntryFee = decimal.ToInt64(request.EntryFee)
         })));
         var priorQuery = database.Database.IsSqlServer()
@@ -169,6 +172,7 @@ public sealed class TournamentRepository(
             TournamentName = request.Name.Trim(),
             RegistrationStart = AsUtc(request.RegistrationStartUtc),
             RegistrationEnd = AsUtc(request.RegistrationEndUtc),
+            FullRefundBeforeUtc = AsUtc(request.RegistrationEndUtc),
             StartTime = AsUtc(request.StartTimeUtc),
             EntryFee = request.EntryFee,
             Status = "Draft",
@@ -207,6 +211,7 @@ public sealed class TournamentRepository(
         tournament.TournamentName = request.Name.Trim();
         tournament.RegistrationStart = AsUtc(request.RegistrationStartUtc);
         tournament.RegistrationEnd = AsUtc(request.RegistrationEndUtc);
+        if (!hasRegistrations) tournament.FullRefundBeforeUtc = AsUtc(request.RegistrationEndUtc);
         tournament.StartTime = AsUtc(request.StartTimeUtc);
         tournament.EntryFee = request.EntryFee;
         try
@@ -249,9 +254,10 @@ public sealed class TournamentRepository(
             throw new BusinessRuleException("VersionConflict: giải đấu đã thay đổi. Vui lòng tải lại.");
         if (request.ToStatus == "RegistrationOpen")
         {
-            var canOpen = tournament.Status == "Draft"
-                || tournament.Status == "RegistrationClosed" && tournament.RegistrationEnd > DateTime.UtcNow
-                    && !await database.Teams.AnyAsync(team => team.TournamentId == tournamentId, cancellationToken);
+            var canOpen = tournament.RegistrationEnd > DateTime.UtcNow
+                && (tournament.Status == "Draft"
+                    || tournament.Status == "RegistrationClosed"
+                        && !await database.Teams.AnyAsync(team => team.TournamentId == tournamentId, cancellationToken));
             if (!canOpen || !tournament.Game.IsActive)
                 throw new BusinessRuleException("Không thể mở đăng ký ở trạng thái hiện tại hoặc trò chơi đã ngừng hoạt động.");
             tournament.Status = "RegistrationOpen";
@@ -259,6 +265,34 @@ public sealed class TournamentRepository(
         else if (request.ToStatus == "RegistrationClosed" && tournament.Status == "RegistrationOpen")
         {
             tournament.Status = "RegistrationClosed";
+        }
+        else if (request.ToStatus == "InProgress" && tournament.Status == "TeamsAssigned")
+        {
+            var teams = await database.Teams.Where(team => team.TournamentId == tournamentId)
+                .Select(team => new
+                {
+                    Members = team.Members.Select(member => new
+                    {
+                        member.RegistrationId,
+                        member.Registration.TournamentId,
+                        member.Registration.Status
+                    }).ToList()
+                }).ToListAsync(cancellationToken);
+            var registeredIds = await database.TournamentRegistrations
+                .Where(row => row.TournamentId == tournamentId && row.Status == "Registered")
+                .Select(row => row.RegistrationId).ToListAsync(cancellationToken);
+            var members = teams.SelectMany(team => team.Members).ToArray();
+            if (tournament.Game.TeamSize <= 0 || teams.Count < 2
+                || teams.Any(team => team.Members.Count != tournament.Game.TeamSize)
+                || members.Any(member => member.TournamentId != tournamentId || member.Status != "Registered")
+                || members.Select(member => member.RegistrationId).Distinct().Count() != members.Length
+                || !members.Select(member => member.RegistrationId).ToHashSet().SetEquals(registeredIds))
+                throw new BusinessRuleException("Không thể bắt đầu: đội hoặc danh sách đăng ký không hợp lệ.");
+            tournament.Status = "InProgress";
+        }
+        else if (request.ToStatus == "Completed" && tournament.Status == "InProgress")
+        {
+            tournament.Status = "Completed";
         }
         else
         {
@@ -358,7 +392,7 @@ public sealed class TournamentRepository(
             registration.RegistrationId, tournamentId, customerId, customer.FullName, registration.RiotId,
             rank.RankId, rank.RankName, registration.PreferredRole, registration.WinRate,
             registration.HoursPlayed, registration.SkillScore, registration.Status, AsUtc(registration.RegisteredAt),
-            registration.FeeCharged);
+            Convert.ToBase64String(registration.Version), registration.FeeCharged);
         try
         {
             await database.SaveChangesAsync(cancellationToken);
@@ -381,7 +415,7 @@ public sealed class TournamentRepository(
 
         if (transaction is not null)
             await transaction.CommitAsync(cancellationToken);
-        return result with { Id = registration.RegistrationId };
+        return result with { Id = registration.RegistrationId, Version = Convert.ToBase64String(registration.Version) };
     }
 
     private IQueryable<TournamentDto> TournamentQuery(bool includeDrafts) =>
@@ -397,7 +431,7 @@ public sealed class TournamentRepository(
             .Select(tournament => new TournamentDto(
                 tournament.TournamentId, tournament.GameId, tournament.Game.GameName, tournament.Game.TeamSize,
                 tournament.TournamentName, AsUtc(tournament.RegistrationStart), AsUtc(tournament.RegistrationEnd),
-                AsUtc(tournament.StartTime), tournament.EntryFee,
+                AsUtc(tournament.FullRefundBeforeUtc), AsUtc(tournament.StartTime), tournament.EntryFee,
                 tournament.Registrations.Count(registration => registration.Status != "Cancelled"),
                 tournament.Status, tournament.CreatedBy, Convert.ToBase64String(tournament.Version)));
 
@@ -433,6 +467,6 @@ public sealed class TournamentRepository(
     private static TournamentDto ToDto(Tournament tournament, Game game, int registeredCount) =>
         new(tournament.TournamentId, tournament.GameId, game.GameName, game.TeamSize,
             tournament.TournamentName, AsUtc(tournament.RegistrationStart), AsUtc(tournament.RegistrationEnd),
-            AsUtc(tournament.StartTime), tournament.EntryFee, registeredCount,
+            AsUtc(tournament.FullRefundBeforeUtc), AsUtc(tournament.StartTime), tournament.EntryFee, registeredCount,
             tournament.Status, tournament.CreatedBy, Convert.ToBase64String(tournament.Version));
 }

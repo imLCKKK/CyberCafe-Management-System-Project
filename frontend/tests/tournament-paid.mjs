@@ -14,15 +14,28 @@ try {
         id: 21, gameId: 7, name: 'Giải có phí', gameName: 'Valorant', teamSize: 5,
         status: 'RegistrationOpen', registrationStartUtc: new Date(now - 60000).toISOString(),
         registrationEndUtc: new Date(now + 3600000).toISOString(),
+        fullRefundBeforeUtc: new Date(now + 3600000).toISOString(), registeredCount: 0,
         startTimeUtc: new Date(now + 7200000).toISOString(), entryFee: 1000, version: 'AAAAAAAAAAE='
       }]);
       if (path === '/api/client/games/7/ranks') return Response.json([{ rankId: 3, rankName: 'Gold' }]);
       if (path === '/api/client/tournaments/21/registrations') {
         if (options.method === 'POST') {
           sessionStorage.setItem('paidRegistration', options.body);
+          sessionStorage.setItem('paidRegistrationStatus', 'Registered');
           return Response.json({ id: 1 }, { status: 201 });
         }
-        return Response.json([]);
+        const status = sessionStorage.getItem('paidRegistrationStatus');
+        return Response.json(status ? [{ id: 1, customerName: 'Workflow Customer', riotId: 'Player#VN1',
+          rankName: 'Gold', preferredRole: 'Flex', registeredAtUtc: new Date(now).toISOString(),
+          isCurrentCustomer: true, status, version: status === 'Registered' ? 'AAAAAAAAAAE=' : 'AAAAAAAAAAI=' }] : []);
+      }
+      if (path === '/api/client/tournaments/21/registrations/1/opgg/refresh')
+        return Response.json({ detail: 'Không có snapshot fixture' }, { status: 422 });
+      if (path === '/api/client/registrations/1/cancel') {
+        sessionStorage.setItem('cancelRequest', options.body);
+        sessionStorage.setItem('cancelKey', new Headers(options.headers).get('Idempotency-Key'));
+        sessionStorage.setItem('paidRegistrationStatus', 'Cancelled');
+        return Response.json({ id: 1, tournamentId: 21, status: 'Cancelled', feeRefunded: 1000, version: 'AAAAAAAAAAI=' });
       }
       return originalFetch(url, options);
     };
@@ -32,7 +45,7 @@ try {
   assert.ok(await evaluate("document.body.textContent.includes('Thanh toán bằng ví')"));
   await click('Đăng ký tham gia');
   assert.ok(await evaluate("document.querySelector('dialog').textContent.includes('sẽ được trừ từ ví')"));
-  assert.ok(await evaluate("document.querySelector('dialog').textContent.includes('chưa hỗ trợ hủy đăng ký hoặc hoàn phí')"));
+  assert.ok(await evaluate("document.querySelector('dialog').textContent.includes('được hoàn toàn bộ')"));
   await input('dialog input[name=gameName]', 'Player');
   await input('dialog input[name=tagLine]', 'VN1');
   await click('Xác nhận đăng ký', 'dialog button');
@@ -40,8 +53,17 @@ try {
   assert.deepEqual(await evaluate("JSON.parse(sessionStorage.getItem('paidRegistration'))"), {
     riotId: 'Player#VN1', rankId: 3, preferredRole: 'Flex', expectedVersion: 'AAAAAAAAAAE=',
   });
+  await until("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Hủy đăng ký')");
+  await click('Hủy đăng ký');
+  await input('dialog input', 'Không tham gia được');
+  await click('Xác nhận hủy', 'dialog button');
+  await until("sessionStorage.getItem('cancelRequest') !== null && document.body.textContent.includes('Bạn đã hủy đăng ký')");
+  assert.deepEqual(await evaluate("JSON.parse(sessionStorage.getItem('cancelRequest'))"),
+    { expectedVersion: 'AAAAAAAAAAE=', reason: 'Không tham gia được' });
+  assert.ok(await evaluate("sessionStorage.getItem('cancelKey').length >= 8"));
+  assert.ok(await evaluate("document.body.textContent.includes('Số tiền hoàn:')"));
   assert.deepEqual(errors, []);
-  console.log('Paid tournament UI confirms wallet fee and submits the displayed version.');
+  console.log('Paid tournament UI submits displayed versions and shows the cancellation result.');
 } finally {
   socket.close();
 }

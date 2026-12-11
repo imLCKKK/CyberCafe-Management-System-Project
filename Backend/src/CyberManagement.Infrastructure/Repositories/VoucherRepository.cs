@@ -1,4 +1,4 @@
-﻿using CyberManagement.Application.DTOs.Vouchers;
+using CyberManagement.Application.DTOs.Vouchers;
 using CyberManagement.Application.Exceptions;
 using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Domain.Entities;
@@ -42,7 +42,8 @@ namespace CyberManagement.Infrastructure.Repositories
                     x.EndDate,
                     x.TotalUsageLimit,
                     x.PerCustomerUsageLimit,
-                    x.IsActive))
+                    x.IsActive,
+                    Convert.ToBase64String(x.Version)))
                 .ToListAsync(cancellationToken);
         }
 
@@ -192,6 +193,23 @@ namespace CyberManagement.Infrastructure.Repositories
             await _context.Promotions.AddAsync(
                 promotion,
                 cancellationToken);
+        }
+
+        // Kiểm tra nhân viên đang hoạt động và hiện vẫn có đúng quyền trong SQL.
+        public Task<bool> EmployeeHasPermissionAsync(int employeeId, string permission, CancellationToken cancellationToken = default)
+        {
+            if (employeeId <= 0 || string.IsNullOrWhiteSpace(permission))
+            {
+                return Task.FromResult(false);
+            }
+
+            return _context.Employees
+                .AsNoTracking()
+                .AnyAsync(
+                    x => x.EmployeeId == employeeId
+                        && x.IsActive
+                        && x.Role.RolePermissions.Any(rp => rp.Permission.PermissionName == permission),
+                    cancellationToken);
         }
 
         // Yêu cầu có transaction và xóa danh sách khóa khi sang transaction khác.

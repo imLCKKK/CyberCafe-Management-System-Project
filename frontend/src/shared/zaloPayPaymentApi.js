@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from './apiClient.js';
+import { createIdempotencyKey } from './idempotencyKey.js';
 
 const base = '/customers/me/payments/zalopay';
 const id = value => Number.isSafeInteger(value) && value > 0;
@@ -129,7 +130,7 @@ export function readZaloPayTopUpIntent(customerId, storage = globalThis.localSto
   } catch { throw new Error('Yêu cầu nạp đã lưu không hợp lệ. Hãy nhờ nhân viên kiểm tra trước khi nạp tiếp.'); }
 }
 
-export function beginZaloPayTopUpIntent(customerId, amountVnd, storage = globalThis.localStorage, createUuid = () => globalThis.crypto.randomUUID()) {
+export function beginZaloPayTopUpIntent(customerId, amountVnd, storage = globalThis.localStorage, createUuid = createIdempotencyKey) {
   const existing = readZaloPayTopUpIntent(customerId, storage);
   if (existing) return existing;
   if (!money(amountVnd)) throw invalid();

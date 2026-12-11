@@ -18,6 +18,18 @@ var now = DateTimeOffset.Parse("2026-10-01T12:00:00Z", CultureInfo.InvariantCult
 var roles = new[] { "Duelist", "Duelist", "Initiator", "Initiator", "Controller", "Controller", "Sentinel", "Sentinel", "Flex", "Flex" };
 var service = new TeamBalancingService();
 var roster = Input();
+var players = roster.Participants.Select(p => (p.RegistrationId, p.PreferredRole)).ToArray();
+var features = players.ToDictionary(p => p.RegistrationId, _ => new double[10]);
+void CheckOptimizerInput((int RegistrationId, string PreferredRole)[] candidate, string code) =>
+    Reject("optimizer rejects " + code, () => TeamBalancingService.Optimize(candidate, features,
+        _ => throw new Exception("Invalid roster reached the scorer")), code);
+CheckOptimizerInput(players[..9], "TeamSizeMismatch");
+CheckOptimizerInput([.. players, (11, "Flex")], "TeamSizeMismatch");
+CheckOptimizerInput([.. players[..9], players[0]], "ValidationError");
+CheckOptimizerInput([.. players[..9], (10, "Unknown")], "TeamPlanInvalid");
+CheckOptimizerInput([.. players[..9], (11, "Flex")], "STATS_UNAVAILABLE");
+Reject("runtime scorer failure is reported without a silent fallback", () => TeamBalancingService.Optimize(players, features,
+    _ => throw new InvalidOperationException("test scorer failure")), "MODEL_UNAVAILABLE");
 var proposal = service.Propose(roster);
 Check("snake exact membership, canonical A/B", proposal.Teams[0].Members.Select(m => m.RegistrationId).SequenceEqual(new[] { 1, 4, 5, 8, 9 })
     && proposal.Teams[1].Members.Select(m => m.RegistrationId).SequenceEqual(new[] { 2, 3, 6, 7, 10 }));

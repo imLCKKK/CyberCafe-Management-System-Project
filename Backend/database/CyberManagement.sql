@@ -3789,3 +3789,260 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103000_AddEmployeeRowVersion'
+)
+BEGIN
+    ALTER TABLE [Employees] ADD [Version] rowversion NOT NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103000_AddEmployeeRowVersion'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202103000_AddEmployeeRowVersion', N'10.0.14');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103100_AddEmployeeIdempotency'
+)
+BEGIN
+    ALTER TABLE [Employees] ADD [CreateRequestKey] nvarchar(100) COLLATE Latin1_General_100_BIN2 NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103100_AddEmployeeIdempotency'
+)
+BEGIN
+    ALTER TABLE [Employees] ADD [CreateRequestFingerprint] varchar(64) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103100_AddEmployeeIdempotency'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [IX_Employees_CreateRequestKey] ON [Employees] ([CreateRequestKey]) WHERE [CreateRequestKey] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103100_AddEmployeeIdempotency'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202103100_AddEmployeeIdempotency', N'10.0.14');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    DROP INDEX [IX_AuditLogs_EmployeeId] ON [AuditLogs];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    ALTER TABLE [AuditLogs] ADD [RequestFingerprint] varchar(64) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    ALTER TABLE [AuditLogs] ADD [RequestKey] nvarchar(100) COLLATE Latin1_General_100_BIN2 NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    ALTER TABLE [AuditLogs] ADD [ResponseJson] nvarchar(max) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [IX_AuditLogs_EmployeeId_RequestKey] ON [AuditLogs] ([EmployeeId], [RequestKey]) WHERE [RequestKey] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202103200_AddEmployeeMutationIdempotency'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202103200_AddEmployeeMutationIdempotency', N'10.0.14');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203090000_ConfirmTournamentTeams'
+)
+BEGIN
+    ALTER TABLE [Tournaments] ADD [PlanSnapshot] nvarchar(max) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261203090000_ConfirmTournamentTeams'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261203090000_ConfirmTournamentTeams', N'10.0.14');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    ALTER TABLE [Payments] ADD [ReplacementOfRefundId] int NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    ALTER TABLE [OrderDetails] ADD [CancelReason] nvarchar(250) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    CREATE TABLE [OrderCancellationRequests] (
+        [CancellationRequestId] int NOT NULL IDENTITY,
+        [OrderId] int NOT NULL,
+        [ActorType] nvarchar(10) NOT NULL,
+        [ActorId] int NOT NULL,
+        [Status] nvarchar(10) NOT NULL DEFAULT N'Pending',
+        [Reason] nvarchar(250) NOT NULL,
+        [ResolutionReason] nvarchar(250) NULL,
+        [RequestedAtUtc] datetimeoffset NOT NULL,
+        [ResolvedAtUtc] datetimeoffset NULL,
+        [ResolvedByEmployeeId] int NULL,
+        CONSTRAINT [PK_OrderCancellationRequests] PRIMARY KEY ([CancellationRequestId]),
+        CONSTRAINT [CK_OrderCancellationRequests_Actor] CHECK ([ActorType] IN ('Staff','Customer') AND [ActorId] > 0),
+        CONSTRAINT [CK_OrderCancellationRequests_Reason] CHECK (LEN(LTRIM(RTRIM([Reason]))) > 0),
+        CONSTRAINT [CK_OrderCancellationRequests_Status] CHECK ([Status] IN ('Pending','Approved','Rejected')),
+        CONSTRAINT [FK_OrderCancellationRequests_Employees_ResolvedByEmployeeId] FOREIGN KEY ([ResolvedByEmployeeId]) REFERENCES [Employees] ([EmployeeId]),
+        CONSTRAINT [FK_OrderCancellationRequests_Orders_OrderId] FOREIGN KEY ([OrderId]) REFERENCES [Orders] ([OrderId])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    CREATE TABLE [OrderCancellationRequestItems] (
+        [CancellationRequestItemId] int NOT NULL IDENTITY,
+        [CancellationRequestId] int NOT NULL,
+        [OrderDetailId] int NOT NULL,
+        CONSTRAINT [PK_OrderCancellationRequestItems] PRIMARY KEY ([CancellationRequestItemId]),
+        CONSTRAINT [CK_OrderCancellationRequestItems_Values] CHECK ([OrderDetailId] > 0),
+        CONSTRAINT [FK_OrderCancellationRequestItems_OrderCancellationRequests_CancellationRequestId] FOREIGN KEY ([CancellationRequestId]) REFERENCES [OrderCancellationRequests] ([CancellationRequestId]) ON DELETE CASCADE,
+        CONSTRAINT [FK_OrderCancellationRequestItems_OrderDetails_OrderDetailId] FOREIGN KEY ([OrderDetailId]) REFERENCES [OrderDetails] ([OrderDetailId])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [IX_Payments_ReplacementOfRefundId] ON [Payments] ([ReplacementOfRefundId]) WHERE [ReplacementOfRefundId] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [Payments] ADD CONSTRAINT [CK_Payments_Replacement] CHECK ([ReplacementOfRefundId] IS NULL OR ([Type] = ''Refund'' AND [Method] = ''ZaloPay'' AND [ReplacementOfRefundId] <> [PaymentId]))');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_OrderCancellationRequestItems_CancellationRequestId_OrderDetailId] ON [OrderCancellationRequestItems] ([CancellationRequestId], [OrderDetailId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    CREATE INDEX [IX_OrderCancellationRequestItems_OrderDetailId] ON [OrderCancellationRequestItems] ([OrderDetailId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [IX_OrderCancellationRequests_OrderId_Status] ON [OrderCancellationRequests] ([OrderId], [Status]) WHERE [Status] = ''Pending''');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    CREATE INDEX [IX_OrderCancellationRequests_ResolvedByEmployeeId] ON [OrderCancellationRequests] ([ResolvedByEmployeeId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    ALTER TABLE [Payments] ADD CONSTRAINT [FK_Payments_Payments_ReplacementOfRefundId] FOREIGN KEY ([ReplacementOfRefundId]) REFERENCES [Payments] ([PaymentId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205105243_AddOrderCancellationRequests'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261205105243_AddOrderCancellationRequests', N'10.0.14');
+END;
+
+COMMIT;
+GO

@@ -1,7 +1,9 @@
 # Voucher API — SCRUM-32
 
 Rule chung: [contract kho/chứng từ/voucher](../../docs/contracts/inventory-invoice-voucher.md#4-quy-tắc-voucher).
-Không thêm migration: dùng Promotions, PromotionUsages và snapshot Order/OrderDetail hiện có.
+Dùng Promotions, PromotionUsages và snapshot Order/OrderDetail hiện có; migration
+`AddPromotionConcurrencyVersion` bổ sung rowversion trên Promotions để tránh ghi đè
+thay đổi voucher của nhân viên khác.
 
 ## UI quản trị — SCRUM-19 / S2-D-3
 
@@ -21,6 +23,10 @@ Không gửi rule, tên khách hoặc dữ liệu lượt dùng trong event. Kh�
 không có quyền xem không nhận event này. Request thất bại không phát event.
 UI refetch khi nhận event và khi kết nối/reconnect; bộ lọc và nội dung form đang
 nhập được giữ. Thông báo best effort dùng publisher chung; chưa có outbox.
+GET/list và các phản hồi ghi trả `version` Base64. PUT sửa voucher và bật/tắt
+phải gửi `expectedVersion` đang hiển thị; version cũ trả 409 và không ghi đè
+thay đổi của yêu cầu mới hơn. Sau 409, người dùng tải lại dữ liệu mới nhất trước
+khi chỉnh sửa và gửi lại.
 
 ## Endpoint và quyền
 
@@ -34,10 +40,10 @@ nhập được giữ. Thông báo best effort dùng publisher chung; chưa có 
 | POST | /api/client/vouchers/preview | Customer, ID từ JWT | 200 tính thử |
 
 Admin/Manager quản lý; Cashier chỉ đọc theo catalog hiện tại. Waiter/Technician không có quyền voucher.
-Role tùy chỉnh quyết định theo permission. Không có DELETE; tắt voucher để giữ lịch sử.
+Role tùy chỉnh quyết định theo permission. Controller kiểm tra thêm `Employee.IsActive` và quyền hiện tại trực tiếp trong SQL trên từng request, nên nhân viên bị khóa hoặc bị thu quyền nhận `403` ngay và không phát sự kiện `PromotionChanged`. Không có DELETE; tắt voucher để giữ lịch sử.
 400: dữ liệu sai; 401: chưa đăng nhập; 403: thiếu quyền; 404: không có voucher/món; 409: mã trùng hoặc không đủ điều kiện.
 
-Body tạo/sửa (PUT gửi đủ trường; null là không đặt giới hạn tương ứng):
+Body tạo (POST; null là không đặt giới hạn tương ứng):
 
 ```json
 {
@@ -51,7 +57,8 @@ Body tạo/sửa (PUT gửi đủ trường; null là không đặt giới hạn
 }
 ```
 
-Body bật/tắt: `{ "isActive": false }`.
+PUT sửa gửi đủ trường như POST và thêm `expectedVersion` từ response GET/gần nhất.
+Body bật/tắt: `{ "isActive": false, "expectedVersion": "AAAAAAAAB9E=" }`.
 Preview (thay productId bằng món thật):
 
 ```json
@@ -60,8 +67,9 @@ Preview (thay productId bằng món thật):
 
 Preview đọc giá/trạng thái món và danh mục từ SQL, không nhận giá/tổng tiền/CustomerId từ body.
 Preview không giữ lượt; hết lượt sau preview thì đặt đơn vẫn có thể bị từ chối.
-Hiệu lực StartDate <= now < EndDate. Percent tối đa hai chữ số thập phân; Fixed và tiền VND nguyên đồng.
-Phân bổ giảm theo tỷ lệ; đồng dư ưu tiên phần lẻ lớn, hòa theo OrderDetailId tăng dần.
+Nếu `items` của preview chứa trùng `productId`, server cộng dồn các dòng để tính `subtotal` (riêng checkout đơn của Khang vẫn theo rule không trùng `productId`).
+Hiệu lực `StartDate <= now < EndDate` (dùng `TimeProvider`, mốc `+07:00` quy đổi chính xác sang UTC). Percent tối đa hai chữ số thập phân; Fixed và tiền VND nguyên đồng. Làm tròn nguyên đồng dùng `MidpointRounding.AwayFromZero` (`.49` xuống, `.50` lên). `MaxDiscountAmount` (nếu có) áp cho cả `Percent` và `Fixed`. `PerCustomerUsageLimit > TotalUsageLimit` được giữ hợp lệ khi tạo/sửa; hạn mức hiệu lực khi áp vẫn bị chặn bởi giới hạn nhỏ hơn.
+Phân bổ giảm theo tỷ lệ; đồng dư ưu tiên phần lẻ lớn, hòa theo `LineNumber` tăng dần rồi `OrderDetailId` tăng dần.
 
 ## Điểm gọi cho đặt/hủy đơn
 
@@ -69,7 +77,7 @@ Inject IVoucherService và dùng cùng scoped DbContext/transaction với đơn,
 Thứ tự khóa: Customer → nguồn phiên/đơn → Product tăng dần → Promotion → nguồn tiền/chứng từ theo contract chung.
 Caller giữ các khóa nguồn trước khi gọi rule; không mở transaction voucher độc lập để ghi lượt cho đơn.
 
-1. Khóa và kiểm tra khách/nguồn, đọc giá server; tạo đơn và dòng món.
+1. Khóa và kiểm tra khách/nguồn, đọc giá server; tạo đơn (`Pending` hoặc `AwaitingPayment` cho ZaloPay) và dòng món.
 2. SaveChanges trong transaction chung để có ID và lưu hết thay đổi nguồn.
 3. Gọi `ValidateAndUseAsync(orderId, code, customerId, cancellationToken)`.
 4. Service khóa lại đơn/dòng món và voucher, kiểm tra quota, lưu snapshot/giảm phân bổ/tổng sau giảm và một usage.
@@ -78,7 +86,8 @@ Caller giữ các khóa nguồn trước khi gọi rule; không mở transaction
 
 Không thay đổi entity nguồn trước khi gọi lại rule mà chưa SaveChanges.
 Repository đọc dữ liệu mới dưới khóa, từ chối thay đổi chưa lưu trước khóa để tránh dùng dữ liệu cũ/ghi đè ngầm.
-Retry cùng OrderId/mã trả snapshot đã lưu, không tính lại rule hoặc thêm usage.
+Retry cùng OrderId/mã trả snapshot đã lưu, không tính lại rule hoặc thêm usage; đơn đã hoàn lượt, `Cancelled` hoặc `Expired` bị từ chối áp lại.
+Đơn đã ở trạng thái `Confirmed` không được áp thêm voucher mới.
 Có usage (kể cả đã hoàn) thì mã voucher bất biến; sửa tên/rule không sửa đơn cũ.
 
 Khi hủy hoặc hết hạn toàn đơn, caller khóa nguồn, xác minh chính sách hủy/tiền/tồn,
@@ -103,9 +112,12 @@ $env:AUTH_CHECKS_SQL_CONNECTION='Server=(localdb)\MSSQLLocalDB;Integrated Securi
 ```
 
 Chỉ dùng database GUID do fixture tạo, migrate mới và tự dọn; không sửa database ứng dụng.
-Kiểm tra quyền HTTP, validation, giá server, trần/làm tròn/phân bổ, hạn mức toàn hệ thống/từng khách,
-retry, snapshot sau sửa rule, hoàn lượt một lần khi Cancelled/Expired, trả lại hạn mức,
-rollback cả trạng thái hết hạn và lượt dùng, cùng hai DbContext tranh lượt cuối.
+Kiểm tra quyền HTTP và kiểm tra quyền live từ SQL (khóa tài khoản/thu quyền role chặn 403 ngay và không phát event), validation, giá server, trần/làm tròn/phân bổ, hạn mức toàn hệ thống/từng khách,
+retry, snapshot sau sửa rule, áp/giữ lượt trực tiếp trên đơn `AwaitingPayment`, hoàn lượt một lần khi `Cancelled`/`Expired`, trả lại hạn mức,
+rollback cả trạng thái hết hạn và lượt dùng, cùng bộ test biên & đồng thời cho Đại/Khang:
+- Ranh giới thời gian chính xác từng tick (`StartDate - 1 tick`, `StartDate`, `EndDate - 1 tick`, `EndDate`) và quy đổi `+07:00` ↔ `UTC`.
+- Làm tròn `.49` xuống / `.50` lên (`AwayFromZero`), `12.5%`, `33.33%`, `MinOrderAmount - 1` vs `==`, `Fixed` có `MaxDiscountAmount`, đơn `0đ` (`100%`), preview trùng `productId`, tie-break phân bổ theo `LineNumber` trước `OrderDetailId`.
+- Đồng thời: hai khách tranh `TotalUsageLimit = 1`, cùng một khách tranh `PerCustomerUsageLimit = 1`, tắt voucher song song với `ValidateAndUseAsync`, hoàn lượt song song với đơn mới tranh lượt vừa nhả.
 Các checks cũng kiểm tra create/update/status phát event sau commit cho Admin
 và Cashier chỉ đọc; Waiter/khách không nhận event, request lỗi không phát event.
 

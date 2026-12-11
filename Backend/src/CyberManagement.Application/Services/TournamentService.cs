@@ -63,7 +63,7 @@ public sealed class TournamentService(ITournamentRepository repository, IRealtim
             request.RegistrationEndUtc, request.StartTimeUtc, request.EntryFee);
         var result = await repository.CreateAsync(employeeId, key, request, cancellationToken);
         if (!result.Replayed)
-            await PublishAsync(RealtimeEvent.TournamentChanged, result.Tournament.Id);
+            await PublishAsync(RealtimeEvent.TournamentChanged, result.Tournament.Id, publicEvent: false);
         return result;
     }
 
@@ -76,7 +76,7 @@ public sealed class TournamentService(ITournamentRepository repository, IRealtim
         ValidateTournament(request.GameId, request.Name, request.RegistrationStartUtc,
             request.RegistrationEndUtc, request.StartTimeUtc, request.EntryFee);
         var tournament = await repository.UpdateAsync(employeeId, tournamentId, request, cancellationToken);
-        await PublishAsync(RealtimeEvent.TournamentChanged, tournament.Id);
+        await PublishAsync(RealtimeEvent.TournamentChanged, tournament.Id, publicEvent: tournament.Status != "Draft");
         return tournament;
     }
 
@@ -87,8 +87,8 @@ public sealed class TournamentService(ITournamentRepository repository, IRealtim
         ValidateId(tournamentId, "TournamentId");
         ValidateKey(key);
         ValidateVersion(request.ExpectedVersion);
-        if (request.ToStatus is not ("RegistrationOpen" or "RegistrationClosed"))
-            throw new ValidationException("Trạng thái đích chỉ được là RegistrationOpen hoặc RegistrationClosed.");
+        if (request.ToStatus is not ("RegistrationOpen" or "RegistrationClosed" or "InProgress" or "Completed"))
+            throw new ValidationException("Trạng thái đích không hợp lệ.");
         var result = await repository.TransitionAsync(employeeId, tournamentId, key, request, cancellationToken);
         if (!result.Replayed) await PublishAsync(RealtimeEvent.TournamentChanged, result.Tournament.Id);
         return result;
@@ -147,10 +147,37 @@ public sealed class TournamentService(ITournamentRepository repository, IRealtim
         return snapshot;
     }
 
-    private async Task PublishAsync(string eventType, int tournamentId) =>
-        await publisher.PublishTournamentChangedAsync(
-            new RealtimeEvent(Guid.NewGuid(), eventType, tournamentId, DateTimeOffset.UtcNow),
-            CancellationToken.None);
+    public async Task<CancelTournamentRegistrationResult> CancelRegistrationAsync(
+        int registrationId, int customerId, string key, CancelTournamentRegistrationRequest request, CancellationToken token)
+    {
+        ValidateId(registrationId, "RegistrationId");
+        ValidateId(customerId, "CustomerId");
+        ValidateKey(key);
+        ValidateVersion(request.ExpectedVersion);
+        if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 250)
+            throw new ValidationException("Lý do hủy là bắt buộc và tối đa 250 ký tự.");
+        var result = await repository.CancelRegistrationAsync(registrationId, customerId, key,
+            request with { Reason = request.Reason.Trim() }, token);
+        if (!result.Replayed)
+        {
+            await PublishAsync(RealtimeEvent.RegistrationChanged, result.Registration.TournamentId);
+            if (result.Registration.FeeRefunded > 0)
+            {
+                var message = new RealtimeEvent(Guid.NewGuid(), "WalletChanged", customerId, DateTimeOffset.UtcNow);
+                await publisher.PublishToAccountAsync(RealtimeAccountType.Customer, customerId, message, CancellationToken.None);
+                await publisher.PublishToPermissionAsync("wallet.view", message, CancellationToken.None);
+            }
+        }
+        return result;
+    }
+
+    private Task PublishAsync(string eventType, int tournamentId, bool publicEvent = true)
+    {
+        var message = new RealtimeEvent(Guid.NewGuid(), eventType, tournamentId, DateTimeOffset.UtcNow);
+        return publicEvent
+            ? publisher.PublishTournamentChangedAsync(message, CancellationToken.None)
+            : publisher.PublishToPermissionAsync("tournament.view", message, CancellationToken.None);
+    }
 
     private static void ValidateTournament(
         int gameId, string? name, DateTime registrationStart, DateTime registrationEnd, DateTime startTime, decimal entryFee)

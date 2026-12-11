@@ -102,6 +102,18 @@ test('ambiguous create persists and retries exactly the same key and amount afte
   clearCounterTopUpIntent(7, idempotencyKey);
   assert.equal(readCounterTopUpIntent(7), null);
 });
+test('HTTP LAN can create and reuse a UUID when randomUUID is unavailable', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRandomValues } });
+  try {
+    const intent = beginCounterTopUpIntent(7, 10000);
+    assert.match(intent.idempotencyKey, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.deepEqual(beginCounterTopUpIntent(7, 20000), intent);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', descriptor);
+  }
+});
 test('intent storage separates customers and refuses to send if persistence is unavailable or corrupt', () => {
   const intent = beginCounterTopUpIntent(7, 50000, localStorage, () => idempotencyKey);
   assert.equal(readCounterTopUpIntent(8), null);

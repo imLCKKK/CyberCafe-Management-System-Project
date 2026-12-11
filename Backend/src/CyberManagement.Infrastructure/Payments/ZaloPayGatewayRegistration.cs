@@ -33,7 +33,6 @@ public static class ZaloPayGatewayRegistration
                 PooledConnectionLifetime = TimeSpan.FromMinutes(5)
             });
         services.AddScoped<ZaloPayRefundProcessor>();
-        services.AddScoped<IOrderRefundService, OrderRefundService>();
         if (enableWorker)
         {
             services.AddHostedService<ZaloPayIntentQueryWorker>();

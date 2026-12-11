@@ -5,9 +5,10 @@ import { getAccessToken, expireSession } from '../../shared/auth/api';
 import { useRealtime } from '../../shared/realtime/useRealtime';
 import {
   clearTournamentCreateKey, createTournament, getTournamentGames, getTournamentRegistrations, getTournaments,
-  previewTournamentTeams, tournamentCreateKey, tournamentTransitionKey, transitionTournament, updateTournament,
+  confirmTournamentTeams, previewTournamentTeams, tournamentCreateKey, tournamentTransitionKey, transitionTournament, updateTournament,
 } from '../../shared/tournamentApi';
 import { RegistrationStats } from '../../shared/RegistrationStats';
+import { ConfirmedTeams } from './ConfirmedTeams';
 import { AdminPage, DetailDialog, Filter, FormDialog, Notice, Panel, Row, Status, Table, Toolbar, StatCard } from '../shared/AdminUI';
 import { dateTime, matches, money } from '../shared/adminModel';
 
@@ -152,7 +153,7 @@ export function TournamentsPage() {
     } catch (cause) { setError(cause.message); }
   }
 
-  async function requestTeamPreview() {
+  async function requestTeamPreview(strategy = 'ML') {
     if (!selected || !canAssignTeams || selected.status !== 'RegistrationClosed') return;
     const requestId = ++teamPreviewRequest.current;
     const expectedVersion = selected.version;
@@ -160,8 +161,13 @@ export function TournamentsPage() {
     setTeamPreviewError(null);
     setTeamPreviewLoading(true);
     try {
-      const result = await previewTournamentTeams(selected.id, expectedVersion);
+      const result = await previewTournamentTeams(selected.id, expectedVersion, undefined, strategy);
       if (teamPreviewRequest.current !== requestId) return;
+      if (result.planToken === null) {
+        setTeamPreviewLocked(true);
+        reload();
+        return;
+      }
       if (result.version !== expectedVersion) {
         setTeamPreviewError(new Error('Phiên bản giải đã thay đổi. Hãy tải lại trước khi xem đề xuất.'));
         reload();
@@ -173,6 +179,29 @@ export function TournamentsPage() {
       setTeamPreviewError(cause);
       if (cause.code === 'TeamsAlreadyFormed') setTeamPreviewLocked(true);
       if (cause.code === 'TeamsAlreadyFormed' || cause.code === 'VersionConflict') reload();
+    } finally {
+      if (teamPreviewRequest.current === requestId) setTeamPreviewLoading(false);
+    }
+  }
+
+  async function confirmPreview() {
+    if (!teamPreview?.planToken || teamPreviewLoading || teamPreviewLocked || selected.status !== 'RegistrationClosed') return;
+    const requestId = ++teamPreviewRequest.current;
+    setTeamPreviewLoading(true);
+    setTeamPreviewError(null);
+    try {
+      const saved = await confirmTournamentTeams(selected.id, teamPreview);
+      if (teamPreviewRequest.current !== requestId) return;
+      if (!Array.isArray(saved?.items) || !saved.items.length) throw new Error('Chưa nhận được danh sách đội đã lưu. Hãy kiểm tra lại.');
+      setTeamPreview(null);
+      setTeamPreviewLocked(true);
+      setNotice('Máy chủ đã xác nhận và lưu đội.');
+      reload();
+    } catch (cause) {
+      if (teamPreviewRequest.current !== requestId) return;
+      setTeamPreviewError(cause);
+      if (cause.code === 'TeamsAlreadyFormed') setTeamPreviewLocked(true);
+      if (['TeamsAlreadyFormed', 'VersionConflict', 'InvalidPlanToken', 'TeamPlanInvalid', 'STATS_STALE'].includes(cause.code)) reload();
     } finally {
       if (teamPreviewRequest.current === requestId) setTeamPreviewLoading(false);
     }
@@ -191,13 +220,14 @@ export function TournamentsPage() {
       ROLE_CONSTRAINT_UNSATISFIABLE: 'Danh sách vai trò không thể chia thành hai đội hợp lệ',
       UNSUPPORTED_GAME_OR_SIZE: 'ML hiện chỉ hỗ trợ VALORANT với 10 người',
     };
-    const reason = reasons[cause.code] || 'Không thể tạo đề xuất ML';
+    const reason = reasons[cause.code] || 'Không thể xử lý yêu cầu chia đội';
     return `${reason}${cause.code ? ` (${cause.code})` : ''}: ${cause.message}`;
   }
 
   const statusOptions = [
     ['all', 'Tất cả trạng thái'], ['Draft', 'Bản nháp'],
     ['RegistrationOpen', 'Mở đăng ký'], ['RegistrationClosed', 'Đóng đăng ký'],
+    ['TeamsAssigned', 'Đã chia đội'], ['InProgress', 'Đang thi đấu'], ['Completed', 'Hoàn tất'],
   ];
   const openCount = tournaments.filter((row) => row.status === 'RegistrationOpen').length;
   const registrationCount = tournaments.reduce((sum, row) => sum + row.registeredCount, 0);
@@ -240,6 +270,8 @@ export function TournamentsPage() {
         {canManage && selected.status === 'RegistrationOpen' && <button className="cafe-button" onClick={() => void changeStatus(selected, 'RegistrationClosed')}>Đóng đăng ký</button>}
         {canManage && selected.status === 'RegistrationClosed' && Date.parse(selected.registrationEndUtc) > Date.now()
           && <button className="cafe-button primary" onClick={() => void changeStatus(selected, 'RegistrationOpen')}>Mở lại đăng ký</button>}
+        {canManage && selected.status === 'TeamsAssigned' && <button className="cafe-button primary" onClick={() => void changeStatus(selected, 'InProgress')}>Bắt đầu thi đấu</button>}
+        {canManage && selected.status === 'InProgress' && <button className="cafe-button primary" onClick={() => void changeStatus(selected, 'Completed')}>Kết thúc giải</button>}
       </div>
       <h3 className="admin-section-title">Người tham gia ({registrations.length})</h3>
       {canAssignTeams && selected.status === 'RegistrationClosed' && !teamPreviewLocked && <div className="admin-team-preview-actions">
@@ -247,16 +279,21 @@ export function TournamentsPage() {
         <button className="cafe-button primary" disabled={teamPreviewLoading} onClick={() => void requestTeamPreview()}>
           {teamPreviewLoading ? 'Đang suy luận…' : teamPreview ? 'Đề xuất lại' : 'Đề xuất đội ML'}
         </button>
+        <button className="cafe-button" disabled={teamPreviewLoading} onClick={() => void requestTeamPreview('Balanced')}>
+          Dự phòng theo hạng
+        </button>
       </div>}
       {canAssignTeams && (selected.status === 'TeamsAssigned' || teamPreviewLocked) && <p className="admin-team-preview-locked" role="status">
         Giải đã chốt đội. Đề xuất ML bị khóa để không làm thay đổi đội đã lưu.
       </p>}
+      {(['TeamsAssigned', 'InProgress', 'Completed'].includes(selected.status) || teamPreviewLocked) && <ConfirmedTeams key={selected.id} tournamentId={selected.id} version={selected.version} refreshVersion={previewRefreshVersion}/>}
       {teamPreviewError && <div className="admin-team-preview-error" role="alert">{teamPreviewErrorText(teamPreviewError)}</div>}
-      {teamPreview && teamPreview.version === selected.version && selected.status === 'RegistrationClosed' && <section className="admin-team-preview" aria-label="Đề xuất đội ML">
+      {teamPreview && !teamPreviewLocked && teamPreview.version === selected.version && selected.status === 'RegistrationClosed' && <section className="admin-team-preview" aria-label="Đề xuất chia đội">
         <div className="admin-team-preview-heading">
-          <div><h3>Đề xuất đội ML</h3><p>Chỉ là bản xem trước; chưa xác nhận hoặc lưu đội.</p></div>
-          <strong>{teamPreview.modelSource} · model {teamPreview.modelVersion || 'không có phiên bản'}</strong>
+          <div><h3>{teamPreview.modelSource === 'Balanced' ? 'Đề xuất dự phòng theo hạng' : 'Đề xuất đội ML'}</h3><p>Chỉ là bản xem trước; chưa xác nhận hoặc lưu đội.</p></div>
+          <strong>{teamPreview.modelSource} · {teamPreview.modelVersion || teamPreview.baselineVersion}</strong>
         </div>
+        <button className="cafe-button primary" disabled={teamPreviewLoading} onClick={confirmPreview}>Xác nhận và lưu đội</button>
         <div className="admin-team-preview-quality">
           <span>Xác suất thắng dự đoán (A): <strong>{teamPreview.quality.predictedWinProbabilityA == null
             ? 'Chưa có' : `${(teamPreview.quality.predictedWinProbabilityA * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`}</strong></span>

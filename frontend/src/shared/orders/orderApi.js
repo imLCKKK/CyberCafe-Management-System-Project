@@ -60,6 +60,75 @@ export function normalizeOrderStatus(value) {
   return ORDER_STATUS_VALUES.includes(status) ? status : null;
 }
 
+export const CANCELLATION_STATUSES = Object.freeze(['Pending', 'Approved', 'Rejected']);
+export const REFUND_STATUSES = Object.freeze(['Pending', 'Succeeded', 'Failed']);
+export const REFUND_METHODS = Object.freeze(['Wallet', 'Cash', 'ZaloPay']);
+
+// Dùng chung cho cả yêu cầu hủy của khách và hủy trực tiếp của nhân viên.
+export function buildCancellationPayload(input = {}) {
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (!reason) return { ok: false, error: 'Cần nêu lý do hủy.' };
+  if (reason.length > 250) return { ok: false, error: 'Lý do hủy tối đa 250 ký tự.' };
+  const payload = { reason };
+  if (input.itemIds != null) {
+    const itemIds = Array.isArray(input.itemIds) ? input.itemIds.map(Number) : [];
+    if (!itemIds.length) return { ok: false, error: 'Tập món hủy không được rỗng.' };
+    if (itemIds.some(id => !positiveId(id))) return { ok: false, error: 'Mã dòng món không hợp lệ.' };
+    if (new Set(itemIds).size !== itemIds.length) return { ok: false, error: 'Tập món hủy không được trùng.' };
+    payload.itemIds = [...itemIds].sort((a, b) => a - b);
+  }
+  return { ok: true, payload };
+}
+
+// Nhân viên hủy/duyệt cần kèm rowversion để không hủy nhầm đơn đã đổi.
+export function buildStaffCancellationPayload(input = {}) {
+  const built = buildCancellationPayload(input);
+  if (!built.ok) return built;
+  const version = buildOrderVersionPayload(input);
+  if (!version.ok) return version;
+  const payload = { ...built.payload, ...version.payload };
+  if (input.cancellationRequestId != null) {
+    const requestId = Number(input.cancellationRequestId);
+    if (!positiveId(requestId)) return { ok: false, error: 'Mã yêu cầu hủy không hợp lệ.' };
+    payload.cancellationRequestId = requestId;
+  }
+  return { ok: true, payload };
+}
+
+export function validateCancellation(row) {
+  if (!row || !positiveId(row.id) || !positiveId(row.orderId) || !Array.isArray(row.itemIds)
+    || row.itemIds.some(id => !positiveId(id)) || !CANCELLATION_STATUSES.includes(row.status)
+    || typeof row.reason !== 'string' || !row.reason.trim() || !optionalText(row.resolutionReason)
+    || !date(row.requestedAtUtc) || !optionalDate(row.resolvedAtUtc)) throw invalid();
+  return row;
+}
+
+export function validateRefund(row) {
+  if (!row || !positiveId(row.id) || !positiveId(row.orderId) || !moneyValue(row.amount)
+    || !REFUND_METHODS.includes(row.method) || !REFUND_STATUSES.includes(row.status)
+    || typeof row.reason !== 'string' || !optionalText(row.failureReason)
+    || !date(row.createdAtUtc) || !optionalDate(row.approvedAtUtc)
+    || (row.approvedByEmployeeId != null && !positiveId(row.approvedByEmployeeId))
+    || (row.replacementOfRefundId != null && !positiveId(row.replacementOfRefundId))
+    || (row.replacedByRefundId != null && !positiveId(row.replacedByRefundId))
+    || typeof row.canApprove !== 'boolean' || typeof row.canReplace !== 'boolean'
+    || typeof row.orderVersion !== 'string' || !row.orderVersion.trim()
+    || !Array.isArray(row.sourceItems)) throw invalid();
+  row.sourceItems.forEach(item => {
+    if (!item || !positiveId(item.orderDetailId) || !moneyValue(item.amount)) throw invalid();
+  });
+  return row;
+}
+
+export function validateRefundPage(result, page, pageSize) {
+  if (!result || result.page !== page || result.pageSize !== pageSize
+    || !Number.isSafeInteger(result.totalCount) || result.totalCount < 0
+    || !Array.isArray(result.items) || result.items.length > pageSize
+    || result.totalCount < result.items.length) throw invalid();
+  result.items.forEach(validateRefund);
+  return result;
+}
+
 export function buildOrderItems(items) {
   if (!Array.isArray(items)) return [];
   const seen = new Set();
@@ -248,6 +317,90 @@ export async function previewVoucher(input = {}, { signal } = {}) {
   return preview;
 }
 
+// Khách gửi yêu cầu hủy. Server chỉ tạo yêu cầu Pending, chưa hủy món.
+export async function requestOrderCancellation(orderId, input = {}, { idempotencyKey, signal } = {}) {
+  if (!positiveId(orderId)) throw invalid();
+  const built = buildCancellationPayload(input);
+  if (!built.ok) throw new ApiError(built.error, 400);
+  const key = isValidIdempotencyKey(idempotencyKey) ? idempotencyKey.trim() : newIdempotencyKey();
+  const result = await apiRequest(`/client/orders/${orderId}/cancellation-requests`, {
+    method: 'POST', signal,
+    headers: { 'Idempotency-Key': key },
+    body: built.payload,
+  });
+  return validateCancellation(result);
+}
+
+// Nhân viên hủy trực tiếp hoặc duyệt yêu cầu hủy của khách.
+export async function cancelOrder(orderId, input = {}, { idempotencyKey, signal } = {}) {
+  if (!positiveId(orderId)) throw invalid();
+  const built = buildStaffCancellationPayload(input);
+  if (!built.ok) throw new ApiError(built.error, 400);
+  const key = isValidIdempotencyKey(idempotencyKey) ? idempotencyKey.trim() : newIdempotencyKey();
+  return validateOrder(await apiRequest(`/admin/orders/${orderId}/cancellations`, {
+    method: 'POST', signal,
+    headers: { 'Idempotency-Key': key },
+    body: built.payload,
+  }));
+}
+
+// Nhân viên từ chối yêu cầu hủy; món, tồn và tiền không đổi.
+export async function rejectOrderCancellation(orderId, requestId, input = {}, { idempotencyKey, signal } = {}) {
+  if (!positiveId(orderId) || !positiveId(requestId)) throw invalid();
+  const version = buildOrderVersionPayload(input);
+  if (!version.ok) throw new ApiError(version.error, 400);
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (!reason) throw new ApiError('Cần nêu lý do từ chối.', 400);
+  if (reason.length > 250) throw new ApiError('Lý do từ chối tối đa 250 ký tự.', 400);
+  const key = isValidIdempotencyKey(idempotencyKey) ? idempotencyKey.trim() : newIdempotencyKey();
+  return validateOrder(await apiRequest(`/admin/orders/${orderId}/cancellation-requests/${requestId}/reject`, {
+    method: 'POST', signal,
+    headers: { 'Idempotency-Key': key },
+    body: { ...version.payload, reason },
+  }));
+}
+
+export async function fetchOrderRefunds(orderId, { page = 1, pageSize = 20, signal } = {}) {
+  if (!positiveId(orderId)) throw invalid();
+  if (!positiveId(page) || !positiveId(pageSize) || pageSize > 100) throw invalid();
+  const result = await apiRequest(`/admin/orders/${orderId}/refunds?page=${page}&pageSize=${pageSize}`, { signal });
+  return validateRefundPage(result, page, pageSize);
+}
+
+export async function fetchOrderRefund(orderId, refundId, { signal } = {}) {
+  if (!positiveId(orderId) || !positiveId(refundId)) throw invalid();
+  return validateRefund(await apiRequest(`/admin/orders/${orderId}/refunds/${refundId}`, { signal }));
+}
+
+// Duyệt khoản hoàn ZaloPay đang chờ; server mới ghi quyết định, chưa tự gửi provider.
+export async function approveOrderRefund(orderId, refundId, input = {}, { idempotencyKey, signal } = {}) {
+  if (!positiveId(orderId) || !positiveId(refundId)) throw invalid();
+  const version = buildOrderVersionPayload(input);
+  if (!version.ok) throw new ApiError(version.error, 400);
+  const key = isValidIdempotencyKey(idempotencyKey) ? idempotencyKey.trim() : newIdempotencyKey();
+  return validateRefund(await apiRequest(`/admin/orders/${orderId}/refunds/${refundId}/approve`, {
+    method: 'POST', signal,
+    headers: { 'Idempotency-Key': key },
+    body: version.payload,
+  }));
+}
+
+// Tạo phương án hoàn thay thế cho khoản hoàn ZaloPay đã thất bại.
+export async function replaceOrderRefund(orderId, refundId, input = {}, { idempotencyKey, signal } = {}) {
+  if (!positiveId(orderId) || !positiveId(refundId)) throw invalid();
+  const version = buildOrderVersionPayload(input);
+  if (!version.ok) throw new ApiError(version.error, 400);
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (!reason) throw new ApiError('Cần nêu lý do hoặc phương án xử lý.', 400);
+  if (reason.length > 250) throw new ApiError('Lý do tối đa 250 ký tự.', 400);
+  const key = isValidIdempotencyKey(idempotencyKey) ? idempotencyKey.trim() : newIdempotencyKey();
+  return validateRefund(await apiRequest(`/admin/orders/${orderId}/refunds/${refundId}/replacements`, {
+    method: 'POST', signal,
+    headers: { 'Idempotency-Key': key },
+    body: { ...version.payload, reason },
+  }));
+}
+
 export const orderMoney = value => new Intl.NumberFormat('vi-VN', {
   style: 'currency', currency: 'VND', maximumFractionDigits: 0,
 }).format(value);
@@ -295,4 +448,34 @@ export function orderCanCollectCash(order) {
 export function orderAwaitingPayment(order) {
   return order?.status === ORDER_STATUSES.AwaitingPayment
     || order?.payment.paymentStatus === 'Pending';
+}
+
+export const cancellationStatusLabel = value => ({
+  Pending: 'Đang chờ xử lý', Approved: 'Đã duyệt hủy', Rejected: 'Đã từ chối',
+}[value] || value);
+
+export const refundStatusLabel = value => ({
+  Pending: 'Chờ duyệt hoàn', Succeeded: 'Đã hoàn tiền', Failed: 'Hoàn thất bại',
+}[value] || value);
+
+// Khách chỉ được yêu cầu hủy khi đơn còn dòng chờ nhận và chưa có yêu cầu đang xử lý.
+export function orderCanRequestCancellation(order) {
+  if (!order) return false;
+  if (!['Pending', 'Mixed'].includes(order.status)) return false;
+  if (!order.items.some(item => item.status === 'Pending')) return false;
+  if (order.payment.method === PAYMENT_METHODS.Cash && order.payment.paymentStatus === 'Paid') return false;
+  return !(order.cancellationRequests ?? []).some(row => row.status === 'Pending');
+}
+
+// Nhân viên có quyền hủy mới hủy được; đơn tiền mặt đã thu phải xử lý tại quầy.
+export function orderCanCancel(order) {
+  if (!order) return false;
+  if (!['Pending', 'Mixed'].includes(order.status)) return false;
+  if (!order.items.some(item => item.status === 'Pending')) return false;
+  if (order.payment.method === PAYMENT_METHODS.Cash && order.payment.paymentStatus === 'Paid') return false;
+  return true;
+}
+
+export function orderHasPendingCancellation(order) {
+  return (order?.cancellationRequests ?? []).some(row => row.status === 'Pending');
 }

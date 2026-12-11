@@ -260,6 +260,16 @@ internal static class RevenueServiceChecks
             Assert((await Report(f)).NetRevenue==100);
             var t=(await Reconcile(f)).Transactions.Single();Assert(t.EntityType=="WalletTransaction" && t.PaymentTimeBasis=="Source");
         });
+        await Case("Tournament fee and refund ledgers are excluded from Food/Gaming revenue and reconciliation", async () =>
+        {
+            var f=new Fixture(day);
+            f.Wallets.Add(new WalletTransaction { TransactionId=1,CustomerId=1,Kind="Debit",Type="TournamentFee",SourceType="TournamentRegistration",SourceId="5",Amount=-50000,CreatedAt=day.UtcDateTime });
+            f.Wallets.Add(new WalletTransaction { TransactionId=2,CustomerId=1,Kind="Refund",Type="TournamentRefund",SourceType="TournamentRegistration",SourceId="5",OriginalDebitId=1,Amount=50000,CreatedAt=day.UtcDateTime });
+            var report=await Report(f);
+            Assert(report.NetRevenue==0 && report.CollectedAmount==0 && report.RefundedAmount==0 && report.TopUpCollectedAmount==0);
+            var rec=await Reconcile(f);
+            Assert(rec.IsBalanced && rec.Issues.Count==0 && rec.Transactions.Count==0);
+        });
         if(failed.Count>0) throw new InvalidOperationException(string.Join("; ",failed));
         Console.WriteLine($"{count} revenue service checks passed (data fixtures; no SQL/API call).");
         return count;

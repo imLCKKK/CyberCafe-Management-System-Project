@@ -1,26 +1,37 @@
+using CyberManagement.Application.Services;
 using CyberManagement.Domain.Entities;
 using CyberManagement.Infrastructure.Persistance;
 using Microsoft.EntityFrameworkCore;
 
 namespace CyberManagement.Infrastructure.Payments;
 
-// This checkout has no immutable multi-line RefundSourceItems table. Only accept a
-// single cancelled detail or a full late-payment obligation, not an arbitrary partial total.
 internal static class RefundSourceGuard
 {
     public static async Task<bool> IsValidAsync(ApplicationDbContext db, Order order, Payment original, Payment refund, CancellationToken ct)
     {
-        var other = db.Payments.Where(p => p.RefundOfPaymentId == original.PaymentId && p.PaymentId != refund.PaymentId
-            && (p.Status == "Pending" || p.Status == "Succeeded"));
-        if (refund.OrderDetailId is int detailId)
+        var active = await db.Payments.AsNoTracking().Where(p => p.RefundOfPaymentId == original.PaymentId
+            && (p.Status == "Pending" || p.Status == "Succeeded")).ToListAsync(ct);
+        var covered = new HashSet<int>();
+        foreach (var claim in active)
         {
-            if (!order.Details.Any(d => d.OrderDetailId == detailId && d.Status == "Cancelled"
-                && refund.Amount == d.UnitPrice * d.Quantity - d.DiscountAmount)) return false;
-            return !await other.AnyAsync(p => p.OrderDetailId == null || p.OrderDetailId == detailId, ct);
+            if (claim.OrderId != order.OrderId || claim.Type != "Refund" || claim.Method != "ZaloPay") return false;
+            var sources = RefundSources.ForValidation(order, original, claim);
+            if (!RefundSources.MatchCancelled(order, claim, sources)) return false;
+            foreach (var source in sources)
+                if (!covered.Add(source.OrderDetailId)) return false;
         }
-        return order.Status is "Expired" or "Cancelled" && order.Details.Count > 0
-            && order.Details.All(d => d.Status == "Cancelled") && refund.Amount == original.Amount
-            && refund.OperationKey == $"OrderLateRefund:{order.OrderId}:{original.PaymentId}"
-            && !await other.AnyAsync(ct);
+        if (!active.Any(p => p.PaymentId == refund.PaymentId)) return false;
+        if (refund.ReplacementOfRefundId is int predecessorId)
+        {
+            var predecessor = await db.Payments.AsNoTracking().SingleOrDefaultAsync(p => p.PaymentId == predecessorId, ct);
+            if (predecessor is null || predecessor.OrderId != order.OrderId || predecessor.Type != "Refund"
+                || predecessor.Method != "ZaloPay" || predecessor.Status != "Failed"
+                || predecessor.RefundOfPaymentId != original.PaymentId || predecessor.Amount != refund.Amount
+                || predecessor.RefundSourceSnapshot != refund.RefundSourceSnapshot
+                || predecessor.OrderDetailId != refund.OrderDetailId
+                || refund.OperationKey != $"OrderRefundReplacement:{predecessorId}"
+                || await db.RefundAttempts.AnyAsync(a => a.PaymentId == predecessorId && a.Status != "Failed", ct)) return false;
+        }
+        return true;
     }
 }

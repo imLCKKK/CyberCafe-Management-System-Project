@@ -1,4 +1,4 @@
-﻿using CyberManagement.Application.DTOs.Inventory;
+using CyberManagement.Application.DTOs.Inventory;
 using CyberManagement.Domain.Entities;
 using System;
 using System.Collections.Generic;
@@ -8,8 +8,12 @@ namespace CyberManagement.Application.Interfaces.Repositories
 {
     public interface IInventoryMovementRepository
     {
-        // Đọc tối đa 500 biến động mới nhất.
+        // Đọc tối đa 500 biến động mới nhất (có thể lọc theo điều kiện).
         Task<IReadOnlyList<InventoryMovementDto>> GetRecentAsync(
+            CancellationToken cancellationToken = default);
+
+        Task<IReadOnlyList<InventoryMovementDto>> GetRecentAsync(
+            InventoryMovementFilter? filter,
             CancellationToken cancellationToken = default);
 
         // Tìm kết quả của thao tác đã xử lý để chống gửi lặp.

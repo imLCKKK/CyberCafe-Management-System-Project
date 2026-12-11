@@ -6,8 +6,11 @@ Table dbo.AuditLogs {
   EmployeeId int [null]
   EntityId int [not null]
   EntityType nvarchar(50) [not null]
+  RequestFingerprint varchar(64) [null]
+  RequestKey nvarchar(100) [null]
+  ResponseJson nvarchar(max) [null]
   indexes {
-    (EmployeeId) [name: 'IX_AuditLogs_EmployeeId']
+    (EmployeeId, RequestKey) [name: 'IX_AuditLogs_EmployeeId_RequestKey', unique]
   }
 }
 Table dbo.Categories {
@@ -108,6 +111,8 @@ Table dbo.CustomerStatusHistory {
 }
 Table dbo.Employees {
   EmployeeId int [not null, pk, increment]
+  CreateRequestFingerprint varchar(64) [null]
+  CreateRequestKey nvarchar(100) [null]
   CreatedAt datetime2 [not null]
   FullName nvarchar(150) [not null]
   IsActive bit [not null]
@@ -115,7 +120,9 @@ Table dbo.Employees {
   Phone nvarchar(20) [null]
   RoleId int [not null]
   Username nvarchar(50) [not null]
+  Version rowversion [not null]
   indexes {
+    (CreateRequestKey) [name: 'IX_Employees_CreateRequestKey', unique]
     (RoleId) [name: 'IX_Employees_RoleId']
     (Username) [name: 'IX_Employees_Username', unique]
   }
@@ -244,8 +251,34 @@ Table dbo.Invoices {
     (PromotionId) [name: 'IX_Invoices_PromotionId']
   }
 }
+Table dbo.OrderCancellationRequestItems {
+  CancellationRequestItemId int [not null, pk, increment]
+  CancellationRequestId int [not null]
+  OrderDetailId int [not null]
+  indexes {
+    (CancellationRequestId, OrderDetailId) [name: 'IX_OrderCancellationRequestItems_CancellationRequestId_OrderDetailId', unique]
+    (OrderDetailId) [name: 'IX_OrderCancellationRequestItems_OrderDetailId']
+  }
+}
+Table dbo.OrderCancellationRequests {
+  CancellationRequestId int [not null, pk, increment]
+  ActorId int [not null]
+  ActorType nvarchar(10) [not null]
+  OrderId int [not null]
+  Reason nvarchar(250) [not null]
+  RequestedAtUtc datetimeoffset [not null]
+  ResolutionReason nvarchar(250) [null]
+  ResolvedAtUtc datetimeoffset [null]
+  ResolvedByEmployeeId int [null]
+  Status nvarchar(10) [not null, default: `Pending`]
+  indexes {
+    (OrderId, Status) [name: 'IX_OrderCancellationRequests_OrderId_Status']
+    (ResolvedByEmployeeId) [name: 'IX_OrderCancellationRequests_ResolvedByEmployeeId']
+  }
+}
 Table dbo.OrderDetails {
   OrderDetailId int [not null, pk, increment]
+  CancelReason nvarchar(250) [null]
   ConfirmedAtUtc datetime2 [null]
   ConfirmedByEmployeeId int [null]
   DiscountAmount decimal(18,0) [not null]
@@ -336,6 +369,7 @@ Table dbo.Payments {
   ProviderOccurredAt datetimeoffset [null]
   Reason nvarchar(250) [null]
   RefundOfPaymentId int [null]
+  ReplacementOfRefundId int [null]
   SessionChargeId int [null]
   Status nvarchar(10) [not null]
   Type nvarchar(10) [not null]
@@ -350,6 +384,7 @@ Table dbo.Payments {
     (OrderDetailId) [name: 'IX_Payments_OrderDetailId']
     (OrderId) [name: 'IX_Payments_OrderId']
     (RefundOfPaymentId, Status) [name: 'IX_Payments_RefundOfPaymentId_Status']
+    (ReplacementOfRefundId) [name: 'IX_Payments_ReplacementOfRefundId', unique]
     (SessionChargeId) [name: 'IX_Payments_SessionChargeId']
     (WalletTransactionId) [name: 'IX_Payments_WalletTransactionId', unique]
     (ZaloPayIntentId) [name: 'IX_Payments_ZaloPayIntentId', unique]
@@ -549,6 +584,7 @@ Table dbo.Tournaments {
   CreatedBy int [not null]
   EntryFee decimal(12,2) [not null]
   GameId int [not null]
+  PlanSnapshot nvarchar(max) [null]
   RegistrationEnd datetime2 [not null]
   RegistrationStart datetime2 [not null]
   StartTime datetime2 [not null]
@@ -666,6 +702,10 @@ Ref: dbo.Invoices.(CustomerId) > dbo.Customers.(CustomerId)
 Ref: dbo.Invoices.(EmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.Invoices.(GamingSessionId) > dbo.GamingSessions.(GamingSessionId)
 Ref: dbo.Invoices.(PromotionId) > dbo.Promotions.(PromotionId)
+Ref: dbo.OrderCancellationRequestItems.(CancellationRequestId) > dbo.OrderCancellationRequests.(CancellationRequestId)
+Ref: dbo.OrderCancellationRequestItems.(OrderDetailId) > dbo.OrderDetails.(OrderDetailId)
+Ref: dbo.OrderCancellationRequests.(ResolvedByEmployeeId) > dbo.Employees.(EmployeeId)
+Ref: dbo.OrderCancellationRequests.(OrderId) > dbo.Orders.(OrderId)
 Ref: dbo.OrderDetails.(ConfirmedByEmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.OrderDetails.(OrderId) > dbo.Orders.(OrderId)
 Ref: dbo.OrderDetails.(ProductId) > dbo.Products.(ProductId)
@@ -681,6 +721,7 @@ Ref: dbo.Payments.(InvoiceId) > dbo.Invoices.(InvoiceId)
 Ref: dbo.Payments.(OrderDetailId) > dbo.OrderDetails.(OrderDetailId)
 Ref: dbo.Payments.(OrderId) > dbo.Orders.(OrderId)
 Ref: dbo.Payments.(RefundOfPaymentId) > dbo.Payments.(PaymentId)
+Ref: dbo.Payments.(ReplacementOfRefundId) > dbo.Payments.(PaymentId)
 Ref: dbo.Payments.(SessionChargeId) > dbo.SessionCharges.(ChargeId)
 Ref: dbo.Payments.(WalletTransactionId) > dbo.WalletTransactions.(TransactionId)
 Ref: dbo.Payments.(ZaloPayIntentId) > dbo.ZaloPayIntents.(IntentId)

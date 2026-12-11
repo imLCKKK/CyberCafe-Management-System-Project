@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CyberManagement.API;
 using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.DTOs.Tournaments;
@@ -35,22 +36,23 @@ internal sealed class PreviewFixtureScorer : ITeamBalanceScorer
 
 internal static class TeamPreviewChecks
 {
-    public static async Task RunAsync(IServiceProvider services, HttpClient client, Dictionary<string,string> staff,
-        string customerToken, bool hasModel, string provider)
+    public static async Task<(Tournament Tournament, List<TournamentRegistration> Registrations)> SeedAsync(
+        ApplicationDbContext db, int? realtimeRound = null, GameRank? sharedRank = null)
     {
-        await using var scope = services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var admin = await db.Employees.SingleAsync(e => e.Username == "admin");
-        var t = new Tournament { Game = new Game { GameName = "VALORANT", TeamSize = 5, IsActive = true }, CreatedBy = admin.EmployeeId,
-            TournamentName = "Preview integration", Status = "RegistrationClosed", RegistrationStart = DateTime.UtcNow.AddDays(-1),
-            RegistrationEnd = DateTime.UtcNow, StartTime = DateTime.UtcNow.AddHours(1) };
-        var rank = new GameRank { Game = t.Game, RankName = "Declared", RankOrder = 1 };
+        var game = sharedRank?.Game ?? new Game { GameName = "VALORANT", TeamSize = 5, IsActive = true };
+        var t = new Tournament { Game = game, CreatedBy = admin.EmployeeId,
+            TournamentName = realtimeRound is int round ? $"LAN teams {round:00}" : "Preview integration",
+            Status = "RegistrationClosed", RegistrationStart = DateTime.UtcNow.AddDays(-1),
+            RegistrationEnd = DateTime.UtcNow, FullRefundBeforeUtc = DateTime.UtcNow, StartTime = DateTime.UtcNow.AddHours(1) };
+        var rank = sharedRank ?? new GameRank { Game = game, RankName = "Declared", RankOrder = 1 };
         var rows = new List<TournamentRegistration>();
         for (var i = 0; i < 10; i++)
         {
-            var riot = $"Preview{i}#VN";
+            var riot = $"Preview{realtimeRound:D2}{i}#VN";
+            var phone = realtimeRound is int fixture ? $"09878{fixture:00}{i:000}" : $"098780{i:0000}";
             var r = new TournamentRegistration { Tournament = t, Rank = rank, PreferredRole = "Flex", RiotId = riot, FeeCharged = 0,
-                Customer = new Customer { FullName = $"Preview {i}", Phone = $"098780{i:0000}" } };
+                Customer = new Customer { FullName = $"Preview {i}", Phone = phone } };
             var snapshotId = Guid.NewGuid();
             var time = DateTime.UtcNow.AddMinutes(-1);
             string Stamp(DateTime value) => value.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
@@ -63,6 +65,16 @@ internal static class TeamPreviewChecks
             db.Add(r); rows.Add(r);
         }
         await db.SaveChangesAsync();
+        return (t, rows);
+    }
+
+    public static async Task RunAsync(IServiceProvider services, HttpClient client, Dictionary<string,string> staff,
+        string customerToken, bool hasModel, string provider)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var (t, rows) = await SeedAsync(db);
+        var admin = await db.Employees.SingleAsync(e => e.EmployeeId == t.CreatedBy);
         var version = Convert.ToBase64String(t.Version);
         string Route() => $"/api/admin/tournaments/{t.TournamentId}/teams/preview";
         var checks = 0;
@@ -141,9 +153,119 @@ internal static class TeamPreviewChecks
         rows[0].FeeCharged = 0;
         rows[0].Status = "Registered"; rows[0].RiotId = "Changed#VN"; await db.SaveChangesAsync();
         await Post(balanced, 422, "STATS_UNAVAILABLE");
-        db.Teams.Add(new Team { TournamentId = t.TournamentId, TeamName = "Existing team" });
+        var legacy = new Team { TournamentId = t.TournamentId, TeamName = "Existing team" };
+        db.Teams.Add(legacy);
         await db.SaveChangesAsync();
-        await Post(balanced, 409, "TeamsAlreadyFormed");
+        var legacyView = await Post(balanced, 200);
+        Check(legacyView.GetProperty("planToken").ValueKind == JsonValueKind.Null
+            && legacyView.GetProperty("modelSource").ValueKind == JsonValueKind.Null
+            && legacyView.GetProperty("warnings")[0].GetString() == "LEGACY_PLAN_METADATA_UNAVAILABLE", "legacy team kept without fabricated metadata");
+        db.Remove(legacy);
+        rows[0].RiotId = "Preview0#VN"; rows[0].PreferredRole = "Flex";
+        await db.SaveChangesAsync();
+        var plan = await Post(hasModel ? strategy : balanced, 200);
+        var planToken = plan.GetProperty("planToken").GetGuid();
+        var selected = plan.GetProperty("teams").EnumerateArray().Select((team,i) => new ConfirmTeam($"Final {i + 1}",
+            team.GetProperty("members").EnumerateArray().Select(m => new ConfirmMember(m.GetProperty("registrationId").GetInt32(),
+                m.GetProperty("assignedRole").GetString())).Reverse().ToArray())).Reverse().ToArray();
+        var confirm = new ConfirmTeamsRequest(planToken, version, selected);
+        async Task<(int Status, JsonElement Body, bool Replay)> TeamsCall(HttpMethod method, string bearer, object? payload = null, string? key = null, string query = "")
+        {
+            using var req = new HttpRequestMessage(method, $"/api/admin/tournaments/{t.TournamentId}/teams{query}");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            if (key != null) req.Headers.Add("Idempotency-Key", key);
+            if (payload != null) req.Content = JsonContent.Create(payload);
+            using var response = await client.SendAsync(req);
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            return ((int)response.StatusCode, bytes.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(bytes),
+                response.Headers.Contains("Idempotency-Replayed"));
+        }
+        var key = Guid.NewGuid().ToString();
+        var denied = await TeamsCall(HttpMethod.Post, staff["Waiter"], confirm, key);
+        Check(denied.Status == 403, "confirmation requires team.assign");
+        var foreign = await TeamsCall(HttpMethod.Post, staff["Manager"], confirm, key);
+        Check(foreign.Status == 409 && foreign.Body.GetProperty("code").GetString() == "InvalidPlanToken", "token bound to staff");
+        rows[0].PreferredRole = "Controller"; await db.SaveChangesAsync();
+        var changed = await TeamsCall(HttpMethod.Post, staff["Admin"], confirm, key);
+        Check(changed.Status == 409 && changed.Body.GetProperty("code").GetString() == "TeamPlanInvalid", "confirm rechecks roster under lock");
+        rows[0].PreferredRole = "Flex"; await db.SaveChangesAsync();
+        var payload = JsonSerializer.SerializeToNode(confirm, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var member = payload["teams"]![0]!["members"]![0]!.AsObject();
+        var originalRole = selected[0].Members[0].AssignedRole!;
+        member["assignedRole"] = null;
+        var explicitNull = await TeamsCall(HttpMethod.Post, staff["Admin"], payload, key);
+        Check(explicitNull.Status == 400 && explicitNull.Body.GetProperty("code").GetString() == "ValidationError", "explicit null role is invalid");
+        member["assignedRole"] = "wrong";
+        var unknown = await TeamsCall(HttpMethod.Post, staff["Admin"], payload, key);
+        Check(unknown.Status == 400 && unknown.Body.GetProperty("code").GetString() == "ValidationError", "role outside enum is invalid");
+        member["assignedRole"] = TeamBalanceValidation.Roles.First(role => role != originalRole);
+        var mismatch = await TeamsCall(HttpMethod.Post, staff["Admin"], payload, key);
+        Check(mismatch.Status == 409 && mismatch.Body.GetProperty("code").GetString() == "TeamPlanMismatch", "valid role still bound to preview");
+        var untouched = await db.Tournaments.AsNoTracking().SingleAsync(x => x.TournamentId == t.TournamentId);
+        Check(!await db.Teams.AnyAsync(x => x.TournamentId == t.TournamentId)
+            && !await db.AuditLogs.AnyAsync(x => x.RequestKey == key)
+            && untouched.Version.SequenceEqual(t.Version) && untouched.Status == "RegistrationClosed"
+            && untouched.PlanSnapshot == null, "failed confirm leaves teams, receipt, version and snapshot unchanged");
+        var changedPayload = payload.DeepClone();
+        member.Remove("assignedRole");
+        var saved = provider == "SQL Server" ? await Task.WhenAll(
+            TeamsCall(HttpMethod.Post, staff["Admin"], payload, key), TeamsCall(HttpMethod.Post, staff["Admin"], payload, key))
+            : [await TeamsCall(HttpMethod.Post, staff["Admin"], payload, key), await TeamsCall(HttpMethod.Post, staff["Admin"], payload, key)];
+        Check(saved.Count(x => x.Status == 201) == 1 && saved.Count(x => x.Status == 200 && x.Replay) == 1
+            && JsonElement.DeepEquals(saved[0].Body, saved[1].Body), "one atomic confirmation and identical durable replay");
+        var savedRole = saved[0].Body.GetProperty("items").EnumerateArray().SelectMany(team => team.GetProperty("members").EnumerateArray())
+            .Single(m => m.GetProperty("registrationId").GetInt32() == selected[0].Members[0].RegistrationId);
+        Check(savedRole.GetProperty("assignedRole").GetString() == originalRole, "omitted role is saved from preview");
+        var durable = await TeamsCall(HttpMethod.Post, staff["Admin"], payload, key);
+        Check(durable.Replay && JsonElement.DeepEquals(durable.Body, saved[0].Body), "replay after token consumption");
+        var conflict = await TeamsCall(HttpMethod.Post, staff["Admin"], changedPayload, key);
+        Check(conflict.Status == 409 && conflict.Body.GetProperty("code").GetString() == "IdempotencyConflict", "same key rejects a new payload");
+        var locked = await TeamsCall(HttpMethod.Post, staff["Admin"], confirm, Guid.NewGuid().ToString());
+        Check(locked.Status == 409 && locked.Body.GetProperty("code").GetString() == "TeamsAlreadyFormed", "new key cannot overwrite teams");
+        var reread = await TeamsCall(HttpMethod.Get, staff["Manager"], query:"?page=2&pageSize=1");
+        Check(reread.Status == 200 && reread.Body.GetProperty("totalCount").GetInt32() == 2
+            && reread.Body.GetProperty("items")[0].GetProperty("name").GetString() == "Final 2", "second staff reads canonical saved teams with paging");
+        var readPlan = await Post(strategy, 200);
+        Check(readPlan.GetProperty("planToken").ValueKind == JsonValueKind.Null && readPlan.GetProperty("proposalId").GetString() == plan.GetProperty("proposalId").GetString()
+            && readPlan.GetProperty("teams")[0].GetProperty("teamName").GetString() == "Final 1", "stale preview returns saved plan, preserving A/B order and source");
+        var stored = await db.Tournaments.AsNoTracking().SingleAsync(x => x.TournamentId == t.TournamentId);
+        using var snapshot = JsonDocument.Parse(stored.PlanSnapshot!);
+        var source = snapshot.RootElement.GetProperty("sourceProposal");
+        Check(stored.Status == "TeamsAssigned" && source.GetProperty("input").GetProperty("participants").GetArrayLength() == 10
+            && source.GetProperty("proposal").GetProperty("modelVersion").GetString() == (hasModel ? "preview-test-only" : null)
+            && await db.TeamMembers.CountAsync(x => x.Team.TournamentId == t.TournamentId) == 10
+            && await db.AuditLogs.CountAsync(x => x.RequestKey == key) == 1, "SQL snapshot pins the ten inputs and source with one audit receipt");
+        async Task<(int Status, JsonElement Body)> Transition(string target, string expectedVersion, int? tournamentId = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/admin/tournaments/{tournamentId ?? t.TournamentId}/transitions")
+            {
+                Content = JsonContent.Create(new { toStatus = target, expectedVersion })
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", staff["Admin"]);
+            request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            using var response = await client.SendAsync(request);
+            return ((int)response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>());
+        }
+        var savedVersion = Convert.ToBase64String(stored.Version);
+        Check((await Transition("Completed", savedVersion)).Status == 409, "cannot complete before starting");
+        rows[0].Status = "Cancelled";
+        await db.SaveChangesAsync();
+        Check((await Transition("InProgress", savedVersion)).Status == 409, "cannot start with an ineligible team member");
+        rows[0].Status = "Registered";
+        await db.SaveChangesAsync();
+        var started = await Transition("InProgress", savedVersion);
+        Check(started.Status == 200 && started.Body.GetProperty("status").GetString() == "InProgress", "complete teams can start");
+        var completed = await Transition("Completed", started.Body.GetProperty("version").GetString()!);
+        Check(completed.Status == 200 && completed.Body.GetProperty("status").GetString() == "Completed", "in-progress tournament can complete");
+        Check((await Transition("RegistrationOpen", completed.Body.GetProperty("version").GetString()!)).Status == 409,
+            "completed tournament cannot reopen");
+        var expired = new Tournament { GameId = t.GameId, CreatedBy = admin.EmployeeId, TournamentName = "Expired draft",
+            Status = "Draft", RegistrationStart = DateTime.UtcNow.AddDays(-2),
+            RegistrationEnd = DateTime.UtcNow.AddDays(-1), StartTime = DateTime.UtcNow.AddHours(1) };
+        db.Tournaments.Add(expired);
+        await db.SaveChangesAsync();
+        Check((await Transition("RegistrationOpen", Convert.ToBase64String(expired.Version), expired.TournamentId)).Status == 409,
+            "expired draft cannot open registration");
         Console.WriteLine($"{checks} preview checks passed ({provider}, generated roster, ML fixture enabled: {hasModel}).");
     }
 }

@@ -10,6 +10,7 @@ namespace CyberManagement.API.Controller;
 [ApiController]
 [Route("api/client/vouchers")]
 [Authorize(Roles = "Customer")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ClientVouchersController(IVoucherService vouchers) : ControllerBase
 {
     // Chỉ tính thử; customerId luôn lấy từ danh tính đăng nhập.

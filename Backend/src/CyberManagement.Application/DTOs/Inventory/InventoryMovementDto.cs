@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -13,5 +13,10 @@ namespace CyberManagement.Application.DTOs.Inventory
         string Reason,
         int? OrderItemId,
         int? EmployeeId,
-        DateTimeOffset RecordedAt);
+        DateTimeOffset RecordedAt,
+        int? OrderId = null,
+        int StockBefore = 0,
+        string ReferenceType = "",
+        string? ProductName = null,
+        string? EmployeeName = null);
 }

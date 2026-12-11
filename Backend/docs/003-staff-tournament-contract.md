@@ -12,13 +12,95 @@
 
 **SCRUM-25 / S2-P-2:** API danh sách đăng ký trả snapshot OP.GG đã lưu trong SQL. Khách và quản trị refresh qua API đăng ký với quyền tương ứng. Xem [contract nguồn, thời điểm, hash và cách kiểm tra](../integrations/opgg/README.md#scrum-25--thống-kê-theo-đăng-ký).
 
+**SCRUM-40:** Hai route POST/GET đội quản trị dùng version của giải và lưu snapshot
+một lần trong `Tournaments.PlanSnapshot` theo migration `20261203090000_ConfirmTournamentTeams`.
+POST kiểm tra nhân viên có quyền, token, roster, nguồn và vai trò. Bỏ trường
+`assignedRole` thì giữ vai trò từ đề xuất. Gửi `null` hoặc vai trò ngoài danh sách
+trả 400. Vai trò hợp lệ nhưng khác đề xuất trả 409. Đổi tên hoặc
+đổi thứ tự mảng được chấp nhận. Biên nhận gửi lại và đội được ghi cùng transaction.
+GET phân trang theo thứ tự nhóm A/B của đề xuất gốc. Preview giải đã chốt trả bản lưu.
+Các route chỉnh tay, xóa đội và đội của khách thuộc phạm vi lifecycle của S3-D-1.
+
+**S3-D-1, triển khai một phần:** API hỗ trợ chuyển `TeamsAssigned` → `InProgress`
+sau khi kiểm tra toàn bộ đăng ký `Registered` nằm đúng một lần trong ít nhất hai đội
+đủ người, và `InProgress` → `Completed`. Staff có thể bắt đầu sớm; không mở
+đăng ký bản nháp sau hạn. Hai chuyển trạng thái dùng version và idempotency như
+chuyển trạng thái hiện có.
+
+Khách có thể gọi `POST /api/client/registrations/{registrationId}/cancel` với
+`expectedVersion`, `reason` và `Idempotency-Key`. Chỉ đăng ký của chính khách
+trong giải `RegistrationOpen` chưa chia đội được hủy; không được đăng ký lại.
+Server lưu phiên bản đăng ký, lý do và số hoàn; phí mặc định hoàn 100% trước
+`fullRefundBeforeUtc`, sau đó 0%. Mốc mặc định khởi tạo theo hạn đăng ký; khi
+chưa có đăng ký, sửa giải cập nhật mốc theo hạn mới. Migration backfill theo hạn
+đang lưu. Lịch sử phí thiếu hoặc
+không khớp ledger bị chặn để đối soát. Biên nhận và hoàn ví cùng transaction;
+retry cùng key/payload trả kết quả gốc. Danh sách client vẫn hiển thị đăng ký
+đã hủy của chính khách. Chưa triển khai hủy giải, hủy bởi nhân viên hoặc cấu hình
+chính sách hoàn tùy biến; các phần đó vẫn thuộc mục tiêu bên dưới.
+
 **Cập nhật triển khai S2-D-2 (15/11/2026):** Đăng ký có phí qua Wallet đã được nối vào API và UI. Khi có phiên hợp lệ, server quyết toán phí phiên trước rồi trừ phí giải, lưu snapshot phí và liên kết ledger trong cùng transaction; thiếu tiền hoặc dữ liệu phiên không đủ để đối soát trả lỗi và rollback. Phí 0 không tạo ledger. Team, hủy đăng ký/hoàn phí, export và lưu snapshot OP.GG vẫn ngoài phạm vi triển khai này.
 
 Các endpoint giải đấu phía nhân viên kiểm tra `IsActive` từ DB; các thao tác ghi kiểm tra trong transaction. Tạo giải yêu cầu `Idempotency-Key`, lưu fingerprint theo nhân viên và replay 200 với header `Idempotency-Replayed`; sửa giải yêu cầu `expectedVersion` từ DTO và trả 409 khi version cũ. Chuyển trạng thái yêu cầu cả key và `expectedVersion`: cùng nhân viên, giải, key và nội dung replay kết quả ban đầu kèm header `Idempotency-Replayed: true`, kể cả khi giải đã chuyển tiếp; key cũ với nội dung khác hoặc key mới với version cũ trả 409. UI đọc lại trạng thái hiện tại sau mỗi thành công, không coi response replay là trạng thái mới nhất. Dữ liệu retry lưu bền vững ở bảng `TournamentTransitions`; rollback migration bị chặn khi đã có biên nhận. Đăng ký có phí yêu cầu `expectedVersion` từ giải đang hiển thị; đăng ký miễn phí có thể bỏ qua trường này, nhưng nếu gửi thì cũng kiểm tra version. Đăng ký trùng trả 409, không thu lại. Event ví và đăng ký phát sau commit.
 
 Migration `AddTournamentWalletSettlement` thêm `FeeCharged`, `ChargeTransactionId` và `GamingSession.PricePerHourSnapshot` nullable; hàng lịch sử giữ null, không tự suy giá cũ. Writer dùng `OperationKey` duy nhất `TournamentFee:{registrationId}`. Điểm quyết toán trước debit cần phiên Active có snapshot giá hợp lệ; các phiên lịch sử thiếu snapshot hoặc trạng thái không nhất quán bị chặn để đối soát. Đây không phải triển khai mở/đóng phiên hay worker hết tiền của S2-P-1: module phiên phải lưu snapshot lúc mở và dùng cùng khóa/transaction; các hành vi worker, restart và hóa đơn kết thúc chưa được xác minh bởi thay đổi này.
 
-**Trạng thái:** bản hợp đồng cập nhật theo review Trưởng nhóm, chưa phải API đang chạy. Các phương án ở Phụ lục A là lựa chọn thiết kế để triển khai; xác nhận liên module của Minh/Phúc và duyệt cuối của Trưởng nhóm được ghi riêng, không suy diễn từ việc cập nhật tài liệu.
+**Trạng thái baseline hợp đồng:** các phương án ở Phụ lục A là lựa chọn thiết kế;
+xác nhận liên module của Minh/Phúc và duyệt cuối của Trưởng nhóm được ghi riêng,
+không suy diễn từ việc cập nhật tài liệu.
+
+**Cập nhật kiểm thử worktree (05/12/2026):** API tạo giải khởi tạo mốc hoàn đầy
+đủ theo hạn đăng ký; API hủy đăng ký lưu biên nhận/hoàn ví nguyên tử và replay
+cùng key trả kết quả đã lưu. SQL Server fixture đạt 347 kiểm tra giải/đăng ký/
+hủy; fixture đề xuất/xác nhận đội đạt 56 kiểm tra, gồm lưu model version và
+input snapshot. Ma trận nhân viên/auth đạt 494 kiểm tra; khách hàng cross-account
+đạt 331 kiểm tra. Đây là kiểm tra fixture trên một máy: chưa xác minh model/dataset
+triển khai thật hoặc đồng bộ trên hai máy LAN. Hủy toàn giải và hủy đăng ký bởi
+nhân viên vẫn chưa được triển khai; refund sau cutoff hiện là 0% theo policy đang
+ghi trong contract. Đây chưa phải nghiệm thu cuối của Trưởng nhóm.
+
+**Cập nhật triển khai SCRUM-17 (17/11/2026):** Route nhân viên hiện hành là
+`/api/employees` (bảng thiết kế mục 3 vẫn giữ route đích).
+GET/list/create/update trả `version` Base64 của `Employees.Version` (SQL rowversion).
+PUT `/api/employees/{id}` yêu cầu `expectedVersion` Base64 8 byte: thiếu/sai định dạng
+trả 400; không còn khớp hoặc đua ghi tại SQL trả 409 ProblemDetails `VersionConflict`.
+Xung đột không đổi Employee và không thêm audit. Đọc lại để chỉnh sửa trên dữ liệu mới,
+không tự retry payload cũ bằng token mới. Migration `AddEmployeeRowVersion` thêm cột,
+không reset dữ liệu. Khóa/mở khóa/đổi mật khẩu cũng làm token thay đổi tại SQL;
+yêu cầu token từ client cho các POST này chưa thuộc đợt sửa PUT này.
+
+Tạo nhân viên hiện nhận `password` (tên trường khác `initialPassword` trong thiết kế),
+được kiểm tra chung policy với đổi mật khẩu ở Application service: 12–72 ký tự,
+ít nhất một chữ và một số. Đổi mật khẩu yêu cầu `currentPassword` đúng,
+`newPassword` khác mật khẩu cũ và `confirmNewPassword` khớp chính xác.
+Mật khẩu không được trim; xác nhận phân biệt hoa/thường. Vi phạm trả 400,
+không thay Employee/hash/version hoặc thêm audit. Không đổi policy seed/đăng nhập/khách hàng.
+
+GET list/detail `/api/employees` dùng `employee.view`; tạo/sửa/khóa/mở khóa dùng
+`employee.manage`. Theo catalog hiện tại, Manager chỉ đọc; form quản lý chỉ dành cho
+principal có `employee.manage` và catalog role hiện hành vẫn yêu cầu `role.manage`.
+`POST /api/auth/change-password` đã được triển khai cho Admin, Manager, Cashier,
+Waiter, Technician đang hoạt động, không cần quyền quản lý nhân viên. Actor và đối tượng
+đều lấy từ JWT; token khách không được dùng kể cả ID trùng nhân viên.
+Alias cũ `POST /api/employees/{id}/change-password` chỉ cho ID chính chủ; Admin
+cũng không thể đổi mật khẩu người khác qua alias. Sai mật khẩu hiện tại trả 400;
+khác chủ thể/không còn hoạt động trả 403, không thay dữ liệu/audit. Thành công trả 204
+và audit `PasswordChanged` có actor bằng đối tượng. JWT hiện tại không bị thu hồi.
+Reset mật khẩu quản trị và đổi mật khẩu khách trong bảng thiết kế bên dưới không thuộc
+đợt sửa này; không suy ra đã triển khai từ alias đổi mật khẩu chính chủ.
+
+**Cập nhật triển khai S2-D-1 (18/11/2026):** tạo nhân viên và mọi thao tác ghi
+nhân viên/đổi mật khẩu còn lại nhận `Idempotency-Key`; kết quả PUT, khóa/mở khóa và 204
+đổi mật khẩu được lưu cùng transaction với Employee/Audit. Replay được trả trước kiểm tra
+`expectedVersion` hoặc mật khẩu hiện tại, có header `Idempotency-Replayed: true`; dùng
+cùng key với thao tác/payload khác trả 409. Biên nhận lưu trong dòng audit của chính thao tác trong bảng `AuditLogs`, theo khóa phân biệt của actor; không tăng số bảng đích.
+
+**Sửa cạnh tranh SCRUM-17 (19/11/2026):** PUT kiểm tra lại biên nhận dưới khóa
+idempotency trong transaction trước khi kết luận `VersionConflict`, kể cả khi cả hai
+request ban đầu chưa thấy biên nhận. Thao tác bảo vệ Admin cuối lấy khóa
+`EmployeeAdminInvariant` trước khóa/đọc biên nhận, không giữ khóa đọc Serializable
+trong khi chờ invariant. Replay khóa chỉ trả kết quả gốc, không gửi lại `AccountLocked`
+hay loại kết nối đã mở lại khỏi nhóm realtime.
 
 **Quyết định bổ sung ngày 10/11/2026:** Trưởng nhóm chọn baseline/fallback `rank-snake-v1` theo [SCRUM-9, mục 5](https://github.com/imLCKKK/CyberCafe-Management-System-Project/blob/1b2ceb9b34cf91b81c61d5dc5c30b5918487527b/docs/contracts/ml-team-balancing-pipeline.md#L146-L153), thay cách xếp theo SkillScore tổng hợp trong v0.5 đã merge ở PR #18. Giữ yêu cầu ML; không chờ xác nhận riêng của Minh/Phúc để chốt phương án này. Bản bổ sung vẫn do Trưởng nhóm duyệt cuối.
 

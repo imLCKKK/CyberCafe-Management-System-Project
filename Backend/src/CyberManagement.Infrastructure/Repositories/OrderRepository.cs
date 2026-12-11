@@ -29,8 +29,7 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
                 || error is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 or 1205 } })
                 throw new BusinessRuleException("ConcurrencyConflict: dữ liệu đã thay đổi, đọc lại đơn và retry cùng khóa.");
             throw;
-        }
-    }
+        }    }
 
     public async Task AuthorizeAsync(OrderActor actor, string? permission, CancellationToken ct)
     {
@@ -128,6 +127,22 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
         return order;
     }
 
+    // Đọc dòng món dưới khoá mà không gắn entity vào change tracker để ghi.
+    // Thao tác chỉ ghi thêm bản ghi khác (ví dụ yêu cầu hủy) không được UPDATE đơn.
+    public async Task<OrderLineSnapshot?> LockLinesAsync(int orderId, CancellationToken ct)
+    {
+        var snapshot = await db.Orders.FromSqlInterpolated(
+            $"SELECT * FROM [Orders] WITH (UPDLOCK, HOLDLOCK) WHERE [OrderId] = {orderId}")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (snapshot is null) return null;
+        var details = await db.OrderDetails.FromSqlInterpolated(
+            $"SELECT * FROM [OrderDetails] WITH (UPDLOCK, HOLDLOCK) WHERE [OrderId] = {orderId}")
+            .AsNoTracking().ToListAsync(ct);
+        return new OrderLineSnapshot(snapshot.OrderId, snapshot.CustomerId, snapshot.Status, snapshot.Version,
+            details.Select(row => new OrderLineSnapshotItem(row.OrderDetailId, row.ProductId, row.Quantity,
+                row.UnitPrice, row.DiscountAmount, row.Status)).ToArray());
+    }
+
     public Task<OrderOperation?> FindOperationAsync(OrderActor actor, string route, string key, CancellationToken ct) =>
         db.Set<OrderOperation>().AsNoTracking().SingleOrDefaultAsync(x => x.ActorType == actor.Type
             && x.ActorId == actor.Id && x.Route == route && x.Key == key, ct);
@@ -166,6 +181,7 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
     {
         var order = await db.Orders.AsNoTracking().Include(x => x.Details).SingleAsync(x => x.OrderId == orderId, ct);
         var payments = await PaymentsAsync(orderId, ct);
+        var cancellationRequests = await CancellationRequestsAsync(orderId, ct);
         var subtotal = order.Details.Sum(x => x.UnitPrice * x.Quantity);
         var cancelled = order.Details.Where(x => x.Status == "Cancelled" || order.Status is "Cancelled" or "Expired")
             .Sum(x => x.UnitPrice * x.Quantity - x.DiscountAmount);
@@ -191,12 +207,12 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
             voucher = new(promotionId, order.VoucherCodeSnapshot, order.VoucherDiscountTypeSnapshot!,
                 order.VoucherDiscountValueSnapshot!.Value, order.DiscountAmount);
         }
-        return new(orderId, order.CustomerId, order.GamingSessionId, order.EmployeeId,
+        var result = new OrderDto(orderId, order.CustomerId, order.GamingSessionId, order.EmployeeId,
             DateTime.SpecifyKind(order.OrderTime, DateTimeKind.Utc), order.Status, Convert.ToBase64String(order.Version),
             subtotal, order.DiscountAmount, order.TotalAmount, cancelled, payable, voucher,
             order.Details.OrderBy(x => x.LineNumber).ThenBy(x => x.OrderDetailId).Select(x => new OrderItemDto(
                 x.OrderDetailId, x.ProductId, x.ProductNameSnapshot, x.Quantity, x.UnitPrice, x.DiscountAmount,
-                x.UnitPrice * x.Quantity - x.DiscountAmount, x.Status, null)).ToArray(),
+                x.UnitPrice * x.Quantity - x.DiscountAmount, x.Status, x.CancelReason)).ToArray(),
             new(order.PaymentMethod, status, collected, refunded, pending, unresolved, outstanding,
                 payments.SingleOrDefault(x => x.Type == "Payment")?.PaymentId,
                 order.Status == "AwaitingPayment" && order.ReservedUntilUtc > clock.GetUtcNow()
@@ -204,7 +220,15 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
                 order.ReservedUntilUtc,
                 intent?.RequiresReconciliation == true || waitingGateway && (intent is null || intent.PaymentUrl is null
                     || order.ReservedUntilUtc <= clock.GetUtcNow())
-                    || unresolved > 0));
+                    || unresolved > 0))
+        {
+            CancellationRequests = cancellationRequests.Select(request => new OrderCancellationDto(
+                request.CancellationRequestId, request.OrderId,
+                request.Items.Select(item => item.OrderDetailId).Order().ToArray(),
+                request.Status, request.Reason, request.ResolutionReason,
+                request.RequestedAtUtc, request.ResolvedAtUtc)).ToArray(),
+        };
+        return result;
     }
 
     public Task<Payment> LockZaloPayPaymentAsync(int orderId, CancellationToken ct) => db.Payments.FromSqlInterpolated(
@@ -268,6 +292,72 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
 
     public void AddAudit(AuditLog audit) => db.AuditLogs.Add(audit);
 
+    public async Task<IReadOnlyList<OrderCancellationRequest>> CancellationRequestsAsync(int orderId, CancellationToken ct) =>
+        await db.Set<OrderCancellationRequest>().AsNoTracking().Include(x => x.Items)
+            .Where(x => x.OrderId == orderId)
+            .OrderByDescending(x => x.RequestedAtUtc).ThenByDescending(x => x.CancellationRequestId)
+            .ToListAsync(ct);
+
+    public async Task<OrderCancellationRequest?> LockCancellationRequestAsync(int orderId, int requestId, CancellationToken ct)
+    {
+        var snapshot = await db.Set<OrderCancellationRequest>().FromSqlInterpolated(
+                $"SELECT * FROM [OrderCancellationRequests] WITH (UPDLOCK, HOLDLOCK) WHERE [CancellationRequestId] = {requestId}")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (snapshot is null || snapshot.OrderId != orderId) return null;
+        var request = db.Set<OrderCancellationRequest>().Local.SingleOrDefault(x => x.CancellationRequestId == requestId);
+        if (request is null) { request = snapshot; db.Attach(request); }
+        else
+        {
+            db.Entry(request).CurrentValues.SetValues(snapshot);
+            db.Entry(request).OriginalValues.SetValues(snapshot);
+        }
+        await db.Entry(request).Collection(x => x.Items).LoadAsync(ct);
+        return request;
+    }
+
+    public async Task<IReadOnlyList<OrderCancellationRequest>> PendingCancellationRequestsAsync(int orderId, CancellationToken ct) =>
+        await db.Set<OrderCancellationRequest>().AsNoTracking().Include(x => x.Items)
+            .Where(x => x.OrderId == orderId && x.Status == "Pending")
+            .OrderBy(x => x.CancellationRequestId).ToListAsync(ct);
+
+    public void AddCancellationRequest(OrderCancellationRequest request) => db.Set<OrderCancellationRequest>().Add(request);
+
+    public async Task<IReadOnlyList<Payment>> RefundsAsync(int orderId, CancellationToken ct) =>
+        await db.Payments.AsNoTracking().Where(x => x.OrderId == orderId && x.Type == "Refund")
+            .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.PaymentId).ToListAsync(ct);
+
+    public async Task<Payment?> LockRefundAsync(int orderId, int refundId, CancellationToken ct)
+    {
+        var snapshot = await db.Payments.FromSqlInterpolated(
+                $"SELECT * FROM [Payments] WITH (UPDLOCK, HOLDLOCK) WHERE [PaymentId] = {refundId}")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (snapshot is null || snapshot.OrderId != orderId || snapshot.Type != "Refund") return null;
+        var refund = db.Payments.Local.SingleOrDefault(x => x.PaymentId == refundId);
+        if (refund is null) { refund = snapshot; db.Attach(refund); }
+        else
+        {
+            db.Entry(refund).CurrentValues.SetValues(snapshot);
+            db.Entry(refund).OriginalValues.SetValues(snapshot);
+        }
+        return refund;
+    }
+
+    public async Task<IReadOnlyList<RefundAttempt>> RefundAttemptsAsync(int paymentId, CancellationToken ct) =>
+        await db.Set<RefundAttempt>().AsNoTracking().Where(x => x.PaymentId == paymentId)
+            .OrderBy(x => x.RefundAttemptId).ToListAsync(ct);
+
+    // Khoản hoàn đã duyệt mà worker chưa gửi; chỉ claim khi không còn attempt đang chạy.
+    public async Task<IReadOnlyList<int>> ApprovedRefundWorkAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        return await db.Payments.AsNoTracking().Where(refund => refund.Type == "Refund"
+                && refund.Method == "ZaloPay" && refund.Status == "Pending"
+                && refund.ApprovedByEmployeeId != null && refund.ApprovedAtUtc != null
+                && !db.Set<RefundAttempt>().Any(attempt => attempt.PaymentId == refund.PaymentId
+                    && (attempt.Status == "Submitted" || attempt.Status == "Processing")))
+            .OrderBy(refund => refund.PaymentId).Select(refund => refund.PaymentId).ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<Payment>> PaymentsAsync(int orderId, CancellationToken ct) =>
         await db.Payments.AsNoTracking().Where(x => x.OrderId == orderId).ToListAsync(ct);
     public async Task<IReadOnlyList<WalletTransaction>> LedgersAsync(int orderId, CancellationToken ct)
@@ -281,5 +371,6 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
     public void Add(Order order) => db.Orders.Add(order);
     public void AddPayment(Payment payment) => db.Payments.Add(payment);
     public void AddOperation(OrderOperation operation) => db.Set<OrderOperation>().Add(operation);
+    public void AddStatusHistory(OrderStatusHistory history) => db.OrderStatusHistories.Add(history);
     public async Task SaveAsync(CancellationToken ct) => await db.SaveChangesAsync(ct);
 }

@@ -48,6 +48,8 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
             if (refund.RefundOfPaymentId != original.PaymentId || original.Status != "Succeeded"
                 || intent is not { Status: "Succeeded", Purpose: "Order", VerifiedAtUtc: not null }
                 || intent.ProviderAppId != gateway.AppId || intent.CustomerId != customerId || intent.OrderId != oid
+                || intent.AppliedAtUtc is null || intent.PaymentId != original.PaymentId
+                || intent.FailureReason == "CallbackReceiptMismatch"
                 || intent.ProviderTransactionId != original.GatewayTransactionId || string.IsNullOrEmpty(original.GatewayTransactionId)
                 || intent.ProviderAmountVnd != original.Amount || intent.ExpectedAmountVnd != original.Amount
                 || intent.MerchantTransactionId != original.MerchantTransactionId) return null;

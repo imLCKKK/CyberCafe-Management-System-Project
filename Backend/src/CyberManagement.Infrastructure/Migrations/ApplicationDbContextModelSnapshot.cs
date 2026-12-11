@@ -49,9 +49,24 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("RequestFingerprint")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("RequestKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ResponseJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.HasKey("LogId");
 
-                    b.HasIndex("EmployeeId");
+                    b.HasIndex("EmployeeId", "RequestKey")
+                        .IsUnique()
+                        .HasFilter("[RequestKey] IS NOT NULL");
 
                     b.ToTable("AuditLogs", (string)null);
                 });
@@ -381,6 +396,16 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("EmployeeId"));
 
+                    b.Property<string>("CreateRequestFingerprint")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("CreateRequestKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -409,7 +434,17 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.HasKey("EmployeeId");
+
+                    b.HasIndex("CreateRequestKey")
+                        .IsUnique()
+                        .HasFilter("[CreateRequestKey] IS NOT NULL");
 
                     b.HasIndex("RoleId");
 
@@ -934,6 +969,94 @@ namespace CyberManagement.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CyberManagement.Domain.Entities.OrderCancellationRequest", b =>
+                {
+                    b.Property<int>("CancellationRequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CancellationRequestId"));
+
+                    b.Property<int>("ActorId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ActorType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<DateTimeOffset>("RequestedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ResolutionReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<DateTimeOffset?>("ResolvedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("ResolvedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasDefaultValue("Pending");
+
+                    b.HasKey("CancellationRequestId");
+
+                    b.HasIndex("ResolvedByEmployeeId");
+
+                    b.HasIndex("OrderId", "Status")
+                        .HasFilter("[Status] = 'Pending'");
+
+                    b.ToTable("OrderCancellationRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderCancellationRequests_Actor", "[ActorType] IN ('Staff','Customer') AND [ActorId] > 0");
+
+                            t.HasCheckConstraint("CK_OrderCancellationRequests_Reason", "LEN(LTRIM(RTRIM([Reason]))) > 0");
+
+                            t.HasCheckConstraint("CK_OrderCancellationRequests_Status", "[Status] IN ('Pending','Approved','Rejected')");
+                        });
+                });
+
+            modelBuilder.Entity("CyberManagement.Domain.Entities.OrderCancellationRequestItem", b =>
+                {
+                    b.Property<int>("CancellationRequestItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CancellationRequestItemId"));
+
+                    b.Property<int>("CancellationRequestId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("OrderDetailId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CancellationRequestItemId");
+
+                    b.HasIndex("OrderDetailId");
+
+                    b.HasIndex("CancellationRequestId", "OrderDetailId")
+                        .IsUnique();
+
+                    b.ToTable("OrderCancellationRequestItems", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderCancellationRequestItems_Values", "[OrderDetailId] > 0");
+                        });
+                });
+
             modelBuilder.Entity("CyberManagement.Domain.Entities.OrderDetail", b =>
                 {
                     b.Property<int>("OrderDetailId")
@@ -941,6 +1064,10 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("OrderDetailId"));
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
 
                     b.Property<DateTime?>("ConfirmedAtUtc")
                         .HasColumnType("datetime2");
@@ -1173,6 +1300,12 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Property<int?>("RefundOfPaymentId")
                         .HasColumnType("int");
 
+                    b.Property<string>("RefundSourceSnapshot")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("ReplacementOfRefundId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("SessionChargeId")
                         .HasColumnType("int");
 
@@ -1205,6 +1338,10 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.HasIndex("OrderId");
 
+                    b.HasIndex("ReplacementOfRefundId")
+                        .IsUnique()
+                        .HasFilter("[ReplacementOfRefundId] IS NOT NULL");
+
                     b.HasIndex("SessionChargeId");
 
                     b.HasIndex("WalletTransactionId")
@@ -1228,6 +1365,8 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.ToTable("Payments", null, t =>
                         {
                             t.HasCheckConstraint("CK_Payments_Method", "([Method] <> 'Wallet' OR [Status] <> 'Succeeded' OR [WalletTransactionId] IS NOT NULL) AND ([Method] <> 'ZaloPay' OR [Type] <> 'Payment' OR ([MerchantTransactionId] IS NOT NULL AND LEN(LTRIM(RTRIM([MerchantTransactionId]))) > 0 AND ([Status] <> 'Succeeded' OR ([GatewayTransactionId] IS NOT NULL AND LEN(LTRIM(RTRIM([GatewayTransactionId]))) > 0))))");
+
+                            t.HasCheckConstraint("CK_Payments_Replacement", "[ReplacementOfRefundId] IS NULL OR ([Type] = 'Refund' AND [Method] = 'ZaloPay' AND [ReplacementOfRefundId] <> [PaymentId])");
 
                             t.HasCheckConstraint("CK_Payments_Source", "([OrderId] IS NOT NULL AND [SessionChargeId] IS NULL) OR ([OrderId] IS NULL AND [SessionChargeId] IS NOT NULL)");
 
@@ -1356,6 +1495,12 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.Property<int?>("TotalUsageLimit")
                         .HasColumnType("int");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.HasKey("PromotionId");
 
@@ -1776,8 +1921,14 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("decimal(12,2)");
 
+                    b.Property<DateTime>("FullRefundBeforeUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("GameId")
                         .HasColumnType("int");
+
+                    b.Property<string>("PlanSnapshot")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("RegistrationEnd")
                         .HasColumnType("datetime2");
@@ -1823,6 +1974,13 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RegistrationId"));
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("ChargeTransactionId")
                         .HasColumnType("int");
 
@@ -1830,6 +1988,10 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.Property<decimal?>("FeeCharged")
+                        .HasPrecision(18)
+                        .HasColumnType("decimal(18,0)");
+
+                    b.Property<decimal?>("FeeRefunded")
                         .HasPrecision(18)
                         .HasColumnType("decimal(18,0)");
 
@@ -1861,6 +2023,12 @@ namespace CyberManagement.Infrastructure.Migrations
 
                     b.Property<int>("TournamentId")
                         .HasColumnType("int");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<decimal>("WinRate")
                         .HasPrecision(5, 2)
@@ -2453,6 +2621,43 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Navigation("GamingSession");
                 });
 
+            modelBuilder.Entity("CyberManagement.Domain.Entities.OrderCancellationRequest", b =>
+                {
+                    b.HasOne("CyberManagement.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("CyberManagement.Domain.Entities.Employee", "ResolvedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("ResolvedByEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Order");
+
+                    b.Navigation("ResolvedByEmployee");
+                });
+
+            modelBuilder.Entity("CyberManagement.Domain.Entities.OrderCancellationRequestItem", b =>
+                {
+                    b.HasOne("CyberManagement.Domain.Entities.OrderCancellationRequest", "CancellationRequest")
+                        .WithMany("Items")
+                        .HasForeignKey("CancellationRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CyberManagement.Domain.Entities.OrderDetail", "OrderDetail")
+                        .WithMany()
+                        .HasForeignKey("OrderDetailId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("CancellationRequest");
+
+                    b.Navigation("OrderDetail");
+                });
+
             modelBuilder.Entity("CyberManagement.Domain.Entities.OrderDetail", b =>
                 {
                     b.HasOne("CyberManagement.Domain.Entities.Employee", null)
@@ -2538,6 +2743,11 @@ namespace CyberManagement.Infrastructure.Migrations
                         .HasForeignKey("RefundOfPaymentId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("CyberManagement.Domain.Entities.Payment", "ReplacementOfRefund")
+                        .WithMany()
+                        .HasForeignKey("ReplacementOfRefundId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("CyberManagement.Domain.Entities.SessionCharge", "SessionCharge")
                         .WithMany()
                         .HasForeignKey("SessionChargeId")
@@ -2560,6 +2770,8 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Navigation("OrderDetail");
 
                     b.Navigation("RefundOfPayment");
+
+                    b.Navigation("ReplacementOfRefund");
 
                     b.Navigation("SessionCharge");
 
@@ -2933,6 +3145,11 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Navigation("Details");
 
                     b.Navigation("StatusHistory");
+                });
+
+            modelBuilder.Entity("CyberManagement.Domain.Entities.OrderCancellationRequest", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("CyberManagement.Domain.Entities.Permission", b =>

@@ -74,7 +74,7 @@ internal static class RevenueAccounting
 
         foreach (var wallet in data.WalletTransactions)
         {
-            if (wallet.Type is "TopUp" or "TournamentFee") continue;
+            if (wallet.Type is "TopUp" or "TournamentFee" or "TournamentRefund") continue;
             var source = WalletSource(wallet);
             var linked = mirrors[wallet.TransactionId].ToArray();
             var mirror = linked.Length == 1 ? linked[0] : null;

@@ -9,7 +9,8 @@ namespace CyberManagement.API.Controller;
 
 [ApiController]
 [Route("api")]
-public sealed class OrdersController(OrderService orders) : ControllerBase
+public sealed class OrdersController(OrderService orders, OrderCancellations cancellations,
+    OrderRefundManagement refunds) : ControllerBase
 {
     [HttpPost("client/orders")]
     [Authorize(Roles = "Customer")]
@@ -55,6 +56,51 @@ public sealed class OrdersController(OrderService orders) : ControllerBase
     [Authorize(Policy = "permission:payment.create")]
     public async Task<IActionResult> Collect(int orderId, CashCollectionRequest request, CancellationToken ct) =>
         Result(await orders.CollectCashAsync(Staff(), orderId, request, Key(), ct));
+
+    [HttpPost("client/orders/{orderId:int}/cancellation-requests")]
+    [Authorize(Roles = "Customer")]
+    public async Task<IActionResult> RequestCancellation(int orderId, CancellationRequest request, CancellationToken ct)
+    {
+        var result = await cancellations.RequestAsync(Customer(), orderId, request, Key(), ct);
+        return Created($"/api/client/orders/{orderId}/cancellation-requests/{result.Cancellation.Id}", result.Cancellation);
+    }
+
+    [HttpPost("admin/orders/{orderId:int}/cancellations")]
+    [Authorize(Policy = "permission:order.cancel")]
+    public async Task<IActionResult> Cancel(int orderId, CancelOrderRequest request, CancellationToken ct) =>
+        Result(await cancellations.CancelAsync(Staff(), orderId, request, Key(), ct));
+
+    [HttpPost("admin/orders/{orderId:int}/cancellation-requests/{requestId:int}/reject")]
+    [Authorize(Policy = "permission:order.cancel")]
+    public async Task<IActionResult> RejectCancellation(int orderId, int requestId,
+        RejectCancellationRequest request, CancellationToken ct) =>
+        Result(await cancellations.RejectAsync(Staff(), orderId, requestId, request, Key(), ct));
+
+    [HttpGet("admin/orders/{orderId:int}/refunds")]
+    [Authorize(Policy = "permission:order.view")]
+    [Authorize(Policy = "permission:payment.refund")]
+    public async Task<IActionResult> GetRefunds(int orderId, CancellationToken ct, int page = 1, int pageSize = 20) =>
+        Ok(await refunds.ListAsync(Staff(), orderId, page, pageSize, ct));
+
+    [HttpGet("admin/orders/{orderId:int}/refunds/{refundId:int}")]
+    [Authorize(Policy = "permission:order.view")]
+    [Authorize(Policy = "permission:payment.refund")]
+    public async Task<IActionResult> GetRefund(int orderId, int refundId, CancellationToken ct) =>
+        Ok(await refunds.GetAsync(Staff(), orderId, refundId, ct));
+
+    [HttpPost("admin/orders/{orderId:int}/refunds/{refundId:int}/approve")]
+    [Authorize(Policy = "permission:order.view")]
+    [Authorize(Policy = "permission:payment.refund")]
+    public async Task<IActionResult> ApproveRefund(int orderId, int refundId,
+        OrderVersionRequest request, CancellationToken ct) =>
+        Ok(await refunds.ApproveAsync(Staff(), orderId, refundId, request, Key(), ct));
+
+    [HttpPost("admin/orders/{orderId:int}/refunds/{refundId:int}/replacements")]
+    [Authorize(Policy = "permission:order.view")]
+    [Authorize(Policy = "permission:payment.refund")]
+    public async Task<IActionResult> ReplaceRefund(int orderId, int refundId,
+        RefundReplacementRequest request, CancellationToken ct) =>
+        Ok(await refunds.ReplaceAsync(Staff(), orderId, refundId, request, Key(), ct));
 
     private IActionResult Result(OrderResult result, bool created = false)
     {

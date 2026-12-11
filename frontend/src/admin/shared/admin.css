@@ -97,3 +97,79 @@
 @media (max-width: 1100px) { .admin-grid-two { grid-template-columns: 1fr; } .admin-module .cafe-heading { align-items: flex-start; } }
 @media (max-width: 600px) { .admin-module .cafe-heading { flex-direction: column; } .admin-module .cafe-heading-actions { width: 100%; } .admin-module .cafe-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-toolbar { padding: 0 14px 15px; } .admin-toolbar .cafe-search { flex-basis: 100%; } .admin-toolbar select { flex: 1; min-width: 110px; } .admin-grid-two { gap: 16px; } .admin-details-grid { grid-template-columns: 1fr; } .admin-chart { padding: 0 14px 15px; } .admin-donut { padding: 0 14px 20px; } .admin-date-filter label { width: 100%; justify-content: space-between; } .admin-date-filter input { flex: 1; } .admin-detail-line { flex-wrap: wrap; } .admin-stat-value { white-space: normal; } .admin-team-preview-actions, .admin-team-preview-heading { align-items: stretch; flex-direction: column; } .admin-team-preview-grid { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .admin-chart-scroll { overflow-x: auto; } .admin-chart-scroll svg { min-width: 560px; } }
+
+/* Hủy đơn món: yêu cầu của khách và hủy trực tiếp tại quầy. */
+.admin-cancel-requests {
+  margin: 18px 0;
+  padding: 16px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.admin-cancel-requests h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 12px;
+  color: var(--text);
+}
+.admin-cancel-request {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.admin-cancel-request > div:first-child {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.admin-cancel-request small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.admin-cancel-request .admin-actions {
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.admin-cancel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 190px;
+}
+.admin-cancel-field input {
+  background: var(--panel2);
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 13px;
+  width: 100%;
+}
+.admin-cancel-direct {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+  padding: 14px 16px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+@media (max-width: 600px) {
+  .admin-cancel-direct,
+  .admin-cancel-request {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-cancel-field {
+    min-width: 0;
+  }
+}

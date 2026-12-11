@@ -1,4 +1,4 @@
-﻿using CyberManagement.Application.DTOs.Inventory;
+using CyberManagement.Application.DTOs.Inventory;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -9,6 +9,11 @@ namespace CyberManagement.Application.Interfaces.Services
     {
         // Đọc lịch sử biến động kho.
         Task<IReadOnlyList<InventoryMovementDto>> GetMovementsAsync(CancellationToken cancellationToken = default);
+
+        // Đọc lịch sử biến động kho theo bộ lọc.
+        Task<IReadOnlyList<InventoryMovementDto>> GetMovementsAsync(
+            InventoryMovementFilter filter,
+            CancellationToken cancellationToken = default);
 
         // Nhập hoặc điều chỉnh tồn thủ công.
         Task<InventoryMovementDto> CreateMovementAsync(

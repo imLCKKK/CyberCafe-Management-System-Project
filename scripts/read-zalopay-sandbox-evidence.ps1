@@ -27,6 +27,8 @@ SELECT i.IntentId AS intentId, i.Purpose AS purpose, i.Status AS gatewayStatus,
        i.RequiresReconciliation AS requiresReconciliation, i.FailureReason AS failureReason,
        i.SettlementFailureReason AS settlementFailureReason, i.ExpiresAtUtc AS expiresAtUtc,
        c.WalletBalance AS currentWalletBalanceVnd,
+       (SELECT COUNT(*) FROM WalletTransactions t WHERE t.CustomerId = c.CustomerId) AS walletLedgerCount,
+       ISNULL((SELECT SUM(t.Amount) FROM WalletTransactions t WHERE t.CustomerId = c.CustomerId), 0) AS walletLedgerNetVnd,
        CASE WHEN i.Purpose = 'TopUp' THEN w.EntryCount END AS topUpLedgerCount,
        w.CreditVnd AS topUpCreditVnd, ledger.TransactionId AS walletTransactionId,
        ledger.BalanceAfter AS balanceAfterCreditVnd,
@@ -37,6 +39,25 @@ SELECT i.IntentId AS intentId, i.Purpose AS purpose, i.Status AS gatewayStatus,
                 = i.ProviderTransactionId COLLATE Latin1_General_100_BIN2 THEN 1 ELSE 0 END)
        END AS providerReferenceMatchesPayment,
        issue.InvoiceId AS invoiceId, issue.Status AS invoiceStatus,
+       issue.TotalAmount AS invoiceGrossVnd,
+       CASE WHEN issue.InvoiceId IS NOT NULL THEN ISNULL(invoiceLines.CancelledVnd, 0) END AS invoiceCancelledVnd,
+       CASE WHEN issue.InvoiceId IS NOT NULL THEN ISNULL(invoiceMoney.CollectedVnd, 0) END AS invoiceCollectedVnd,
+       CASE WHEN issue.InvoiceId IS NOT NULL THEN ISNULL(invoiceMoney.RefundedVnd, 0) END AS invoiceRefundedVnd,
+       CASE WHEN issue.InvoiceId IS NOT NULL THEN ISNULL(invoiceMoney.CollectedVnd, 0) - ISNULL(invoiceMoney.RefundedVnd, 0) END AS invoiceNetPaidVnd,
+       JSON_QUERY((SELECT r.PaymentId AS refundPaymentId, r.RefundOfPaymentId AS originalPaymentId,
+            r.InvoiceId AS invoiceId, r.Amount AS amountVnd, r.Status AS status,
+            CONVERT(bit, CASE WHEN r.ApprovedAtUtc IS NOT NULL AND r.ApprovedByEmployeeId IS NOT NULL THEN 1 ELSE 0 END) AS approved,
+            r.ConfirmedAt AS confirmedAtUtc, r.ReplacementOfRefundId AS replacementOfRefundId,
+            JSON_QUERY(r.RefundSourceSnapshot) AS sourceItems,
+            CONVERT(bit, CASE WHEN r.WalletTransactionId IS NULL THEN 1 ELSE 0 END) AS noWalletCredit,
+            JSON_QUERY((SELECT a.RefundAttemptId AS attemptId, a.Status AS status,
+                a.LastApi AS lastApi, a.LastReturnCode AS returnCode, a.LastSubReturnCode AS subReturnCode,
+                a.CreatedAt AS createdAtUtc, a.LastQueriedAt AS lastQueriedAtUtc,
+                CONVERT(bit, CASE WHEN a.GatewayRefundId IS NOT NULL AND a.GatewayRefundId = r.GatewayTransactionId THEN 1 ELSE 0 END) AS providerRefundMatchesPayment
+                FROM RefundAttempts a WHERE a.PaymentId = r.PaymentId
+                ORDER BY a.RefundAttemptId FOR JSON PATH, INCLUDE_NULL_VALUES)) AS attempts
+            FROM Payments r WHERE r.RefundOfPaymentId = p.PaymentId AND r.Type = 'Refund' AND r.Method = 'ZaloPay'
+            ORDER BY r.PaymentId FOR JSON PATH, INCLUDE_NULL_VALUES)) AS refundPayments,
        ISNULL(refunds.PendingVnd, 0) AS pendingRefundVnd,
        ISNULL(refunds.SucceededVnd, 0) AS succeededRefundVnd,
        CASE WHEN o.OrderId IS NOT NULL THEN
@@ -50,6 +71,14 @@ LEFT JOIN Orders o ON o.OrderId = i.OrderId
 LEFT JOIN Payments p ON p.ZaloPayIntentId = i.IntentId AND p.Type = 'Payment'
 LEFT JOIN InvoiceOrders receipt ON receipt.OrderId = o.OrderId
 LEFT JOIN Invoices issue ON issue.InvoiceId = receipt.InvoiceId
+OUTER APPLY (
+    SELECT SUM(line.CancelledAmount) AS CancelledVnd FROM InvoiceDetails line WHERE line.InvoiceId = issue.InvoiceId
+) invoiceLines
+OUTER APPLY (
+    SELECT SUM(CASE WHEN pay.Type = 'Payment' AND pay.Status = 'Succeeded' THEN pay.Amount ELSE 0 END) AS CollectedVnd,
+           SUM(CASE WHEN pay.Type = 'Refund' AND pay.Status = 'Succeeded' THEN pay.Amount ELSE 0 END) AS RefundedVnd
+    FROM Payments pay WHERE pay.InvoiceId = issue.InvoiceId
+) invoiceMoney
 OUTER APPLY (
     SELECT COUNT(*) AS EntryCount, SUM(entry.Amount) AS CreditVnd
     FROM WalletTransactions entry
@@ -72,5 +101,5 @@ FOR JSON PATH, INCLUDE_NULL_VALUES;
     } finally { $rows.Dispose() }
     $snapshot = if ($output.Length) { $output.ToString() | ConvertFrom-Json }
     [pscustomobject]@{ observedAtUtc = [DateTimeOffset]::UtcNow.ToString('O'); intents = @($snapshot | Where-Object { $null -ne $_ }) } |
-        ConvertTo-Json -Depth 4
+        ConvertTo-Json -Depth 12
 } finally { $sql.Dispose() }

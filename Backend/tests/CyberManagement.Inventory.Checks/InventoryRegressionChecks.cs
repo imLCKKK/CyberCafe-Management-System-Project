@@ -26,7 +26,8 @@ internal static class InventoryRegressionChecks
         foreach (var test in new (string Name, Func<Task> Run)[]
         {
             ("tracked product freshness", TrackedProduct),
-            ("manual movement idempotency", ManualRetry)
+            ("manual movement idempotency", ManualRetry),
+            ("delta bounds, movement filters and live sql auth", DeltaRangeAndFilters)
         })
         {
             try { await test.Run(); }
@@ -255,6 +256,150 @@ internal static class InventoryRegressionChecks
                     && states.Sum(x => x.Stock) == 22 && states.Sum(x => x.Movements.Count) == 1);
             }
             finally { foreach (var response in responses) response.Dispose(); }
+        }
+
+        async Task DeltaRangeAndFilters()
+        {
+            var source = await NewSource(20, 4);
+
+            // Kiểm tra chặn biên QuantityDelta ngoài [-1_000_000, 1_000_000].
+            using (var overReceive = await Post(source.ProductId, "Receive", 1_000_001, "Over limit", Guid.NewGuid().ToString("D")))
+                RequireStatus(overReceive, HttpStatusCode.BadRequest);
+            using (var overAdjustPos = await Post(source.ProductId, "Adjust", 1_000_001, "Over limit", Guid.NewGuid().ToString("D")))
+                RequireStatus(overAdjustPos, HttpStatusCode.BadRequest);
+            using (var overAdjustNeg = await Post(source.ProductId, "Adjust", -1_000_001, "Under limit", Guid.NewGuid().ToString("D")))
+                RequireStatus(overAdjustNeg, HttpStatusCode.BadRequest);
+            check("Manual delta outside [-1000000, 1000000] returns 400", (await Read(source.ProductId)).Movements.Count == 0);
+
+            using (var maxReceive = await Post(source.ProductId, "Receive", 1_000_000, "Boundary receive", Guid.NewGuid().ToString("D")))
+            {
+                RequireStatus(maxReceive, HttpStatusCode.Created);
+                var dto = (await maxReceive.Content.ReadFromJsonAsync<InventoryMovementDto>(ct))!;
+                check("Manual Receive at +1000000 returns StockBefore/ReferenceType/ProductName",
+                    dto.StockBefore == 20 && dto.StockAfter == 1_000_020 && dto.ReferenceType == "Manual"
+                    && !string.IsNullOrWhiteSpace(dto.ProductName) && dto.OrderId is null);
+            }
+            using (var maxAdjustNeg = await Post(source.ProductId, "Adjust", -1_000_000, "Boundary adjust", Guid.NewGuid().ToString("D")))
+            {
+                RequireStatus(maxAdjustNeg, HttpStatusCode.Created);
+                var dto = (await maxAdjustNeg.Content.ReadFromJsonAsync<InventoryMovementDto>(ct))!;
+                check("Manual Adjust at -1000000 succeeds cleanly",
+                    dto.StockBefore == 1_000_020 && dto.StockAfter == 20);
+            }
+
+            // Tạo Sale + Return thật theo đơn và kiểm tra truy vết/lọc qua API.
+            await using (var scope = services.CreateAsyncScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<IInventoryUnitOfWork>().ExecuteAsync(async () =>
+                {
+                    await LockOrder(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>(), source.OrderId);
+                    var svc = scope.ServiceProvider.GetRequiredService<IInventoryService>();
+                    await svc.ApplySaleAsync(source.DetailId, source.ProductId, source.Quantity, null, $"TraceSale:{source.DetailId}", ct);
+                    await svc.ApplyReturnAsync(source.DetailId, source.ProductId, source.Quantity, null, $"TraceReturn:{source.DetailId}", ct);
+                    return true;
+                }, ct);
+            }
+
+            var byOrder = await GetMovements($"/api/admin/inventory/movements?orderId={source.OrderId}");
+            check("Filter by orderId traces both Sale and Return with full metadata",
+                byOrder.Length == 2
+                && byOrder.All(x => x.OrderId == source.OrderId && x.OrderItemId == source.DetailId
+                    && x.ReferenceType == "Order" && !string.IsNullOrWhiteSpace(x.ProductName))
+                && byOrder.Any(x => x.Type == "Sale" && x.StockBefore == 20 && x.StockAfter == 16 && x.QuantityDelta == -4)
+                && byOrder.Any(x => x.Type == "Return" && x.StockBefore == 16 && x.StockAfter == 20 && x.QuantityDelta == 4));
+
+            var byOrderReturn = await GetMovements($"/api/admin/inventory/movements?orderId={source.OrderId}&type=Return");
+            check("Combined orderId + type filter returns exact Return movement",
+                byOrderReturn.Length == 1 && byOrderReturn[0].Type == "Return");
+
+            var byOrderItem = await GetMovements($"/api/admin/inventory/movements?orderItemId={source.DetailId}");
+            check("Filter by orderItemId returns both order detail movements", byOrderItem.Length == 2);
+
+            var byProductReceive = await GetMovements($"/api/admin/inventory/movements?productId={source.ProductId}&type=Receive");
+            check("Filter by productId + Receive returns manual receipt with EmployeeName",
+                byProductReceive.Length == 1 && byProductReceive[0].Reason == "Boundary receive"
+                && !string.IsNullOrWhiteSpace(byProductReceive[0].EmployeeName));
+
+            var vnToday = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime)
+                .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var todayFiltered = await GetMovements($"/api/admin/inventory/movements?productId={source.ProductId}&from={vnToday}&to={vnToday}");
+            check("Vietnam +07:00 date range includes today's movements", todayFiltered.Length == 4);
+
+            var emptyRange = await GetMovements($"/api/admin/inventory/movements?productId={source.ProductId}&from=2000-01-01&to=2000-01-02");
+            check("Past date range excludes today's movements", emptyRange.Length == 0);
+
+            var byQuery = await GetMovements($"/api/admin/inventory/movements?productId={source.ProductId}&query=Boundary%20adjust");
+            check("Query filter matches movement reason", byQuery.Length == 1 && byQuery[0].Type == "Adjust");
+
+            foreach (var badUrl in new[]
+            {
+                "/api/admin/inventory/movements?from=2026-12-02&to=2026-12-01",
+                "/api/admin/inventory/movements?from=2026-13-40",
+                "/api/admin/inventory/movements?type=Unknown",
+                "/api/admin/inventory/movements?productId=0",
+                "/api/admin/inventory/movements?orderId=-1"
+            })
+            {
+                using var badRequest = new HttpRequestMessage(HttpMethod.Get, badUrl);
+                badRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", admin);
+                using var badResponse = await client.SendAsync(badRequest, ct);
+                RequireStatus(badResponse, HttpStatusCode.BadRequest);
+            }
+            check("Invalid movement filter parameters return 400", true);
+
+            // Kiểm tra quyền live SQL: khóa manager01 khi JWT vẫn còn hạn -> 403 ngay.
+            var managerToken = await Login("manager01");
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var manager = await db.Employees.SingleAsync(x => x.Username == "manager01", ct);
+                manager.IsActive = false;
+                await db.SaveChangesAsync(ct);
+            }
+            try
+            {
+                using (var getInv = new HttpRequestMessage(HttpMethod.Get, "/api/admin/inventory"))
+                {
+                    getInv.Headers.Authorization = new AuthenticationHeaderValue("Bearer", managerToken);
+                    using var r = await client.SendAsync(getInv, ct);
+                    RequireStatus(r, HttpStatusCode.Forbidden);
+                }
+                using (var getMov = new HttpRequestMessage(HttpMethod.Get, "/api/admin/inventory/movements"))
+                {
+                    getMov.Headers.Authorization = new AuthenticationHeaderValue("Bearer", managerToken);
+                    using var r = await client.SendAsync(getMov, ct);
+                    RequireStatus(r, HttpStatusCode.Forbidden);
+                }
+                using (var postRec = await Post(source.ProductId, "Receive", 1, "Disabled manager", Guid.NewGuid().ToString("D"), managerToken))
+                    RequireStatus(postRec, HttpStatusCode.Forbidden);
+                using (var postAdj = await Post(source.ProductId, "Adjust", -1, "Disabled manager", Guid.NewGuid().ToString("D"), managerToken))
+                    RequireStatus(postAdj, HttpStatusCode.Forbidden);
+                using (var putStatus = new HttpRequestMessage(HttpMethod.Put, $"/api/admin/products/{source.ProductId}/status")
+                    { Content = JsonContent.Create(new { isActive = false }) })
+                {
+                    putStatus.Headers.Authorization = new AuthenticationHeaderValue("Bearer", managerToken);
+                    using var r = await client.SendAsync(putStatus, ct);
+                    RequireStatus(r, HttpStatusCode.Forbidden);
+                }
+                check("Disabled employee with valid JWT is denied across all inventory endpoints", true);
+            }
+            finally
+            {
+                await using var scope = services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var manager = await db.Employees.SingleAsync(x => x.Username == "manager01", ct);
+                manager.IsActive = true;
+                await db.SaveChangesAsync(ct);
+            }
+        }
+
+        async Task<InventoryMovementDto[]> GetMovements(string url)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", admin);
+            using var response = await client.SendAsync(request, ct);
+            RequireStatus(response, HttpStatusCode.OK);
+            return (await response.Content.ReadFromJsonAsync<InventoryMovementDto[]>(ct))!;
         }
 
         async Task<string> Login(string username)

@@ -1,4 +1,4 @@
-﻿using CyberManagement.Application.DTOs.Vouchers;
+using CyberManagement.Application.DTOs.Vouchers;
 using CyberManagement.Domain.Entities;
 using System;
 using System.Collections.Generic;
@@ -35,5 +35,8 @@ namespace CyberManagement.Application.Interfaces.Repositories
 
         // Đưa voucher mới vào DbContext để chờ lưu.
         Task AddAsync(Promotion promotion, CancellationToken cancellationToken = default);
+
+        // Kiểm tra trạng thái hoạt động và quyền hiện tại của nhân viên trong database.
+        Task<bool> EmployeeHasPermissionAsync(int employeeId, string permission, CancellationToken cancellationToken = default);
     }
 }

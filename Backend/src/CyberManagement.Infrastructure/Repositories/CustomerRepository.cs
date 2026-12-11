@@ -12,9 +12,11 @@ namespace CyberManagement.Infrastructure.Repositories;
 public sealed class CustomerRepository(ApplicationDbContext database) : ICustomerRepository
 {
     public async Task<CustomerPageDto> GetCustomersAsync(
-        int page, int pageSize, string? search, CancellationToken cancellationToken)
+        int page, int pageSize, string? search, CancellationToken cancellationToken, string? status = null)
     {
         var query = database.Customers.AsNoTracking();
+        if (status is not null)
+            query = query.Where(customer => customer.Status == status);
         if (!string.IsNullOrEmpty(search))
             query = query.Where(customer => customer.FullName.Contains(search)
                 || customer.Phone.Contains(search)
@@ -49,8 +51,29 @@ public sealed class CustomerRepository(ApplicationDbContext database) : ICustome
         return ToProfile(customer);
     }
 
+    public async Task<CustomerProfileDto> UpdateOwnProfileAsync(
+        int customerId, string fullName, string? email, CancellationToken cancellationToken)
+    {
+        await using var transaction = database.Database.IsSqlServer()
+            ? await database.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        var customers = transaction is null ? database.Customers
+            : database.Customers.FromSqlInterpolated(
+                $"SELECT * FROM [Customers] WITH (UPDLOCK, HOLDLOCK) WHERE [CustomerId] = {customerId}");
+        var customer = await customers.SingleOrDefaultAsync(row => row.CustomerId == customerId, cancellationToken)
+            ?? throw new EntityNotFoundException("Không tìm thấy khách hàng.");
+        if (customer.Status != "Active")
+            throw new UnauthorizedAccessException("Tài khoản khách hàng hiện không hoạt động.");
+        customer.FullName = fullName;
+        customer.Email = email;
+        await database.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
+        return ToProfile(customer);
+    }
+
     public async Task<CustomerWalletDto> GetWalletAsync(
-        int customerId, int page, int pageSize, bool requireActive, CancellationToken cancellationToken)
+        int customerId, int page, int pageSize, bool requireActive, CancellationToken cancellationToken, string? type = null)
     {
         // Hold a consistent SQL view of the balance and ledger while writers commit atomically.
         // InMemory checks exercise behavior only, not SQL isolation.
@@ -60,6 +83,8 @@ public sealed class CustomerRepository(ApplicationDbContext database) : ICustome
         var customer = await FindCustomerAsync(customerId, requireActive, cancellationToken);
         var query = database.WalletTransactions.AsNoTracking()
             .Where(entry => entry.CustomerId == customerId);
+        if (type is not null)
+            query = query.Where(entry => entry.Type == type);
         var count = await query.CountAsync(cancellationToken);
         var entries = await query.OrderByDescending(entry => entry.CreatedAt)
             .ThenByDescending(entry => entry.TransactionId)
@@ -68,7 +93,8 @@ public sealed class CustomerRepository(ApplicationDbContext database) : ICustome
         var result = new CustomerWalletDto(customerId, customer.WalletBalance,
             entries.Select(entry => new WalletTransactionDto(
                 entry.TransactionId, entry.Amount, entry.BalanceAfter, entry.Type,
-                entry.Description, AsUtc(entry.CreatedAt))).ToList(), page, pageSize, count);
+                entry.Description, AsUtc(entry.CreatedAt), entry.Kind, entry.SourceType, entry.SourceId,
+                entry.OriginalDebitId)).ToList(), page, pageSize, count);
         if (transaction is not null)
             await transaction.CommitAsync(cancellationToken);
         return result;

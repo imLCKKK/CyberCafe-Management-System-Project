@@ -14,10 +14,10 @@ public sealed class TeamPreviewRosterReader(ApplicationDbContext database) : ITe
 {
     public async Task<TeamPreviewRoster> ReadAsync(int tournamentId, string strategy, string expectedVersion, CancellationToken token)
     {
-        await using var transaction = database.Database.IsRelational()
+        await using var transaction = database.Database.IsRelational() && database.Database.CurrentTransaction is null
             ? await database.Database.BeginTransactionAsync(IsolationLevel.Serializable, token) : null;
         var t = await database.Tournaments.AsNoTracking().Where(t => t.TournamentId == tournamentId)
-            .Select(t => new { t.GameId, t.Game.GameName, t.Game.TeamSize, t.Status, t.EntryFee, t.RegistrationEnd,
+            .Select(t => new { t.GameId, t.Game.GameName, t.Game.TeamSize, t.Status, t.EntryFee, t.FullRefundBeforeUtc,
                 t.Version, HasTeams = t.Teams.Any() }).SingleOrDefaultAsync(token)
             ?? throw new TeamBalanceException("TournamentNotFound", "Không tìm thấy giải đấu.");
         // Current schema has no confirmed PlanSnapshot/source metadata to replay.
@@ -46,14 +46,14 @@ public sealed class TeamPreviewRosterReader(ApplicationDbContext database) : ITe
             OpggSnapshot? snapshot;
             try { snapshot = OpggSnapshot.ForRegistration(r.Canonical, r.RiotId); }
             catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
-            { throw new TeamBalanceException("STATS_UNAVAILABLE", "Snapshot OP.GG không hợp lệ."); }
-            if (snapshot == null) throw new TeamBalanceException("STATS_UNAVAILABLE", "Thiếu snapshot OP.GG của người đăng ký.");
+            { throw new TeamBalanceException("STATS_UNAVAILABLE", $"Snapshot OP.GG của đăng ký #{id} không hợp lệ."); }
+            if (snapshot == null) throw new TeamBalanceException("STATS_UNAVAILABLE", $"Đăng ký #{id} chưa có snapshot OP.GG.");
             return new TeamBalanceParticipant(r.RegistrationId, r.CustomerId, r.Status, "Registered", r.FeeCharged,
                 null, eligible, r.RiotId!, r.PreferredRole!, snapshot);
         }).ToArray();
         var input = new TeamBalanceInput(TeamBalanceVersions.Contract, TeamBalanceVersions.Feature, TeamBalanceVersions.Policy,
             strategy, tournamentId, t.GameId, "valorant", t.Status, t.TeamSize, rows.Count / t.TeamSize, false,
-            expectedVersion, "", DateTimeOffset.UtcNow, new(t.EntryFee, DateTime.SpecifyKind(t.RegistrationEnd, DateTimeKind.Utc), 0), participants);
+            expectedVersion, "", DateTimeOffset.UtcNow, new(t.EntryFee, DateTime.SpecifyKind(t.FullRefundBeforeUtc, DateTimeKind.Utc), 0), participants);
         if (transaction != null) await transaction.CommitAsync(token);
         return new(input with { RosterVersion = TeamBalanceValidation.RosterVersion(input) }, rows.ToDictionary(r => r.RegistrationId, r => r.FullName));
     }

@@ -72,6 +72,14 @@ try {
   await evaluate('window.__fail = true'); await click('Đồng bộ OP.GG');
   await until("document.querySelector('.tour-sync')?.textContent.includes('Đang hiển thị bản đã lưu')");
   assert.equal(await evaluate("window.__refreshCalls"), 1);
+  for (const width of [390, 768, 1440]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), `Page overflow at ${width}px`);
+    assert.ok(await evaluate("document.querySelector('.tour-sync').textContent.includes('OP.GG cập nhật: Không rõ thời điểm')"));
+    assert.ok(await evaluate("document.querySelector('.tour-sync').textContent.includes('Đang hiển thị bản đã lưu')"));
+    await screenshot(`opgg-saved-provider-error-${width}.png`);
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: false });
   await screenshot('opgg-client-fixture.png');
   await go('/client/tournaments?tournament=22');
   await until("document.querySelector('.tour-table tbody')?.textContent.includes('Người chơi LMHT')");
