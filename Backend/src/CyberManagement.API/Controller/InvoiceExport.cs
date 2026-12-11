@@ -37,10 +37,11 @@ internal static class InvoiceExport
             "CHI TIẾT DÒNG SNAPSHOT"
         };
 
-        foreach (var line in invoice.Lines)
+        foreach (var line in InvoicePrint.BuildDisplayLines(invoice))
         {
+            var detail = string.IsNullOrWhiteSpace(line.Detail) ? "" : $" ({line.Detail})";
             var voucher = string.IsNullOrWhiteSpace(line.VoucherCode) ? "" : $" [Voucher {line.VoucherCode}]";
-            lines.Add($"- {line.Description}{voucher} | SL: {line.Quantity} | Đơn giá: {InvoicePrint.Money(line.UnitPrice)} | Giảm: {InvoicePrint.Money(line.DiscountAmount)} | Sau giảm: {InvoicePrint.Money(line.Amount)} | Đã hủy: {InvoicePrint.Money(line.CancelledAmount)}");
+            lines.Add($"- {line.Description}{detail}{voucher} | SL: {line.Quantity} | Đơn giá: {InvoicePrint.Money(line.UnitPrice)} | Giảm: {InvoicePrint.Money(line.DiscountAmount)} | Sau giảm: {InvoicePrint.Money(line.Amount)} | Đã hủy: {InvoicePrint.Money(line.CancelledAmount)}");
         }
 
         lines.Add("");
@@ -54,14 +55,15 @@ internal static class InvoiceExport
         lines.Add($"Còn phải thu: {InvoicePrint.Money(invoice.AmountDue)}");
         lines.Add($"Tiền dư / cần đối soát: {InvoicePrint.Money(invoice.OverpaidAmount)}");
 
-        if (invoice.Payments.Count > 0)
+        var displayPayments = InvoicePrint.BuildDisplayPayments(invoice);
+        if (displayPayments.Count > 0)
         {
             lines.Add("");
             lines.Add("GIAO DỊCH THU / HOÀN");
-            foreach (var payment in invoice.Payments)
+            foreach (var payment in displayPayments)
             {
-                lines.Add($"- #{payment.Id} · {(payment.Type == "Refund" ? "Hoàn" : "Thu")} {payment.Method} · {InvoicePrint.Money(payment.Amount)} · {InvoicePrint.PaymentStatusLabel(payment.Status)}");
-                foreach (var timing in InvoicePrint.PaymentTimingLines(payment))
+                lines.Add($"- {payment.Summary}");
+                foreach (var timing in payment.TimingLines)
                 {
                     lines.Add($"  {timing}");
                 }

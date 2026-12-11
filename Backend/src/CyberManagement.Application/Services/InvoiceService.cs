@@ -222,10 +222,12 @@ public sealed class InvoiceService(IInvoiceRepository repository, IInvoiceUnitOf
                 var chargePayments = selectedPayments.Where(x => x.SessionChargeId == charge.ChargeId).ToArray();
                 var paid = InvoiceAccounting.Totals(sources.Customer.CustomerId, [], [charge.ChargeId], chargePayments, sources.Ledgers);
                 if (paid.Net != charge.Amount) throw new BusinessRuleException("Phí giờ chưa có đủ khoản thu đã xác minh, cần đối soát.");
+                var startVn = DateTime.SpecifyKind(charge.StartTime, DateTimeKind.Utc).AddHours(7);
+                var endVn = DateTime.SpecifyKind(charge.EndTime, DateTimeKind.Utc).AddHours(7);
                 invoice.Details.Add(new InvoiceDetail
                 {
                     SessionChargeId = charge.ChargeId, ItemType = "Gaming",
-                    Description = $"Phí phiên #{charge.GamingSessionId}: {charge.StartTime:yyyy-MM-dd HH:mm} – {charge.EndTime:yyyy-MM-dd HH:mm} UTC",
+                    Description = $"Phí phiên #{charge.GamingSessionId}: {startVn:dd/MM/yyyy HH:mm} – {endVn:dd/MM/yyyy HH:mm} UTC+07:00",
                     Quantity = 1, UnitPrice = charge.Amount, Amount = charge.Amount
                 });
                 invoice.Subtotal += charge.Amount;
