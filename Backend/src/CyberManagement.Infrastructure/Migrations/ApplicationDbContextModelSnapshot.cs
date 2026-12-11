@@ -1300,6 +1300,9 @@ namespace CyberManagement.Infrastructure.Migrations
                     b.Property<int?>("RefundOfPaymentId")
                         .HasColumnType("int");
 
+                    b.Property<string>("RefundSourceSnapshot")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int?>("ReplacementOfRefundId")
                         .HasColumnType("int");
 

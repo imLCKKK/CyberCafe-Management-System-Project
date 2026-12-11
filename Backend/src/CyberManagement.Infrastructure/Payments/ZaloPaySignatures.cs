@@ -35,6 +35,25 @@ public static class ZaloPaySignatures
         return Sign(string.Join('|', appId.ToString(CultureInfo.InvariantCulture), appTransId, key1), key1);
     }
 
+    public static string Refund(int appId, string transactionId, long amount, string description, long timestamp, string key1)
+    {
+        ValidateIdentity(appId, transactionId);
+        ValidateText(description, 100, nameof(description));
+        ValidateKey(key1);
+        if (amount is <= 0 or > 999_999_999 || timestamp <= 0 || description.Contains('|'))
+            throw new ArgumentException("Invalid refund parameters.");
+        return Sign(FormattableString.Invariant($"{appId}|{transactionId}|{amount}|{description}|{timestamp}"), key1);
+    }
+
+    public static string QueryRefund(int appId, string merchantRefundId, long timestamp, string key1)
+    {
+        if (appId <= 0 || timestamp <= 0) throw new ArgumentException("Invalid refund query parameters.");
+        ValidateText(merchantRefundId, 45, nameof(merchantRefundId));
+        if (merchantRefundId.Contains('|')) throw new ArgumentException("Invalid refund reference.");
+        ValidateKey(key1);
+        return Sign(FormattableString.Invariant($"{appId}|{merchantRefundId}|{timestamp}"), key1);
+    }
+
     public static bool VerifyCallback(string data, string mac, string key2)
     {
         if (string.IsNullOrEmpty(data) || data.Length > MaximumCallbackDataBytes
