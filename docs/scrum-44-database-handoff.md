@@ -124,16 +124,18 @@ $env:ConnectionStrings__DefaultConnection = "Server=$SqlServer;Database=$TrialDb
   --no-build
 ```
 
-_(Tuỳ chọn dùng file SQL thay EF CLI: tạo trước database rỗng `CREATE DATABASE [$TrialDb];` rồi chạy `sqlcmd -S $SqlServer -d $TrialDb -E -C -b -I -i Backend\database\CyberManagement.sql`.)_
+_(Tuỳ chọn dùng file SQL thay EF CLI: tạo trước database rỗng `CREATE DATABASE [$TrialDb];` rồi chạy `sqlcmd -S $SqlServer -d $TrialDb -E -C -b -I -f 65001 -i Backend\database\CyberManagement.sql`.)_
 
 ### Bước 2 — Nạp menu NEXORA và dữ liệu demo DB thử (idempotent)
 
+_(Giữ cờ `-f 65001` khi chạy `sqlcmd` trên Windows để đọc đúng UTF-8 tiếng Việt cho các file `.sql` không BOM.)_
+
 ```powershell
 # 1. Nạp 7 danh mục & 62 sản phẩm chuẩn NEXORA (chạy lặp an toàn)
-sqlcmd -S $SqlServer -d $TrialDb -E -C -b -I -i Backend\database\NexoraMenuSeed.sql
+sqlcmd -S $SqlServer -d $TrialDb -E -C -b -I -f 65001 -i Backend\database\NexoraMenuSeed.sql
 
 # 2. Nạp 2 phòng, 2 loại máy, 6 máy, 1 nhà cung cấp, 2 voucher và tồn khởi tạo cho 6 món tiêu biểu
-sqlcmd -S $SqlServer -d $TrialDb -E -C -b -I -i Backend\database\DemoTrialSeed.sql
+sqlcmd -S $SqlServer -d $TrialDb -E -C -b -I -f 65001 -i Backend\database\DemoTrialSeed.sql
 ```
 
 ### Bước 3 — Khởi chạy API trỏ DB thử để nạp tài khoản/quyền qua `IdentitySeeder` và kiểm tra luồng đọc
