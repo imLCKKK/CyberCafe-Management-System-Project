@@ -173,3 +173,64 @@
     min-width: 0;
   }
 }
+
+.admin-report-loading {
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13px;
+}
+.admin-reconciliation-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.admin-reconciliation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12px;
+}
+.admin-reconciliation-chip.warning {
+  color: var(--warning);
+  border-color: rgba(245, 158, 11, .35);
+}
+.admin-reconciliation-block {
+  margin: 14px 0;
+}
+.admin-reconciliation-block h3 {
+  font-size: 13px;
+  margin: 0 0 10px;
+  color: var(--danger);
+}
+.admin-signed-bars svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.admin-signed-bars-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+.admin-signed-bars-summary strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.admin-signed-bars-summary strong.negative {
+  color: var(--danger);
+}

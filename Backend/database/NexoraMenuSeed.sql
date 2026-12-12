@@ -1,4 +1,4 @@
-﻿-- Menu đã chốt ngày 17/11/2026 cho SCRUM-34: 49 món lẻ, 6 combo, 7 món thêm.
+-- Menu đã chốt ngày 17/11/2026 cho SCRUM-34: 49 món lẻ, 6 combo, 7 món thêm.
 -- Chạy thủ công sau EF migrations; không chạy tự động khi API khởi động.
 -- Chỉ thêm dòng còn thiếu, giữ nguyên giá/ảnh/trạng thái/tồn của sản phẩm đã có.
 -- Tồn sản phẩm mới = 0; combo/món thêm hiện là danh mục sản phẩm, chưa có logic cấu thành.
@@ -7,8 +7,10 @@ SET XACT_ABORT ON;
 SET ANSI_WARNINGS ON;
 
 IF DB_NAME() <> N'CyberManagement_Dev'
+   AND DB_NAME() <> N'CyberManagement_Trial'
+   AND DB_NAME() NOT LIKE N'CyberManagement[_]Trial[_]%'
    AND DB_NAME() NOT LIKE N'CyberManagement[_]AuthChecks[_]%'
-    THROW 51000, 'Nexora menu seed requires CyberManagement_Dev or an isolated auth-check database.', 1;
+    THROW 51000, 'Nexora menu seed requires CyberManagement_Dev, CyberManagement_Trial*, or an isolated auth-check database.', 1;
 
 IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory
                WHERE MigrationId = N'20261117130111_AddProductImageUrl')

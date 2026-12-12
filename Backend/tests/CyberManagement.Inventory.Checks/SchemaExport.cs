@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using CyberManagement.Infrastructure.Persistance;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -48,10 +49,16 @@ internal static class SchemaExport
                 static string Columns(IEnumerable<IColumn> columns) => "(" + string.Join(", ", columns.Select(column => column.Name)) + ")";
                 text.AppendLine($"Ref: {table.Schema ?? "dbo"}.{table.Name}.{Columns(fk.Columns)} > {fk.PrincipalTable.Schema ?? "dbo"}.{fk.PrincipalTable.Name}.{Columns(fk.PrincipalColumns)}");
             }
-        var sql = context.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+        var sql = WrapDeferredUpdates(context.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent));
         WriteOrCheck("schema.dbml", text.ToString());
         WriteOrCheck("CyberManagement.sql", sql);
         Console.WriteLine($"{(checkOnly ? "Verified" : "Exported")} SQL/DBML: {tables.Length} tables; {context.Database.GetMigrations().Count()} migrations; no SQL connection opened.");
+
+        // Bọc UPDATE trong cùng batch với ALTER TABLE ADD vào EXEC(N'...') để script idempotent chạy sạch trên DB SQL Server rỗng.
+        static string WrapDeferredUpdates(string script) => Regex.Replace(
+            script.Replace("\r\n", "\n"),
+            @"(?m)^BEGIN\n(    UPDATE \[[\s\S]*?)\n^END;",
+            match => $"BEGIN\n    EXEC(N'{match.Groups[1].Value.Trim().Replace("'", "''")}');\nEND;");
 
         void WriteOrCheck(string name, string content)
         {

@@ -156,3 +156,168 @@ export function invoicePaymentTiming(payment) {
   }
   return lines;
 }
+
+const LEGACY_UTC_RANGE = /(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})\s*[–-]\s*(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})\s*UTC\b/;
+const VIETNAM_RANGE = /(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})\s*[–-]\s*(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})\s*UTC\+07:00\b/;
+
+function parseSessionRangeMs(description) {
+  if (typeof description !== 'string') return null;
+  const vn = VIETNAM_RANGE.exec(description);
+  if (vn) {
+    const start = Date.parse(`${vn[3]}-${vn[2]}-${vn[1]}T${vn[4]}:${vn[5]}:00+07:00`);
+    const end = Date.parse(`${vn[8]}-${vn[7]}-${vn[6]}T${vn[9]}:${vn[10]}:00+07:00`);
+    if (Number.isFinite(start) && Number.isFinite(end)) return { start, end };
+  }
+  const utc = LEGACY_UTC_RANGE.exec(description);
+  if (utc) {
+    const start = Date.parse(`${utc[1]}-${utc[2]}-${utc[3]}T${utc[4]}:${utc[5]}:00Z`);
+    const end = Date.parse(`${utc[6]}-${utc[7]}-${utc[8]}T${utc[9]}:${utc[10]}:00Z`);
+    if (Number.isFinite(start) && Number.isFinite(end)) return { start, end };
+  }
+  return null;
+}
+
+function formatVnRange(startMs, endMs) {
+  const parts = ms => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(ms)).map(part => [part.type, part.value]));
+  const s = parts(startMs);
+  const e = parts(endMs);
+  const sDate = `${s.day}/${s.month}/${s.year}`;
+  const eDate = `${e.day}/${e.month}/${e.year}`;
+  return sDate === eDate
+    ? `${s.hour}:${s.minute} – ${e.hour}:${e.minute} ${sDate} UTC+07:00`
+    : `${sDate} ${s.hour}:${s.minute} – ${eDate} ${e.hour}:${e.minute} UTC+07:00`;
+}
+
+export function normalizeSessionLineDescription(description) {
+  if (typeof description !== 'string' || !LEGACY_UTC_RANGE.test(description)) return description;
+  const range = parseSessionRangeMs(description);
+  if (!range) return description;
+  return description.replace(LEGACY_UTC_RANGE, formatVnRange(range.start, range.end));
+}
+
+function isGamingLine(line) {
+  return line?.itemType === 'Gaming' || line?.sessionChargeId != null;
+}
+
+// Gộp các đợt quyết toán tiền giờ định kỳ thành 1 dòng tổng hợp gọn khi xem/in, vẫn giữ chi tiết để đối soát.
+export function buildInvoiceDisplayLines(invoice) {
+  const lines = invoice?.lines ?? [];
+  const gamingLines = lines.filter(isGamingLine);
+  if (gamingLines.length <= 1) {
+    return {
+      rows: lines.map(line => ({
+        key: String(line.id),
+        description: isGamingLine(line) ? normalizeSessionLineDescription(line.description) : line.description,
+        detail: null,
+        voucherCode: line.voucherCode || null,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        discountAmount: line.discountAmount,
+        amount: line.amount,
+        cancelledAmount: line.cancelledAmount,
+      })),
+      sessionDetails: [],
+    };
+  }
+
+  let minStart = null;
+  let maxEnd = null;
+  for (const line of gamingLines) {
+    const parsed = parseSessionRangeMs(line.description);
+    if (parsed) {
+      if (minStart === null || parsed.start < minStart) minStart = parsed.start;
+      if (maxEnd === null || parsed.end > maxEnd) maxEnd = parsed.end;
+    }
+  }
+  const rangePrefix = minStart !== null && maxEnd !== null ? `${formatVnRange(minStart, maxEnd)} · ` : '';
+  const sum = key => gamingLines.reduce((total, row) => total + row[key], 0);
+  const summaryRow = {
+    key: `session-${invoice.gamingSessionId ?? invoice.id}`,
+    description: invoice.gamingSessionId != null ? `Tiền giờ phiên #${invoice.gamingSessionId}` : 'Tiền giờ phiên chơi',
+    detail: `${rangePrefix}Gộp ${gamingLines.length} đợt quyết toán định kỳ`,
+    voucherCode: null,
+    quantity: 1,
+    unitPrice: sum('subtotal'),
+    discountAmount: sum('discountAmount'),
+    amount: sum('amount'),
+    cancelledAmount: sum('cancelledAmount'),
+  };
+
+  const rows = [];
+  let inserted = false;
+  for (const line of lines) {
+    if (isGamingLine(line)) {
+      if (!inserted) {
+        rows.push(summaryRow);
+        inserted = true;
+      }
+      continue;
+    }
+    rows.push({
+      key: String(line.id),
+      description: line.description,
+      detail: null,
+      voucherCode: line.voucherCode || null,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      discountAmount: line.discountAmount,
+      amount: line.amount,
+      cancelledAmount: line.cancelledAmount,
+    });
+  }
+
+  return {
+    rows,
+    sessionDetails: gamingLines.map(line => ({
+      ...line,
+      description: normalizeSessionLineDescription(line.description),
+    })),
+  };
+}
+
+export function buildInvoiceDisplayPayments(invoice) {
+  const payments = invoice?.payments ?? [];
+  const isSessionOnly = (invoice?.orderIds?.length ?? 0) === 0 && invoice?.gamingSessionId != null;
+  const isPeriodicWallet = p => p.type === 'Payment' && p.method === 'Wallet' && p.status === 'Succeeded';
+  const periodicWallet = isSessionOnly ? payments.filter(isPeriodicWallet) : [];
+  if (periodicWallet.length <= 1) {
+    return {
+      rows: payments.map(payment => ({
+        key: String(payment.id),
+        summary: `#${payment.id} · ${payment.type === 'Refund' ? 'Hoàn' : 'Thu'} ${payment.method} · ${invoiceMoney(payment.amount)} · ${invoicePaymentStatus(payment.status)}`,
+        timingLines: invoicePaymentTiming(payment),
+      })),
+      sessionPaymentDetails: [],
+    };
+  }
+
+  const formatTime = value => `${new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(new Date(value))} UTC+07:00`;
+  const sortedTimes = periodicWallet
+    .map(p => p.paymentTime)
+    .filter(Boolean)
+    .sort((a, b) => Date.parse(a) - Date.parse(b));
+  const totalWallet = periodicWallet.reduce((sum, p) => sum + p.amount, 0);
+  const rows = [{
+    key: `session-wallet-${invoice.gamingSessionId}`,
+    summary: `Thu Wallet · Gộp ${periodicWallet.length} đợt quyết toán ví · ${invoiceMoney(totalWallet)} · Đã xác nhận`,
+    timingLines: sortedTimes.length > 0 ? [`Từ ${formatTime(sortedTimes[0])} đến ${formatTime(sortedTimes[sortedTimes.length - 1])}`] : [],
+  }];
+  for (const payment of payments) {
+    if (isPeriodicWallet(payment)) continue;
+    rows.push({
+      key: String(payment.id),
+      summary: `#${payment.id} · ${payment.type === 'Refund' ? 'Hoàn' : 'Thu'} ${payment.method} · ${invoiceMoney(payment.amount)} · ${invoicePaymentStatus(payment.status)}`,
+      timingLines: invoicePaymentTiming(payment),
+    });
+  }
+  return {
+    rows,
+    sessionPaymentDetails: periodicWallet,
+  };
+}

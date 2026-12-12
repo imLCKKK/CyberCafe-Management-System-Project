@@ -423,6 +423,7 @@ Table dbo.Promotions {
   PromoName nvarchar(150) [not null]
   StartDate datetimeoffset [not null]
   TotalUsageLimit int [null]
+  Version rowversion [not null]
   indexes {
     (Code) [name: 'IX_Promotions_Code', unique]
   }
@@ -558,9 +559,12 @@ Table dbo.Teams {
 }
 Table dbo.TournamentRegistrations {
   RegistrationId int [not null, pk, increment]
+  CancelReason nvarchar(250) [null]
+  CancelledAtUtc datetime2 [null]
   ChargeTransactionId int [null]
   CustomerId int [not null]
   FeeCharged decimal(18,0) [null]
+  FeeRefunded decimal(18,0) [null]
   HoursPlayed int [not null]
   PreferredRole nvarchar(50) [null]
   RankId int [not null]
@@ -569,6 +573,7 @@ Table dbo.TournamentRegistrations {
   SkillScore decimal(6,2) [null]
   Status nvarchar(50) [not null]
   TournamentId int [not null]
+  Version rowversion [not null]
   WinRate decimal(5,2) [not null]
   indexes {
     (ChargeTransactionId) [name: 'IX_TournamentRegistrations_ChargeTransactionId', unique]
@@ -583,6 +588,7 @@ Table dbo.Tournaments {
   CreateRequestKey nvarchar(100) [null]
   CreatedBy int [not null]
   EntryFee decimal(12,2) [not null]
+  FullRefundBeforeUtc datetime2 [not null]
   GameId int [not null]
   PlanSnapshot nvarchar(max) [null]
   RegistrationEnd datetime2 [not null]
