@@ -8,13 +8,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CyberManagement.Infrastructure.Payments;
 
-// One durable submission per approved Payment. Unknown results are queried, never blindly resent.
+// A reserved ID is safe to claim after restart. A claimed submission is always queried.
 public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderRepository orders,
     IWalletLedgerWriter wallet, IInvoiceService invoices, IZaloPayRefundGateway gateway,
     IRealtimePublisher realtime, TimeProvider clock)
 {
+    private enum Step { Prepare, Submit, Query }
     private sealed record Work(int PaymentId, int OrderId, int CustomerId, int AttemptId,
-        int AppId, string MerchantId, string OriginalId, decimal Amount, bool Submit, DateTimeOffset? QueryClaim);
+        int AppId, string MerchantId, string OriginalId, decimal Amount, Step Step, DateTimeOffset? QueryClaim);
 
     public async Task<int[]> DueAsync(CancellationToken ct)
     {
@@ -25,8 +26,8 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
             && p.Status == "Pending" && p.OrderId != null && p.ApprovedAtUtc != null && p.ApprovedByEmployeeId != null
             && (!db.RefundAttempts.Any(a => a.PaymentId == p.PaymentId)
                 || db.RefundAttempts.Any(a => a.PaymentId == p.PaymentId && a.ProviderAppId == appId
-                    && a.Status != "Succeeded" && a.Status != "Failed" && a.CreatedAt <= cutoff
-                    && (a.LastQueriedAt == null || a.LastQueriedAt <= cutoff))))
+                    && (a.Status == "Created" || (a.Status != "Succeeded" && a.Status != "Failed"
+                        && a.CreatedAt <= cutoff && (a.LastQueriedAt == null || a.LastQueriedAt <= cutoff))))))
             .OrderBy(p => p.PaymentId).Select(p => p.PaymentId).ToArrayAsync(ct);
     }
 
@@ -36,58 +37,12 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
         var orderId = await db.Payments.AsNoTracking().Where(p => p.PaymentId == paymentId).Select(p => p.OrderId).SingleOrDefaultAsync(ct);
         if (orderId is not int oid) return;
         var customerId = await orders.FindCustomerIdAsync(oid, null, ct);
-        var work = await orders.ExecuteAsync<Work?>(async () =>
-        {
-            var order = await LockAsync(oid, customerId, ct);
-            if (order is null) return null;
-            var refund = await db.Payments.SingleAsync(p => p.PaymentId == paymentId, ct);
-            if (refund.Status != "Pending" || refund.Type != "Refund" || refund.Method != "ZaloPay"
-                || refund.OrderId != oid || refund.ApprovedAtUtc is null || refund.ApprovedByEmployeeId is null) return null;
-            var original = await orders.LockZaloPayPaymentAsync(oid, ct);
-            var intent = await orders.GatewayIntentAsync(oid, ct);
-            if (refund.RefundOfPaymentId != original.PaymentId || original.Status != "Succeeded"
-                || intent is not { Status: "Succeeded", Purpose: "Order", VerifiedAtUtc: not null }
-                || intent.ProviderAppId != gateway.AppId || intent.CustomerId != customerId || intent.OrderId != oid
-                || intent.AppliedAtUtc is null || intent.PaymentId != original.PaymentId
-                || intent.FailureReason == "CallbackReceiptMismatch"
-                || intent.ProviderTransactionId != original.GatewayTransactionId || string.IsNullOrEmpty(original.GatewayTransactionId)
-                || intent.ProviderAmountVnd != original.Amount || intent.ExpectedAmountVnd != original.Amount
-                || intent.MerchantTransactionId != original.MerchantTransactionId) return null;
-            var attempts = await db.RefundAttempts.Where(a => a.PaymentId == paymentId).ToListAsync(ct);
-            // Existing ambiguous/multiple legacy attempts require manual reconciliation, not another submission.
-            if (attempts.Count > 1) return null;
-            var attempt = attempts.SingleOrDefault();
-            var now = clock.GetUtcNow();
-            var submit = attempt is null;
-            if (submit)
-            {
-                var reserved = await db.Payments.Where(p => p.RefundOfPaymentId == original.PaymentId
-                    && (p.Status == "Pending" || p.Status == "Succeeded")).SumAsync(p => p.Amount, ct);
-                var cancelled = order.Details.Where(d => d.Status == "Cancelled" || order.Status == "Cancelled" || order.Status == "Expired")
-                    .Sum(d => d.UnitPrice * d.Quantity - d.DiscountAmount);
-                if (refund.Amount is < 1 or > 999_999_999 || refund.Amount != decimal.Truncate(refund.Amount)
-                    || reserved > original.Amount || reserved > cancelled) return null;
-                if (!await RefundSourceGuard.IsValidAsync(db, order, original, refund, ct)) return null;
-                // Claim and commit BEFORE HTTP. If the process dies between commit and send, query only.
-                attempt = new RefundAttempt { PaymentId = paymentId, ProviderAppId = gateway.AppId,
-                    MerchantRefundId = FormattableString.Invariant($"{now.ToOffset(TimeSpan.FromHours(7)):yyMMdd}_{gateway.AppId}_{Guid.NewGuid().ToString("N")[..26]}"),
-                    CreatedAt = now, Status = "Submitted", LastApi = "Refund" };
-                // 6 + 2 separators + up to 10 app digits + 26 hex digits <= 44.
-                db.RefundAttempts.Add(attempt);
-            }
-            else
-            {
-                if (attempt!.ProviderAppId != gateway.AppId || attempt.Status is "Succeeded" or "Failed"
-                    || attempt.CreatedAt > now.AddSeconds(-30) || attempt.LastQueriedAt > now.AddSeconds(-30)) return null;
-                attempt.LastQueriedAt = now;
-            }
-            await db.SaveChangesAsync(ct);
-            return new Work(paymentId, oid, customerId, attempt!.RefundAttemptId, attempt.ProviderAppId,
-                attempt.MerchantRefundId, original.GatewayTransactionId!, refund.Amount, submit, attempt.LastQueriedAt);
-        }, ct);
-        if (work is null) return;
+        var work = await ClaimAsync();
+        if (work?.Step == Step.Prepare) work = await ClaimAsync();
+        if (work is null || work.Step == Step.Prepare) return;
         db.ChangeTracker.Clear();
-        var result = work.Submit
+        var submit = work.Step == Step.Submit;
+        var result = submit
             ? await gateway.RefundAsync(work.AppId, work.MerchantId, work.OriginalId, work.Amount, ct)
             : await gateway.QueryRefundAsync(work.AppId, work.MerchantId, ct);
         var changed = await orders.ExecuteAsync(async () =>
@@ -99,7 +54,7 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
             if (refund.Status != "Pending" || attempt.Status is "Succeeded" or "Failed"
                 || attempt.LastQueriedAt != work.QueryClaim || attempt.MerchantRefundId != work.MerchantId
                 || attempt.ProviderAppId != work.AppId || refund.Amount != work.Amount) return false;
-            attempt.LastApi = work.Submit ? "Refund" : "QueryRefund";
+            attempt.LastApi = submit ? "Refund" : "QueryRefund";
             attempt.LastReturnCode = result.ReturnCode;
             attempt.LastSubReturnCode = result.SubReturnCode;
             if (result.GatewayRefundId is not null && attempt.GatewayRefundId is not null
@@ -111,9 +66,10 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
                 return false;
             }
             attempt.GatewayRefundId ??= result.GatewayRefundId;
-            if (result.State is "Processing" or "NotFound") attempt.Status = result.State;
+            if (result.State == "Processing" || (result.State == "NotFound" && attempt.Status != "Processing"))
+                attempt.Status = result.State;
             // Only a final query may change the financial record. Timeout/NotFound never release reserved funds.
-            if (work.Submit || result.State is not ("Succeeded" or "Failed"))
+            if (submit || result.State is not ("Succeeded" or "Failed"))
             {
                 await db.SaveChangesAsync(ct);
                 return false;
@@ -142,7 +98,82 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
             await realtime.PublishToPermissionAsync("order.view", message, CancellationToken.None);
             await realtime.PublishToAccountAsync(RealtimeAccountType.Customer, work.CustomerId, message, CancellationToken.None);
         }
+
+        Task<Work?> ClaimAsync() => orders.ExecuteAsync<Work?>(async () =>
+        {
+            db.ChangeTracker.Clear();
+            var order = await LockAsync(oid, customerId, ct);
+            if (order is null) return null;
+            var refund = await db.Payments.SingleAsync(p => p.PaymentId == paymentId, ct);
+            if (refund.Status != "Pending" || refund.Type != "Refund" || refund.Method != "ZaloPay"
+                || refund.OrderId != oid || refund.ApprovedAtUtc is null || refund.ApprovedByEmployeeId is null) return null;
+            var original = await orders.LockZaloPayPaymentAsync(oid, ct);
+            var intent = await orders.GatewayIntentAsync(oid, ct);
+            if (refund.RefundOfPaymentId != original.PaymentId || original.Status != "Succeeded"
+                || intent is not { Status: "Succeeded", Purpose: "Order", VerifiedAtUtc: not null }
+                || intent.ProviderAppId != gateway.AppId || intent.CustomerId != customerId || intent.OrderId != oid
+                || intent.AppliedAtUtc is null || intent.PaymentId != original.PaymentId
+                || intent.FailureReason == "CallbackReceiptMismatch"
+                || intent.ProviderTransactionId != original.GatewayTransactionId || string.IsNullOrEmpty(original.GatewayTransactionId)
+                || intent.ProviderAmountVnd != original.Amount || intent.ExpectedAmountVnd != original.Amount
+                || intent.MerchantTransactionId != original.MerchantTransactionId) return null;
+            var attempts = await db.RefundAttempts.Where(a => a.PaymentId == paymentId).ToListAsync(ct);
+            // Existing ambiguous/multiple legacy attempts require manual reconciliation, not another submission.
+            if (attempts.Count > 1) return null;
+            var attempt = attempts.SingleOrDefault();
+            var now = clock.GetUtcNow();
+            if (attempt is not null && attempt.ProviderAppId != gateway.AppId) return null;
+            Step step;
+            if (attempt is null || attempt.Status == "Created")
+            {
+                var reserved = await db.Payments.Where(p => p.RefundOfPaymentId == original.PaymentId
+                    && (p.Status == "Pending" || p.Status == "Succeeded")).SumAsync(p => p.Amount, ct);
+                var cancelled = order.Details.Where(d => d.Status == "Cancelled" || order.Status == "Cancelled" || order.Status == "Expired")
+                    .Sum(d => d.UnitPrice * d.Quantity - d.DiscountAmount);
+                if (refund.Amount is < 1 or > 999_999_999 || refund.Amount != decimal.Truncate(refund.Amount)
+                    || reserved > original.Amount || reserved > cancelled) return null;
+                if (!await RefundSourceGuard.IsValidAsync(db, order, original, refund, ct)) return null;
+                if (attempt is null)
+                {
+                    attempt = new RefundAttempt { PaymentId = paymentId, ProviderAppId = gateway.AppId,
+                        MerchantRefundId = NewMerchantId(now, gateway.AppId), CreatedAt = now };
+                    db.RefundAttempts.Add(attempt);
+                    step = Step.Prepare;
+                }
+                else
+                {
+                    if (attempt.GatewayRefundId is not null || attempt.LastApi is not null || attempt.LastQueriedAt is not null)
+                        return null;
+                    if (!attempt.MerchantRefundId.StartsWith(VietnamDate(now) + "_", StringComparison.Ordinal))
+                        attempt.MerchantRefundId = NewMerchantId(now, gateway.AppId);
+                    // Start the query cooldown when the dispatch is claimed, including after downtime.
+                    attempt.CreatedAt = now;
+                    attempt.Status = "Submitted";
+                    attempt.LastApi = "Refund";
+                    step = Step.Submit;
+                }
+            }
+            else
+            {
+                if (attempt.Status is "Succeeded" or "Failed" || attempt.CreatedAt > now.AddSeconds(-30)
+                    || attempt.LastQueriedAt > now.AddSeconds(-30)) return null;
+                attempt.LastQueriedAt = now;
+                // A reconciliation decision cannot race a Query still awaiting a response.
+                attempt.LastApi = null;
+                step = Step.Query;
+            }
+            await db.SaveChangesAsync(ct);
+            return new Work(paymentId, oid, customerId, attempt.RefundAttemptId, attempt.ProviderAppId,
+                attempt.MerchantRefundId, original.GatewayTransactionId!, refund.Amount, step, attempt.LastQueriedAt);
+        }, ct);
     }
+
+    private static string VietnamDate(DateTimeOffset now) =>
+        now.ToOffset(TimeSpan.FromHours(7)).ToString("yyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+
+    // 6 + 2 separators + up to 10 app digits + 26 hex digits <= 44.
+    private static string NewMerchantId(DateTimeOffset now, int appId) =>
+        FormattableString.Invariant($"{VietnamDate(now)}_{appId}_{Guid.NewGuid().ToString("N")[..26]}");
 
     private async Task<Order?> LockAsync(int orderId, int customerId, CancellationToken ct)
     {

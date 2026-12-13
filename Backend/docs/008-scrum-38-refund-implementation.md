@@ -2,14 +2,50 @@
 
 ## Phạm vi
 
-Bản sửa dựa trên cây ghép được cung cấp trong SCRUM-38-merged-review.zip, không phải nhánh 4002113 đứng riêng. Tái sử dụng DTO trong DTOs/Orders/OrderCancellationDtos.cs và các route trong OrdersController, OrderRefundManagement của dev. Xóa OrderRefundsController, IOrderRefundService (kèm DTO trùng) và OrderRefundService cũ. Giữ gateway, worker và RefundAttempts.
+Bản tích hợp `f25910a` chứa `dev` tại `0eb3059` và phần hoàn tiền của SCRUM-38. Tái sử dụng DTO trong `DTOs/Orders/OrderCancellationDtos.cs` và route trong `OrdersController` qua `OrderRefundManagement`. Gateway, worker và `RefundAttempts` nối vào cùng luồng duyệt của dev.
 
 - Hủy đơn/món đã thanh toán tạo nghĩa vụ Pending chưa duyệt. Server lưu snapshot bất biến của ID dòng và net VND có tiền hoàn trong Payments.RefundSourceSnapshot cùng transaction hủy. Hủy toàn đơn giữ khóa OrderRefund:{orderId}:All; hủy từng nhóm dòng dùng khóa ổn định theo dòng đầu tiên trong nhóm. Các nhóm rời nhau được giữ riêng, không bỏ qua lần hủy sau chỉ vì có khoản Pending trước đó.
-- Duyệt theo quyền order.view và payment.refund, version và idempotency; kiểm tra nguồn đã hủy, hạn mức gốc và nguồn đang giữ. Replay trả đúng khoản hoàn, không chọn khoản mới nhất. Không tự ghi Succeeded. Worker chỉ gửi khoản đã duyệt, khớp receipt đã áp dụng, nguồn và số tiền; một attempt/mã hoàn lưu trước HTTP. Timeout hoặc NotFound giữ Pending và query cùng mã. Query cuối mới cập nhật Payment/attempt/chứng từ trong một transaction, không ghi ledger ví; event sau commit.
+- Duyệt theo quyền order.view và payment.refund, version và idempotency; kiểm tra nguồn đã hủy, hạn mức gốc và nguồn đang giữ. Replay trả đúng khoản hoàn, không chọn khoản mới nhất. Worker chỉ gửi khoản đã duyệt, khớp receipt đã áp dụng, nguồn và số tiền. Query cuối mới xác nhận thành công và cập nhật Payment/attempt/chứng từ trong một transaction, không ghi ledger ví; event sau commit.
 - Khoản thay thế dùng route dev, sao chép nguồn và amount, kiểm tra tiền nhiệm Failed và không còn attempt chưa chốt, dùng mã mới chỉ sau duyệt. Bản sửa giữ giới hạn một thay thế trực tiếp của dev. Không tự chuyển Failed thành Pending/Succeeded.
 - Migration cộng thêm 20261211190000_AddRefundSourceSnapshot (nullable), không chỉnh migration cũ, không xóa dữ liệu. Snapshot/designer cập nhật thủ công từ model hiện có, phải kiểm bằng EF và SQL fixture trước merge. Script SQL tổng hợp hiện tại đã thiếu một số migration nền; dùng EF MigrateAsync trên DB thử thay vì tự chạy script cũ.
 - Dữ liệu lịch sử không có snapshot: dòng có OrderDetailId xác định rõ nguồn; full late/All chỉ được worker chấp nhận nếu toàn bộ đơn đã đóng, mọi dòng Cancelled, đúng toàn khoản thu và không trùng nguồn. Khoản aggregate từng phần cũ không có snapshot phải đối soát thủ công (không đoán source theo tổng tiền hoặc các dòng hiện tại). GET của aggregate cũ không tự bịa sourceItems. Khoản thay thế aggregate cũ thiếu snapshot bị chặn. Không backfill đại trà.
 - Cấu hình Sandbox, chứng cứ giao dịch thực tế và LAN không được tạo giả; NU1903 là vấn đề thư viện nền, cần báo owner.
+
+## Phục hồi attempt sau restart
+
+- Worker lưu `Created` trước khi claim gửi HTTP. Sau restart, attempt còn `Created` tiếp tục gửi
+  với cùng dòng attempt. Worker chỉ đổi ngày trong mã khi attempt chưa được claim và ngày Việt Nam
+  đã đổi. Claim `Submitted` commit trước HTTP và chỉ một worker có quyền gửi.
+- Với `Submitted`, hệ thống không thể biết tiến trình dừng ngay trước HTTP hay sau khi ZaloPay
+  đã nhận. Worker giữ hạn mức và truy vấn mã cũ. `NotFound` lặp không đủ để đánh dấu thất bại
+  hoặc tạo mã mới. Khoản từng được provider báo đang xử lý tiếp tục được theo dõi bằng mã đã lưu.
+- Nhân viên có `order.view` và `payment.refund` đọc
+  `GET /api/admin/orders/{orderId}/refunds/{refundId}` để lấy `reconciliation`, gồm attempt,
+  AppId và mã hoàn để đối chiếu trong Merchant Portal và với hỗ trợ ZaloPay. Chỉ dùng điểm gọi
+  dưới đây sau khi ZaloPay xác nhận mã cũ **đã đóng, tiền chưa được hoàn và yêu cầu không thể
+  được thực hiện muộn**. Lưu hồ sơ xác nhận trong kênh đối soát của nhóm.
+
+  ```http
+  POST /api/admin/orders/{orderId}/refunds/{refundId}/reconciliation/not-executed
+  Idempotency-Key: <khóa của lần đối soát>
+  Content-Type: application/json
+
+  {
+    "expectedVersion": "<orderVersion từ GET>",
+    "attemptId": 123,
+    "providerCaseReference": "<mã hồ sơ hỗ trợ ZaloPay>",
+    "providerConfirmedNotExecuted": true
+  }
+  ```
+
+  API kiểm tra attempt đúng khoản hoàn, Query gần nhất đã trả `NotFound`, chưa có mã giao dịch
+  hoàn của provider và Query không đang chạy. Người thực hiện chịu trách nhiệm về xác nhận của
+  ZaloPay vì API không truy cập nội dung hồ sơ hỗ trợ. Quyết định, người thực hiện và mã hồ sơ
+  được ghi audit. Khoản cũ đóng `Failed`; route thay thế hiện có có thể tạo một khoản chờ duyệt
+  riêng theo policy. Nếu chưa có xác nhận cuối, giữ nguyên nghĩa vụ, hạn mức và mã cũ.
+
+Tham chiếu [Refund](https://docs.zalopay.vn/vi/docs/specs/order-refund/) và
+[mã trạng thái QueryRefund](https://docs.zalopay.vn/vi/docs/developer-tools/knowledge-base/status-codes/#query-refund-orders-status).
 
 ## Hồi quy trên cây tích hợp
 
@@ -39,8 +75,32 @@ Dùng script read-zalopay-sandbox-evidence.ps1 đã mở rộng để đọc tr�
 3. Refund: hủy đơn đã Paid còn Pending, snapshot nghĩa vụ chưa duyệt, GET refundId/orderVersion rồi POST approve với Idempotency-Key riêng; snapshot sau gửi nhưng trước xác nhận nếu quan sát được. Chỉ khi QueryRefund xác nhận mới chụp snapshot Succeeded (đúng amount/attempt, Payment gốc, invoice net, tồn trả một lần và ví không đổi). Nếu provider từ chối hoặc chưa rõ, ghi đúng trạng thái và blocker. Ca hủy một phần/thu muộn giữ bằng chứng riêng.
 4. LAN: phối hợp owner đo hai máy trên cùng LAN theo 004-realtime-lan-checks.md; ghi event, nhóm nhận và độ trễ thực, không dùng fixture thay số đo.
 
-## Trạng thái kiểm chứng bản sửa này
+## Kiểm chứng ngày 13/12/2026
 
-Chỉ kiểm tra tĩnh và áp patch trên bản sao của ZIP. Môi trường sửa không có .NET SDK, SQL Server hay tài khoản Sandbox; build, test, migration, script evidence, live Sandbox và LAN **chưa chạy**. Không suy từ 257 test của nhánh 4002113 sang cây ghép mới. Không tự duyệt Done/merge/push. Trưởng nhóm xác nhận cuối.
+| Bộ kiểm tra | Kết quả |
+| --- | --- |
+| Build solution tích hợp | 0 lỗi. Có NU1903 cho `Microsoft.Bcl.Cryptography` 10.0.2 và CS8604 trong kiểm thử hủy đơn của dev. |
+| API/SQL tổng | 1.647 ca HTTP, persistence và contract pass. |
+| `--order-zalopay-only` | 93 ca SQL/API pass. Gồm hủy toàn đơn, hủy từng phần, duyệt lặp, hai worker cùng chạy, một lượt Refund và QueryRefund, hai điểm dừng trước HTTP và đối soát cạnh tranh với QueryRefund. |
+| `--order-cancellations-only` | 84 ca SQL/API pass. |
+| `--settlement-only` | 391 ca HTTP/SQL pass, gồm kiểm tra migration giữ dữ liệu tài chính khi downgrade. |
+| `--zalopay-gateway-checks` | 77 ca cấu hình/chữ ký và 128 ca giao thức pass với fixture. |
+| Frontend | Build và 12/12 test ZaloPay pass. |
 
-Follow-up downgrade regression: the new AddRefundSourceSnapshot migration refuses to drop non-null source snapshots (SQL error 51026). Settlement checks explicitly exercise the historical receipt migration SQL guard (51023) and a real downgrade to the predecessor of AddRefundSourceSnapshot, checking that history, source snapshots and applied receipts remain unchanged. Both checks require the isolated SQL fixture; no production downgrade is intended.
+Ca kiểm tra tương thích lịch sử tạo đơn qua API, thanh toán với gateway fixture, hủy qua route dev,
+rồi bỏ snapshot trong DB thử để tái hiện dòng cũ `OrderRefund:{orderId}:All` có `OrderDetailId = null`.
+Ca này kiểm tra duyệt thành công, Refund đúng một lần, QueryRefund cùng mã hoàn và số tiền chờ về 0.
+SQL Server Express dùng database thử riêng và dọn sau mỗi suite.
+
+Sandbox chính thức đã cấp QR cho TopUp #4 20.000đ và Order #3 30.000đ, chứng từ #2.
+Snapshot trước thanh toán trong `.tools/integration-sandbox/review-dec13/before-payment.json`
+ghi ví 0đ, không có ledger mới, đơn chờ và chứng từ chưa thu. Lượt này dùng Query vì
+yêu cầu mở tunnel HTTPS bị chính sách môi trường chặn. Bằng chứng callback thanh toán thật
+và số đo realtime trên hai máy LAN vẫn cần kiểm chứng.
+Lần kiểm tra sau đó trong `review-dec13/latest.json` xác nhận hai mã đã hết hạn khi chưa trả tiền,
+không có receipt thành công, ledger hoặc khoản hoàn.
+
+Migration `AddRefundSourceSnapshot` từ chối xóa snapshot nguồn đã lưu (SQL 51026).
+Bộ settlement đã kiểm cả guard của migration receipt cũ (51023) lẫn downgrade thật về migration
+liền trước `AddRefundSourceSnapshot`. Lịch sử, snapshot nguồn và receipt đã áp dụng được giữ nguyên.
+Trưởng nhóm duyệt cuối.

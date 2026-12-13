@@ -13,10 +13,9 @@ using CyberManagement.Application.Wallets;
 
 namespace CyberManagement.Application.Services;
 
-// Quản trị khoản hoàn của đơn: đọc, duyệt và tạo phương án thay thế cho khoản hoàn ZaloPay Failed.
-// Không tự gửi provider và không tự cộng ví; worker gửi sau khi duyệt (mục 7.2/7.4 contract checkout).
-// Việc gửi hoàn tới provider thuộc adapter của Minh (S3-M-2); task này chỉ ghi nghĩa vụ và duyệt.
-public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePublisher realtime, TimeProvider clock, IWalletLedgerWriter wallet)
+// Quản trị duyệt, đối soát và thay thế khoản hoàn. Worker gọi provider sau khi khoản hoàn được duyệt.
+public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePublisher realtime, TimeProvider clock,
+    IWalletLedgerWriter wallet, IInvoiceService invoices)
 {
     // Đọc danh sách khoản hoàn của đơn, gồm cả Pending/Succeeded/Failed.
     public async Task<RefundPageDto> ListAsync(OrderActor actor, int orderId, int page, int pageSize,
@@ -48,8 +47,83 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
         var refund = refunds.SingleOrDefault(row => row.PaymentId == refundId)
             ?? throw new EntityNotFoundException("Không tìm thấy khoản hoàn của đơn này.");
         var order = await orders.ReadAsync(orderId, null, ct);
-        return Map(refund, refunds, order.Version, actor);
+        var dto = Map(refund, refunds, order.Version, actor);
+        if (refund.Method != "ZaloPay" || refund.Status != "Pending" || refund.ApprovedAtUtc is null) return dto;
+        var attempts = await orders.RefundAttemptsAsync(refundId, ct);
+        if (attempts.Count != 1) return dto;
+        var attempt = attempts[0];
+        return dto with { Reconciliation = new(attempt.RefundAttemptId, attempt.ProviderAppId,
+            attempt.MerchantRefundId, attempt.LastQueriedAt, CanCloseUnexecuted(attempt)) };
     }
+
+    // Record a terminal decision supplied by provider support. A QueryRefund NotFound
+    // by itself never closes an attempt or authorizes another submission.
+    public async Task<RefundDto> CloseUnexecutedAsync(OrderActor actor, int orderId, int refundId,
+        CloseUnexecutedRefundRequest request, string key, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (actor.Type != "Staff") throw new UnauthorizedAccessException();
+        Positive(orderId); Positive(refundId); Positive(request.AttemptId);
+        ValidateKey(key);
+        var reference = request.ProviderCaseReference?.Trim();
+        if (!request.ProviderConfirmedNotExecuted || reference is null || reference.Length is < 4 or > 100
+            || reference.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.' or '/')))
+            throw Invalid("Cần mã hồ sơ ZaloPay xác nhận attempt đã đóng và tiền không được hoàn.");
+        var expected = ParseVersion(request.ExpectedVersion);
+        var route = $"refund-reconcile:{orderId}";
+        var hash = Hash(new { orderId, refundId, request.AttemptId, reference, version = request.ExpectedVersion });
+        int customerId = 0;
+        var changed = false;
+        var result = await orders.ExecuteAsync(async () =>
+        {
+            await orders.AuthorizeAsync(actor, "order.view", ct);
+            await orders.AuthorizeAsync(actor, "payment.refund", ct);
+            customerId = await orders.FindCustomerIdAsync(orderId, null, ct);
+            await wallet.LockCustomerAsync(customerId, ct);
+            var replay = await ReplayAsync(actor, route, key, hash, refundId, false, ct);
+            if (replay is not null) return replay;
+            await orders.LockRelatedSessionAsync(orderId, ct);
+            var order = await orders.LockAsync(orderId, ct) ?? throw new EntityNotFoundException("Không tìm thấy đơn.");
+            if (!order.Version.SequenceEqual(expected)) throw Conflict("OrderVersionConflict", "Đơn đã thay đổi, cần đọc lại.");
+            var refund = await orders.LockRefundAsync(orderId, refundId, ct)
+                ?? throw new EntityNotFoundException("Không tìm thấy khoản hoàn của đơn này.");
+            var attempts = await orders.RefundAttemptsAsync(refundId, ct);
+            if (refund.Method != "ZaloPay" || refund.Status != "Pending" || refund.ApprovedAtUtc is null
+                || attempts.Count != 1 || attempts[0].RefundAttemptId != request.AttemptId)
+                throw Conflict("RefundReconciliationNotAllowed", "Khoản hoàn hoặc attempt không còn đủ điều kiện đối soát.");
+            var attempt = await orders.LockRefundAttemptAsync(refundId, request.AttemptId, ct);
+            if (attempt is null || !CanCloseUnexecuted(attempt))
+                throw Conflict("RefundReconciliationNotAllowed", "Cần kết quả QueryRefund không tìm thấy và chưa có xác nhận đã gửi.");
+            var original = await orders.LockZaloPayPaymentAsync(orderId, ct);
+            var sources = RefundSources.ForValidation(order, original, refund);
+            if (original.Status != "Succeeded" || original.PaymentId != refund.RefundOfPaymentId
+                || !RefundSources.MatchCancelled(order, refund, sources))
+                throw Conflict("RefundReconciliationNotAllowed", "Nguồn hoàn chưa được đối soát.");
+
+            var now = clock.GetUtcNow();
+            refund.RefundSourceSnapshot ??= JsonSerializer.Serialize(sources);
+            attempt.Status = "Failed";
+            refund.Status = "Failed";
+            order.LastChangedAtUtc = now.UtcDateTime > order.LastChangedAtUtc ? now.UtcDateTime : order.LastChangedAtUtc.AddTicks(1);
+            orders.AddAudit(new AuditLog { EmployeeId = actor.Id, EntityType = "Payment", EntityId = refundId,
+                Action = "RefundReconciliation:ProviderConfirmedNotExecuted", CreatedAt = now.UtcDateTime,
+                ResponseJson = JsonSerializer.Serialize(new { request.AttemptId, ProviderCaseReference = reference }) });
+            SaveOperation(actor, route, key, hash, orderId, now);
+            await orders.SaveAsync(ct);
+            await invoices.ApplyFinancialChangeAsync(orderId, null, ct);
+            var refunds = await orders.RefundsAsync(orderId, ct);
+            changed = true;
+            return Map(refunds.Single(row => row.PaymentId == refundId), refunds, Convert.ToBase64String(order.Version), actor);
+        }, ct);
+        if (changed) await PublishAsync(orderId, customerId, ct);
+        return result;
+    }
+
+    private static bool CanCloseUnexecuted(RefundAttempt attempt) => attempt is
+    {
+        Status: "NotFound", LastApi: "QueryRefund", LastReturnCode: 2, LastSubReturnCode: -101,
+        GatewayRefundId: null, LastQueriedAt: not null
+    };
 
     // Duyệt khoản hoàn ZaloPay. Chỉ ghi thông tin duyệt; chưa đồng nghĩa đã hoàn.
     public async Task<RefundDto> ApproveAsync(OrderActor actor, int orderId, int refundId,

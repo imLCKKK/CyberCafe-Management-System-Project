@@ -95,6 +95,13 @@ public sealed class OrdersController(OrderService orders, OrderCancellations can
         OrderVersionRequest request, CancellationToken ct) =>
         Ok(await refunds.ApproveAsync(Staff(), orderId, refundId, request, Key(), ct));
 
+    [HttpPost("admin/orders/{orderId:int}/refunds/{refundId:int}/reconciliation/not-executed")]
+    [Authorize(Policy = "permission:order.view")]
+    [Authorize(Policy = "permission:payment.refund")]
+    public async Task<IActionResult> CloseUnexecutedRefund(int orderId, int refundId,
+        CloseUnexecutedRefundRequest request, CancellationToken ct) =>
+        Ok(await refunds.CloseUnexecutedAsync(Staff(), orderId, refundId, request, Key(), ct));
+
     [HttpPost("admin/orders/{orderId:int}/refunds/{refundId:int}/replacements")]
     [Authorize(Policy = "permission:order.view")]
     [Authorize(Policy = "permission:payment.refund")]

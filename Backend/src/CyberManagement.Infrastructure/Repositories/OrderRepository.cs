@@ -346,6 +346,11 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
         await db.Set<RefundAttempt>().AsNoTracking().Where(x => x.PaymentId == paymentId)
             .OrderBy(x => x.RefundAttemptId).ToListAsync(ct);
 
+    public Task<RefundAttempt?> LockRefundAttemptAsync(int paymentId, int attemptId, CancellationToken ct) =>
+        db.Set<RefundAttempt>().FromSqlInterpolated(
+            $"SELECT * FROM [RefundAttempts] WITH (UPDLOCK, HOLDLOCK) WHERE [PaymentId] = {paymentId} AND [RefundAttemptId] = {attemptId}")
+            .SingleOrDefaultAsync(ct);
+
     // Khoản hoàn đã duyệt mà worker chưa gửi; chỉ claim khi không còn attempt đang chạy.
     public async Task<IReadOnlyList<int>> ApprovedRefundWorkAsync(CancellationToken ct)
     {
