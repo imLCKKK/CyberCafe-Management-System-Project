@@ -12,11 +12,13 @@ tích hợp với luồng hủy và duyệt hoàn của dev, rồi phục hồi 
   và snapshot khi xác minh được toàn bộ nguồn.
 - Attempt còn `Created` có thể tiếp tục sau restart. Attempt đã `Submitted` được
   QueryRefund theo mã đã lưu. Worker chỉ gửi một lần cho mỗi attempt và chỉ xác
-  nhận hoàn thành công sau kết quả QueryRefund cuối.
+  nhận hoàn thành công sau kết quả QueryRefund cuối. Worker đọc lại claim dưới
+  khóa SQL theo khoản hoàn trước HTTP. Cùng khóa bảo vệ đường đóng thủ công.
 - Khi QueryRefund trả `NotFound`, khoản hoàn giữ hạn mức. Nhân viên cần quyền
   `order.view` và `payment.refund` cùng xác nhận khoản cũ đã đóng từ ZaloPay để ghi
   kết quả đối soát qua API. Quyết định được ghi audit. Sau đó luồng hiện có có thể
-  tạo một khoản thay thế chờ duyệt.
+  tạo một khoản thay thế chờ duyệt. Khi QueryRefund trả `-32`, API từ chối
+  thay thế khoản hoàn từng phần với `409 RefundReplacementNotAllowed`.
 - Migration `20261211190000_AddRefundSourceSnapshot` thêm cột nullable để lưu nguồn
   hoàn. Bản sửa phục hồi không thêm migration. Cập nhật database bằng EF migrations
   trên DB thử trước khi ghép. Script SQL tổng hợp cũ còn thiếu migration nền.
@@ -42,7 +44,7 @@ dotnet $checks --zalopay-gateway-checks
 dotnet $checks
 ```
 
-Build .NET và frontend đã thành công. Đã chạy pass 93 ca checkout ZaloPay,
+Build .NET và frontend đã thành công. Đã chạy pass 98 ca checkout ZaloPay,
 84 ca hủy/hoàn, 391 ca settlement, 77 fixture cấu hình/chữ ký, 128 fixture
 giao thức, 1.647 ca API/SQL tổng và 12 test frontend ZaloPay. Các bộ có ca trùng.
 Build còn cảnh báo `NU1903` của `Microsoft.Bcl.Cryptography` 10.0.2 và
@@ -54,12 +56,13 @@ Build còn cảnh báo `NU1903` của `Microsoft.Bcl.Cryptography` 10.0.2 và
    SQL riêng. `main` hiện còn thiếu nhiều thay đổi từ `dev`; ghép trực tiếp nhánh
    SCRUM-38 vào `main` sẽ kéo theo các thay đổi đó.
 2. Sau khi duyệt PR #57, ghép vào `dev` trước. Khi nhánh tích hợp được duyệt để
-   phát hành, dùng PR `dev → main` để kiểm tra toàn bộ thay đổi được đưa lên.
-3. Trước khi đánh dấu Done, cần bằng chứng Sandbox chính thức cho TopUp ghi có,
-   Order thanh toán thành công và Refund được QueryRefund xác nhận. Đối chiếu
-   số dư, ledger, khoản thu/hoàn, hóa đơn và kết quả gửi lại. Web demo đã mở được;
-   các QR trước đã hết hạn khi chưa thanh toán. Số đo SignalR trên hai máy LAN
-   vẫn chưa có.
+   phát hành, dùng PR `dev → main`. Khi chạy bản mới trên môi trường dùng chung,
+   dừng các worker hoàn của bản cũ trước khi cho dùng API đóng và thay thế khoản
+   hoàn. Các worker cũ chưa dùng khóa phiên mới.
+3. Đã xác minh bốn lượt TopUp thật, 50.000đ, 100.000đ, 10.000đ và 20.000đ. Mỗi lượt
+   có đúng một ledger, số dư cuối là 180.000đ. Còn thiếu Order thanh toán thành công, Refund được
+   QueryRefund xác nhận, callback thật và số đo SignalR hai máy LAN. Đối chiếu
+   khoản thu/hoàn và hóa đơn trước khi Trưởng nhóm duyệt Done.
 
 [Chi tiết API đối soát và kịch bản Sandbox](Backend/docs/008-scrum-38-refund-implementation.md) ·
 [Cấu hình Sandbox](Backend/docs/005-zalopay-sandbox-contract.md) ·

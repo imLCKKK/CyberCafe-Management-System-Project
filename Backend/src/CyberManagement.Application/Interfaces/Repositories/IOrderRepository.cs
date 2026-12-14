@@ -45,5 +45,6 @@ public interface IOrderRepository
     Task<Payment?> LockRefundAsync(int orderId, int refundId, CancellationToken ct);
     Task<IReadOnlyList<RefundAttempt>> RefundAttemptsAsync(int paymentId, CancellationToken ct);
     Task<RefundAttempt?> LockRefundAttemptAsync(int paymentId, int attemptId, CancellationToken ct);
+    Task<IAsyncDisposable?> TryAcquireRefundDispatchAsync(int paymentId, CancellationToken ct);
     Task<IReadOnlyList<int>> ApprovedRefundWorkAsync(CancellationToken ct);
 }

@@ -72,6 +72,11 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
         var expected = ParseVersion(request.ExpectedVersion);
         var route = $"refund-reconcile:{orderId}";
         var hash = Hash(new { orderId, refundId, request.AttemptId, reference, version = request.ExpectedVersion });
+        await orders.AuthorizeAsync(actor, "order.view", ct);
+        await orders.AuthorizeAsync(actor, "payment.refund", ct);
+        await using var dispatch = await orders.TryAcquireRefundDispatchAsync(refundId, ct);
+        if (dispatch is null)
+            throw Conflict("RefundReconciliationNotAllowed", "Worker đang gửi lệnh hoàn. Hãy kiểm tra lại kết quả trước khi đối soát.");
         int customerId = 0;
         var changed = false;
         var result = await orders.ExecuteAsync(async () =>
@@ -200,6 +205,11 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
         var expected = ParseVersion(request.ExpectedVersion);
         var hash = Hash(new { orderId, failedRefundId, reason, version = request.ExpectedVersion });
 
+        await orders.AuthorizeAsync(actor, "order.view", ct);
+        await orders.AuthorizeAsync(actor, "payment.refund", ct);
+        await using var dispatch = await orders.TryAcquireRefundDispatchAsync(failedRefundId, ct);
+        if (dispatch is null)
+            throw Conflict("RefundReplacementNotAllowed", "Worker đang gửi lệnh hoàn cũ. Hãy kiểm tra lại kết quả trước khi thay thế.");
         var changed = false;
         int customerId = 0;
         var result = await orders.ExecuteAsync<RefundDto>(async () =>
@@ -231,6 +241,8 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
             var original = (await orders.PaymentsAsync(orderId, ct)).SingleOrDefault(row =>
                 row.PaymentId == failed.RefundOfPaymentId && row.Type == "Payment" && row.Status == "Succeeded" && row.Method == "ZaloPay")
                 ?? throw Conflict("RefundReplacementNotAllowed", "Không tìm thấy khoản thu gốc của đơn.");
+            if (failed.Amount < original.Amount && attempts.Any(PartialRefundUnsupported))
+                throw Conflict("RefundReplacementNotAllowed", "ZaloPay đã xác nhận giao dịch không hỗ trợ hoàn từng phần.");
             // Replacements must copy the immutable source. A legacy ambiguous aggregate is held for reconciliation.
             var sourceItems = RefundSources.Read(failed);
             if (!RefundSources.MatchCancelled(order, failed, sourceItems))
@@ -273,6 +285,11 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
     }
 
     private static RefundSourceItemDto[] SourceItemsOf(Payment refund) => RefundSources.Read(refund);
+
+    private static bool PartialRefundUnsupported(RefundAttempt attempt) => attempt is
+    {
+        Status: "Failed", LastApi: "QueryRefund", LastReturnCode: 2, LastSubReturnCode: -32
+    };
 
     private RefundDto Map(Payment refund, IReadOnlyList<Payment> all, string orderVersion, OrderActor actor)
     {

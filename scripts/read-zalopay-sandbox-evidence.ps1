@@ -83,7 +83,8 @@ OUTER APPLY (
     SELECT COUNT(*) AS EntryCount, SUM(entry.Amount) AS CreditVnd
     FROM WalletTransactions entry
     WHERE i.Purpose = 'TopUp' AND entry.CustomerId = i.CustomerId
-      AND entry.SourceType = 'ZaloPayTopUp' AND entry.SourceId = CONVERT(varchar(20), i.IntentId)
+      AND entry.SourceType = 'ZaloPayTopUp'
+      AND entry.SourceId COLLATE Latin1_General_100_BIN2 = i.MerchantTransactionId COLLATE Latin1_General_100_BIN2
 ) w
 OUTER APPLY (
     SELECT SUM(CASE WHEN r.Status = 'Pending' THEN r.Amount ELSE 0 END) AS PendingVnd,

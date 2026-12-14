@@ -19,6 +19,12 @@ Bản tích hợp `f25910a` chứa `dev` tại `0eb3059` và phần hoàn tiền
 - Với `Submitted`, hệ thống không thể biết tiến trình dừng ngay trước HTTP hay sau khi ZaloPay
   đã nhận. Worker giữ hạn mức và truy vấn mã cũ. `NotFound` lặp không đủ để đánh dấu thất bại
   hoặc tạo mã mới. Khoản từng được provider báo đang xử lý tiếp tục được theo dõi bằng mã đã lưu.
+- Việc gửi Refund và đóng thủ công sử dụng chung khóa phiên SQL theo Refund Payment ID.
+  Worker lấy khóa và đọc lại attempt ngay trước HTTP. Nếu bị dừng sau commit claim rồi khoản cũ
+  đã đóng, worker cũ bỏ lệnh gửi khi chạy tiếp. Nếu worker đang giữ khóa để gửi, API đóng trả
+  409. Khóa phiên được giữ qua HTTP. Transaction ghi dữ liệu chỉ mở ở từng bước SQL.
+- QueryRefund xác nhận mã `-32` khiến khoản hoàn từng phần chuyển Failed. API thay thế
+  trả `409 RefundReplacementNotAllowed` và giữ nguyên nghĩa vụ cần đối soát.
 - Nhân viên có `order.view` và `payment.refund` đọc
   `GET /api/admin/orders/{orderId}/refunds/{refundId}` để lấy `reconciliation`, gồm attempt,
   AppId và mã hoàn để đối chiếu trong Merchant Portal và với hỗ trợ ZaloPay. Chỉ dùng điểm gọi
@@ -81,7 +87,7 @@ Dùng script read-zalopay-sandbox-evidence.ps1 đã mở rộng để đọc tr�
 | --- | --- |
 | Build solution tích hợp | 0 lỗi. Có NU1903 cho `Microsoft.Bcl.Cryptography` 10.0.2 và CS8604 trong kiểm thử hủy đơn của dev. |
 | API/SQL tổng | 1.647 ca HTTP, persistence và contract pass. |
-| `--order-zalopay-only` | 93 ca SQL/API pass. Gồm hủy toàn đơn, hủy từng phần, duyệt lặp, hai worker cùng chạy, một lượt Refund và QueryRefund, hai điểm dừng trước HTTP và đối soát cạnh tranh với QueryRefund. |
+| `--order-zalopay-only` | 98 ca SQL/API pass. Có ca worker cũ chạy tiếp sau khi đóng và gửi khoản thay thế, ca khóa dispatch khi đang gửi, và ca `-32` chặn thay thế khoản hoàn từng phần. |
 | `--order-cancellations-only` | 84 ca SQL/API pass. |
 | `--settlement-only` | 391 ca HTTP/SQL pass, gồm kiểm tra migration giữ dữ liệu tài chính khi downgrade. |
 | `--zalopay-gateway-checks` | 77 ca cấu hình/chữ ký và 128 ca giao thức pass với fixture. |
@@ -99,6 +105,40 @@ yêu cầu mở tunnel HTTPS bị chính sách môi trường chặn. Bằng ch�
 và số đo realtime trên hai máy LAN vẫn cần kiểm chứng.
 Lần kiểm tra sau đó trong `review-dec13/latest.json` xác nhận hai mã đã hết hạn khi chưa trả tiền,
 không có receipt thành công, ledger hoặc khoản hoàn.
+
+### TopUp thành công trên ZaloPay Sandbox
+
+Người dùng quét thêm hai lượt ngày 13/12/2026. Lượt kiểm tra lại ngày 14/12 đọc
+receipt, ledger và số dư từ database SQL của demo dùng gateway Sandbox chính thức.
+
+| Intent nội bộ | Giờ xác nhận UTC+7 | Số tiền xác minh | Ledger | Số dư sau cộng |
+| --- | --- | --- | --- | --- |
+| #5 | 22:41:43 | 50.000đ | #1, một dòng | 50.000đ |
+| #6 | 22:42:43 | 100.000đ | #2, một dòng | 150.000đ |
+
+Sync lại ba lần mỗi intent giữ nguyên đúng một dòng ledger, ledger ID và số dư 150.000đ.
+Snapshot đã lọc nằm trong `.tools/integration-sandbox/review-dec14/topups-before-replay.json`
+và `topups-after-replay.json`. Script đối chiếu khóa nguồn TopUp theo merchant ID lưu ở
+intent; bản cũ đếm theo intent ID nên đã báo sai số dòng.
+Đây là bằng chứng TopUp và replay. Order đã thanh toán, Refund thành công, callback thật
+và SignalR hai máy vẫn cần lượt kiểm tra riêng.
+
+Lượt thử Order #4 ngày 14/12/2026 dùng intent #8, 30.000đ và hóa đơn #3.
+API trả URL Sandbox và trình tạo QR đọc được URL đó. Sau hạn lúc 18:16 giờ Việt Nam,
+Query xác nhận intent `Expired` và chưa có khoản thu. SQL ghi Order và Payment hết hạn,
+hóa đơn hủy và đúng một dòng trả tồn. Lượt này chưa tạo khoản hoàn. Snapshot cục bộ
+`before-order-payment.json` và `after-order-query.json` nằm cùng thư mục `review-dec14`.
+
+Sau đó, hai lượt **TopUp** mới cũng được Query Sandbox xác nhận ngày 14/12/2026.
+
+| Intent nội bộ | Giờ xác nhận UTC+7 | Số tiền xác minh | Ledger | Số dư sau cộng |
+| --- | --- | --- | --- | --- |
+| #9 | 18:20:43 | 10.000đ | #3, một dòng | 160.000đ |
+| #10 | 18:21:42 | 20.000đ | #4, một dòng | 180.000đ |
+
+Sync lại ba lần mỗi intent giữ nguyên ledger, thời điểm ghi có và số dư 180.000đ.
+Snapshot cục bộ `topups-9-10-before-replay.json` và `topups-9-10-after-replay.json`
+không chứa secret hoặc URL thanh toán.
 
 Migration `AddRefundSourceSnapshot` từ chối xóa snapshot nguồn đã lưu (SQL 51026).
 Bộ settlement đã kiểm cả guard của migration receipt cũ (51023) lẫn downgrade thật về migration

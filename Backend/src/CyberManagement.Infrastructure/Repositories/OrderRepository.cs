@@ -351,6 +351,34 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
             $"SELECT * FROM [RefundAttempts] WITH (UPDLOCK, HOLDLOCK) WHERE [PaymentId] = {paymentId} AND [RefundAttemptId] = {attemptId}")
             .SingleOrDefaultAsync(ct);
 
+    public async Task<IAsyncDisposable?> TryAcquireRefundDispatchAsync(int paymentId, CancellationToken ct)
+    {
+        // Closing this dedicated session releases the app lock. No SQL transaction spans HTTP.
+        var settings = new SqlConnectionStringBuilder(db.Database.GetConnectionString()) { Pooling = false };
+        var connection = new SqlConnection(settings.ConnectionString);
+        try
+        {
+            await connection.OpenAsync(ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource = @key, @LockMode = 'Exclusive',
+                    @LockOwner = 'Session', @LockTimeout = 0;
+                SELECT @result;
+                """;
+            command.Parameters.Add("@key", System.Data.SqlDbType.NVarChar, 255).Value =
+                FormattableString.Invariant($"ZaloPayRefundDispatch:{paymentId}");
+            if ((int)(await command.ExecuteScalarAsync(ct))! >= 0) return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+        await connection.DisposeAsync();
+        return null;
+    }
+
     // Khoản hoàn đã duyệt mà worker chưa gửi; chỉ claim khi không còn attempt đang chạy.
     public async Task<IReadOnlyList<int>> ApprovedRefundWorkAsync(CancellationToken ct)
     {

@@ -42,6 +42,8 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
         if (work is null || work.Step == Step.Prepare) return;
         db.ChangeTracker.Clear();
         var submit = work.Step == Step.Submit;
+        await using var dispatch = submit ? await orders.TryAcquireRefundDispatchAsync(work.PaymentId, ct) : null;
+        if (submit && (dispatch is null || !await CanDispatchAsync(work, ct))) return;
         var result = submit
             ? await gateway.RefundAsync(work.AppId, work.MerchantId, work.OriginalId, work.Amount, ct)
             : await gateway.QueryRefundAsync(work.AppId, work.MerchantId, ct);
@@ -174,6 +176,13 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
     // 6 + 2 separators + up to 10 app digits + 26 hex digits <= 44.
     private static string NewMerchantId(DateTimeOffset now, int appId) =>
         FormattableString.Invariant($"{VietnamDate(now)}_{appId}_{Guid.NewGuid().ToString("N")[..26]}");
+
+    private Task<bool> CanDispatchAsync(Work work, CancellationToken ct) =>
+        db.RefundAttempts.AsNoTracking().AnyAsync(attempt => attempt.RefundAttemptId == work.AttemptId
+            && attempt.PaymentId == work.PaymentId && attempt.MerchantRefundId == work.MerchantId
+            && attempt.ProviderAppId == work.AppId && attempt.Status == "Submitted"
+            && attempt.LastApi == "Refund" && attempt.LastQueriedAt == null
+            && attempt.Payment.Status == "Pending" && attempt.Payment.Amount == work.Amount, ct);
 
     private async Task<Order?> LockAsync(int orderId, int customerId, CancellationToken ct)
     {

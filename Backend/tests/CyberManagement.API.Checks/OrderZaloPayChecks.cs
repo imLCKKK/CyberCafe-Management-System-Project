@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -46,7 +47,12 @@ internal static class OrderZaloPayChecks
             ["ConnectionStrings:DefaultConnection"] = connection });
         builder.Services.AddInfrastructureServices(builder.Configuration);
         var failure = new SettlementFailure();
-        builder.Services.AddDbContext<ApplicationDbContext>(options => { fixture.Configure(options); options.AddInterceptors(failure); });
+        var dispatchPause = new RefundDispatchPause();
+        builder.Services.AddDbContext<ApplicationDbContext>(options =>
+        {
+            fixture.Configure(options);
+            options.AddInterceptors(failure, dispatchPause);
+        });
         builder.Services.AddApplicationServices(); builder.Services.AddApiServices(builder.Configuration);
         var clock = new CheckoutClock(); builder.Services.AddSingleton<TimeProvider>(clock);
         var events = new CheckoutEvents(); builder.Services.AddSingleton<IRealtimePublisher>(events);
@@ -650,6 +656,102 @@ internal static class OrderZaloPayChecks
                     && refundGateway.Submissions == beforeCrash);
             clock.Reset();
 
+            var (staleOrder, staleRefund) = await CancelAndApprove("stale-dispatch", "261120000000103");
+            var priorSubmissions = refundGateway.Submissions;
+            dispatchPause.PaymentId = staleRefund;
+            var staleDispatch = ProcessRefund(staleRefund);
+            try
+            {
+                await dispatchPause.ClaimCommitted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                var staleAttempt = await ReadAttempt(staleRefund);
+                clock.Now = clock.Now.AddSeconds(31);
+                await ProcessRefund(staleRefund);
+                var stalePath = $"/api/admin/orders/{staleOrder}/refunds/{staleRefund}";
+                using (var response = await AdminSend(HttpMethod.Post, stalePath + "/reconciliation/not-executed",
+                    new CloseUnexecutedRefundRequest((await Read(staleOrder)).Version, staleAttempt.RefundAttemptId,
+                        "SANDBOX-FIXTURE-103", true), "stale-close"))
+                    Check("A claimed refund paused before dispatch can be closed with provider evidence", response.StatusCode == HttpStatusCode.OK);
+                using var replacementResponse = await AdminSend(HttpMethod.Post, stalePath + "/replacements",
+                    new RefundReplacementRequest { ExpectedVersion = (await Read(staleOrder)).Version, Reason = "Stale worker fixture" }, "stale-replace");
+                replacementResponse.EnsureSuccessStatusCode();
+                var replacement = (await replacementResponse.Content.ReadFromJsonAsync<RefundDto>())!;
+                using var approveReplacement = await AdminSend(HttpMethod.Post,
+                    $"/api/admin/orders/{staleOrder}/refunds/{replacement.Id}/approve",
+                    new OrderVersionRequest(replacement.OrderVersion), "stale-approve-replacement");
+                approveReplacement.EnsureSuccessStatusCode();
+                await ProcessRefund(replacement.Id);
+            }
+            finally
+            {
+                dispatchPause.Resume.TrySetResult();
+                await staleDispatch;
+            }
+            Check("Stale worker skips Refund after closure and only the replacement is sent",
+                refundGateway.Submissions == priorSubmissions + 1
+                && (await ReadAttempt(staleRefund)).Status == "Failed"
+                && refundGateway.LastRefundId != (await ReadAttempt(staleRefund)).MerchantRefundId);
+            clock.Reset();
+
+            var (sendingOrder, sendingRefund) = await CancelAndApprove("locked-dispatch", "261120000000105");
+            var sendEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var continueSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            refundGateway.BeforeSubmission = async () =>
+            {
+                sendEntered.TrySetResult();
+                await continueSend.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            };
+            var activeSend = ProcessRefund(sendingRefund);
+            try
+            {
+                await sendEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                clock.Now = clock.Now.AddSeconds(31);
+                await ProcessRefund(sendingRefund);
+                var sendingAttempt = await ReadAttempt(sendingRefund);
+                using var response = await AdminSend(HttpMethod.Post,
+                    $"/api/admin/orders/{sendingOrder}/refunds/{sendingRefund}/reconciliation/not-executed",
+                    new CloseUnexecutedRefundRequest((await Read(sendingOrder)).Version, sendingAttempt.RefundAttemptId,
+                        "SANDBOX-FIXTURE-105", true), "sending-close");
+                Check("A concurrent NotFound cannot close a refund while another worker owns the dispatch lock",
+                    sendingAttempt.Status == "NotFound" && response.StatusCode == HttpStatusCode.Conflict
+                    && (await Read(sendingOrder)).Payment.RefundPendingAmount == 10000);
+            }
+            finally
+            {
+                continueSend.TrySetResult();
+                try { await activeSend; } finally { refundGateway.BeforeSubmission = null; }
+            }
+            clock.Reset();
+
+            using var unsupportedResponse = await Send(body with { VoucherCode = null,
+                Items = [new(product, 1), new(otherProduct, 1)] }, "zalo-unsupported-partial");
+            unsupportedResponse.EnsureSuccessStatusCode();
+            var unsupported = (await unsupportedResponse.Content.ReadFromJsonAsync<OrderDto>())!;
+            await Succeed(unsupported.Id, "261120000000104");
+            using (var response = await AdminSend(HttpMethod.Post, $"/api/admin/orders/{unsupported.Id}/cancellations",
+                new CancelOrderRequest { ItemIds = [unsupported.Items.Single(x => x.ProductId == product).Id],
+                    Reason = "Provider partial refund limitation", ExpectedVersion = (await Read(unsupported.Id)).Version }, "unsupported-cancel"))
+                response.EnsureSuccessStatusCode();
+            var unsupportedPath = $"/api/admin/orders/{unsupported.Id}/refunds";
+            using var unsupportedList = await AdminSend(HttpMethod.Get, unsupportedPath, null, null);
+            var unsupportedRefund = (await unsupportedList.Content.ReadFromJsonAsync<RefundPageDto>())!.Items.Single();
+            using (var response = await AdminSend(HttpMethod.Post, $"{unsupportedPath}/{unsupportedRefund.Id}/approve",
+                new OrderVersionRequest(unsupportedRefund.OrderVersion), "unsupported-approve"))
+                response.EnsureSuccessStatusCode();
+            await ProcessRefund(unsupportedRefund.Id);
+            refundGateway.QueryResult = new("Failed", null, 2, -32);
+            clock.Now = clock.Now.AddSeconds(31);
+            await ProcessRefund(unsupportedRefund.Id);
+            using (var response = await AdminSend(HttpMethod.Post, $"{unsupportedPath}/{unsupportedRefund.Id}/replacements",
+                new RefundReplacementRequest { ExpectedVersion = (await Read(unsupported.Id)).Version, Reason = "Unsupported partial replacement" }, "unsupported-replace"))
+                Check("Provider -32 blocks a partial replacement with the contract 409",
+                    response.StatusCode == HttpStatusCode.Conflict
+                    && (await response.Content.ReadAsStringAsync()).Contains("RefundReplacementNotAllowed", StringComparison.Ordinal)
+                    && (await ReadAttempt(unsupportedRefund.Id)).Status == "Failed");
+            using (var response = await AdminSend(HttpMethod.Get, unsupportedPath, null, null))
+                Check("Rejected partial replacement leaves only the original failed refund",
+                    (await response.Content.ReadFromJsonAsync<RefundPageDto>())!.Items.Single().Status == "Failed");
+            clock.Reset();
+
             await using (var scope = app.Services.CreateAsyncScope())
             { var db = Db(scope); (await db.Products.FindAsync(product))!.Stock = 1; await db.SaveChangesAsync(); }
             var stockRace = await Task.WhenAll(Send(body with { VoucherCode = null }, "zalo-last-stock-a"), Send(body with { VoucherCode = null }, "zalo-last-stock-b"));
@@ -777,17 +879,17 @@ internal static class OrderZaloPayChecks
         public string? LastOriginalId { get; private set; }
         public string? LastRefundId { get; private set; }
         public string? LastQueryId { get; private set; }
-        public Action? BeforeSubmission { get; set; }
+        public Func<Task>? BeforeSubmission { get; set; }
         public Func<Task>? BeforeQuery { get; set; }
         public bool Enabled => true;
         public int AppId => 2553;
         public GatewayRefundResult QueryResult { get; set; } = new("NotFound", null, 2, -101);
-        public Task<GatewayRefundResult> RefundAsync(int appId, string merchantRefundId, string originalTransactionId, decimal amount, CancellationToken ct)
+        public async Task<GatewayRefundResult> RefundAsync(int appId, string merchantRefundId, string originalTransactionId, decimal amount, CancellationToken ct)
         {
-            BeforeSubmission?.Invoke();
+            if (BeforeSubmission is { } before) await before();
             LastAmount = amount; LastOriginalId = originalTransactionId; LastRefundId = merchantRefundId;
             Interlocked.Increment(ref submissions);
-            return Task.FromResult(new GatewayRefundResult("Unavailable"));
+            return new GatewayRefundResult("Unavailable");
         }
         public async Task<GatewayRefundResult> QueryRefundAsync(int appId, string merchantRefundId, CancellationToken ct)
         {
@@ -801,6 +903,21 @@ internal static class OrderZaloPayChecks
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
         public override DateTimeOffset GetUtcNow() => Now;
         public void Reset() => Now = DateTimeOffset.UtcNow;
+    }
+    private sealed class RefundDispatchPause : DbTransactionInterceptor
+    {
+        public int PaymentId;
+        public TaskCompletionSource ClaimCommitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (PaymentId != 0 && eventData.Context!.ChangeTracker.Entries<RefundAttempt>()
+                .Any(entry => entry.Entity.PaymentId == PaymentId && entry.Entity.Status == "Submitted")
+                && ClaimCommitted.TrySetResult())
+                await Resume.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+        }
     }
     private sealed class SettlementFailure : SaveChangesInterceptor
     {
