@@ -123,8 +123,7 @@ Sync lại ba lần mỗi intent giữ nguyên đúng một dòng ledger, ledger
 Snapshot đã lọc nằm trong `.tools/integration-sandbox/review-dec14/topups-before-replay.json`
 và `topups-after-replay.json`. Script đối chiếu khóa nguồn TopUp theo merchant ID lưu ở
 intent; bản cũ đếm theo intent ID nên đã báo sai số dòng.
-Đây là bằng chứng TopUp và replay. Order đã thanh toán, Refund thành công, callback thật
-và SignalR hai máy vẫn cần lượt kiểm tra riêng.
+Đây là bằng chứng TopUp và replay. Kết quả checkout ngày 14/12 ở phần bên dưới.
 
 Lượt thử Order #4 ngày 14/12/2026 dùng intent #8, 30.000đ và hóa đơn #3.
 API trả URL Sandbox và trình tạo QR đọc được URL đó. Sau hạn lúc 18:16 giờ Việt Nam,
@@ -142,6 +141,37 @@ Sau đó, hai lượt **TopUp** mới cũng được Query Sandbox xác nhận n
 Sync lại ba lần mỗi intent giữ nguyên ledger, thời điểm ghi có và số dư 180.000đ.
 Snapshot cục bộ `topups-9-10-before-replay.json` và `topups-9-10-after-replay.json`
 không chứa secret hoặc URL thanh toán.
+
+### Checkout và đối soát hoàn trên ZaloPay Sandbox 14/12/2026
+
+Demo dùng DB SQL riêng của SCRUM-38 và assembly API mang mã `080775b`. Bản
+`d2610a2` đã qua build và hồi quy riêng. Các ID bên dưới là ID nội bộ.
+
+| Bước | Kết quả đối chiếu |
+| --- | --- |
+| Checkout Order #6, intent #12 | Trước quét, hóa đơn #5 chưa thu. Lúc 23:30:20 giờ Việt Nam, Query Sandbox xác minh 30.000đ và tạo liên kết với đúng một Payment #5 `Succeeded`. Hóa đơn ghi thu 30.000đ. Hai lần Sync giữ nguyên Payment và số tiền. |
+| Hủy và duyệt hoàn | Order chuyển `Cancelled`, tồn được trả một lần. Duyệt và gửi lại cùng khóa cùng trả Refund #6, 30.000đ, một nghĩa vụ và một attempt. |
+| QueryRefund | Trả `return_code=2`, `sub_return_code=-101` cho attempt #1. Refund giữ `Pending`, hóa đơn ghi thu 30.000đ, đã hoàn 0đ. Ví vẫn 180.000đ với bốn dòng ledger. |
+
+Probe không dùng mã giao dịch thanh toán nhận HTTP 403 với trang HTML từ
+`/v2/refund` ở cả dạng form và JSON. Probe tới `/v2/query_refund` nhận HTTP 200.
+Chưa xác định nguyên nhân 403 của endpoint. Tiếp tục đối chiếu mã hoàn đã lưu
+với ZaloPay trước khi duyệt khoản thay thế.
+[Mã trạng thái ZaloPay](https://docs.zalopay.vn/vi/docs/developer-tools/knowledge-base/status-codes/)
+
+Snapshot cục bộ trong `.tools/integration-sandbox/acceptance/` có tên
+`order-6-before-payment.json`, `order-6-after-payment.json`,
+`order-6-after-sync-replay.json` và `order-6-refund-status.json`.
+Callback thanh toán thật và phép đo SignalR trên hai máy LAN vẫn chờ nghiệm thu.
+
+### Kiểm tra SignalR trên một máy ngày 14/12/2026
+
+Bộ `frontend/tests/run-realtime-live.mjs` chạy trên bản `d2610a2`, hai phiên
+trình duyệt tách riêng, SDK SignalR, Kestrel và SQL Server thử. Mỗi luồng có 10
+lượt. Từ lúc gửi thao tác đến lúc nhận sự kiện và đọc lại API, ví mất tối đa
+176 ms và đơn mất tối đa 267 ms. Các ca phân quyền, reconnect và đọc bù sau
+restart đều đạt. Artifact ghi `lanAccepted: false`; phép đo dành cho hai máy
+vật lý được thực hiện riêng theo [kịch bản LAN](004-realtime-lan-checks.md).
 
 Migration `AddRefundSourceSnapshot` từ chối xóa snapshot nguồn đã lưu (SQL 51026).
 Bộ settlement đã kiểm cả guard của migration receipt cũ (51023) lẫn downgrade thật về migration

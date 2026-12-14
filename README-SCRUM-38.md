@@ -78,9 +78,13 @@ và gói dùng chung cần được nhóm xử lý trước khi phát hành.
    dừng các worker hoàn của bản cũ trước khi cho dùng API đóng và thay thế khoản
    hoàn. Các worker cũ chưa dùng khóa phiên mới.
 3. Đã xác minh bốn lượt TopUp thật, 50.000đ, 100.000đ, 10.000đ và 20.000đ. Mỗi lượt
-   có đúng một ledger, số dư cuối là 180.000đ. Còn thiếu Order thanh toán thành công, Refund được
-   QueryRefund xác nhận, callback thật và số đo SignalR hai máy LAN. Đối chiếu
-   khoản thu/hoàn và hóa đơn trước khi Trưởng nhóm duyệt Done.
+   có đúng một ledger, số dư cuối là 180.000đ. Ngày 14/12, Sandbox xác nhận Order #6
+   thu 30.000đ, ghi đúng một Payment và hóa đơn #5 ghi đủ 30.000đ. Sync hai lần giữ
+   nguyên khoản thu. Demo chạy với assembly mang mã `080775b`, còn kết quả build và
+   SQL ở trên thuộc bản review mới hơn.
+4. Hủy Order #6 trả tồn một lần và tạo một khoản hoàn 30.000đ. Khoản hoàn đã duyệt
+   vẫn `Pending` vì QueryRefund trả `-101`. Còn thiếu Refund thành công, callback
+   thật và số đo SignalR hai máy LAN. Trưởng nhóm duyệt Done sau khi có bằng chứng.
 
 [Chi tiết API đối soát và kịch bản Sandbox](Backend/docs/008-scrum-38-refund-implementation.md) ·
 [Cấu hình Sandbox](Backend/docs/005-zalopay-sandbox-contract.md) ·

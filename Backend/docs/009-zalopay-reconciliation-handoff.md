@@ -129,11 +129,10 @@ và `npm.cmd --prefix frontend run build`.
   Snapshot lúc 17:25 trong `live-expired.json` ghi số dư 0đ, 0 ledger TopUp,
   Order và Payment hết hạn, đúng một lần trả tồn, chứng từ `Cancelled` và
   0đ hoàn chờ/đã hoàn. Hai mã này đã hết hạn, lần thử tiếp cần tạo lượt mới.
-- Chưa có lượt quét trên app ở SCRUM-38. Chưa có bằng chứng Sandbox thật về
-  callback thành công, ghi có, checkout trả tiền và hoàn tiền. Ca trễ/lặp,
-  quyền và đối soát tiền đã chạy bằng fixture SQL; SignalR kiểm tra nhóm
-  nhận bằng test, chưa đo trên hai máy LAN. Còn chờ bảng đối chiếu hủy/hoàn
-  từ Khang để nghiệm thu liên module. Trưởng nhóm duyệt cuối.
+- Lượt 01/12 kết thúc khi các mã hết hạn. Xem [kết quả Sandbox 14/12](008-scrum-38-refund-implementation.md)
+  cho các lượt TopUp, Checkout và đối soát hoàn tiếp theo. Ca trễ/lặp,
+  quyền và nhóm nhận SignalR đã qua fixture SQL. Callback thanh toán thật, Refund
+  thành công và số đo SignalR hai máy LAN còn chờ nghiệm thu.
 
 Đặc tả provider: [Create Order](https://docs.zalopay.vn/docs/specs/order-create/),
 [Query Order Status](https://docs.zalopay.vn/docs/specs/order-query/) và
