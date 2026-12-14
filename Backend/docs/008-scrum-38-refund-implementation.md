@@ -25,6 +25,9 @@ Bản tích hợp `f25910a` chứa `dev` tại `0eb3059` và phần hoàn tiền
   409. Khóa phiên được giữ qua HTTP. Transaction ghi dữ liệu chỉ mở ở từng bước SQL.
 - QueryRefund xác nhận mã `-32` khiến khoản hoàn từng phần chuyển Failed. API thay thế
   trả `409 RefundReplacementNotAllowed` và giữ nguyên nghĩa vụ cần đối soát.
+  API danh sách và chi tiết trả `canReplace=false`. Nếu khoản hoàn từng phần khác
+  của cùng khoản thu chưa được claim gửi, worker ghi Failed và audit mà không gửi
+  Refund. Nghĩa vụ hủy còn lại vẫn xuất hiện trong số tiền chưa hoàn.
 - Nhân viên có `order.view` và `payment.refund` đọc
   `GET /api/admin/orders/{orderId}/refunds/{refundId}` để lấy `reconciliation`, gồm attempt,
   AppId và mã hoàn để đối chiếu trong Merchant Portal và với hỗ trợ ZaloPay. Chỉ dùng điểm gọi
@@ -87,7 +90,7 @@ Dùng script read-zalopay-sandbox-evidence.ps1 đã mở rộng để đọc tr�
 | --- | --- |
 | Build solution tích hợp | 0 lỗi. Có NU1903 cho `Microsoft.Bcl.Cryptography` 10.0.2 và CS8604 trong kiểm thử hủy đơn của dev. |
 | API/SQL tổng | 1.647 ca HTTP, persistence và contract pass. |
-| `--order-zalopay-only` | 98 ca SQL/API pass. Có ca worker cũ chạy tiếp sau khi đóng và gửi khoản thay thế, ca khóa dispatch khi đang gửi, và ca `-32` chặn thay thế khoản hoàn từng phần. |
+| `--order-zalopay-only` | 100 ca SQL/API pass. Có ca worker cũ chạy tiếp sau khi đóng và gửi khoản thay thế, ca khóa dispatch khi đang gửi, và ca `-32` chặn thay thế trên API đồng thời chặn gửi lượt hoàn từng phần khác của cùng khoản thu. |
 | `--order-cancellations-only` | 84 ca SQL/API pass. |
 | `--settlement-only` | 391 ca HTTP/SQL pass, gồm kiểm tra migration giữ dữ liệu tài chính khi downgrade. |
 | `--zalopay-gateway-checks` | 77 ca cấu hình/chữ ký và 128 ca giao thức pass với fixture. |

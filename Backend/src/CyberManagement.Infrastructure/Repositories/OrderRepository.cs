@@ -326,6 +326,23 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
         await db.Payments.AsNoTracking().Where(x => x.OrderId == orderId && x.Type == "Refund")
             .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.PaymentId).ToListAsync(ct);
 
+    public async Task<IReadOnlySet<int>> PartialRefundBlockedIdsAsync(int orderId, CancellationToken ct)
+    {
+        // The provider restriction belongs to the original charge, including other
+        // cancelled lines that use the same charge.
+        var blockedCharges = db.RefundAttempts.Where(attempt => attempt.Status == "Failed"
+            && attempt.LastApi == "QueryRefund" && attempt.LastReturnCode == 2 && attempt.LastSubReturnCode == -32
+            && attempt.Payment.OrderId == orderId && attempt.Payment.Type == "Refund" && attempt.Payment.Method == "ZaloPay")
+            .Select(attempt => attempt.Payment.RefundOfPaymentId);
+        var ids = await db.Payments.Where(refund => refund.OrderId == orderId && refund.Type == "Refund"
+                && refund.Method == "ZaloPay" && blockedCharges.Contains(refund.RefundOfPaymentId)
+                && db.Payments.Any(original => original.PaymentId == refund.RefundOfPaymentId
+                    && original.OrderId == orderId && original.Type == "Payment" && original.Method == "ZaloPay"
+                    && original.Amount > refund.Amount))
+            .Select(refund => refund.PaymentId).ToListAsync(ct);
+        return ids.ToHashSet();
+    }
+
     public async Task<Payment?> LockRefundAsync(int orderId, int refundId, CancellationToken ct)
     {
         var snapshot = await db.Payments.FromSqlInterpolated(

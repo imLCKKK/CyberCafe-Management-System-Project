@@ -37,8 +37,10 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
         var orderId = await db.Payments.AsNoTracking().Where(p => p.PaymentId == paymentId).Select(p => p.OrderId).SingleOrDefaultAsync(ct);
         if (orderId is not int oid) return;
         var customerId = await orders.FindCustomerIdAsync(oid, null, ct);
+        var blockedPartialRefund = false;
         var work = await ClaimAsync();
         if (work?.Step == Step.Prepare) work = await ClaimAsync();
+        if (blockedPartialRefund) await PublishOrderChangedAsync(oid, customerId);
         if (work is null || work.Step == Step.Prepare) return;
         db.ChangeTracker.Clear();
         var submit = work.Step == Step.Submit;
@@ -94,12 +96,7 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
             await invoices.ApplyFinancialChangeAsync(work.OrderId, null, ct);
             return true;
         }, ct);
-        if (changed)
-        {
-            var message = new RealtimeEvent(Guid.NewGuid(), "OrderChanged", work.OrderId, clock.GetUtcNow());
-            await realtime.PublishToPermissionAsync("order.view", message, CancellationToken.None);
-            await realtime.PublishToAccountAsync(RealtimeAccountType.Customer, work.CustomerId, message, CancellationToken.None);
-        }
+        if (changed) await PublishOrderChangedAsync(work.OrderId, work.CustomerId);
 
         Task<Work?> ClaimAsync() => orders.ExecuteAsync<Work?>(async () =>
         {
@@ -128,6 +125,22 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
             Step step;
             if (attempt is null || attempt.Status == "Created")
             {
+                if (attempt is not null && (attempt.GatewayRefundId is not null || attempt.LastApi is not null
+                    || attempt.LastQueriedAt is not null)) return null;
+                if ((await orders.PartialRefundBlockedIdsAsync(oid, ct)).Contains(paymentId))
+                {
+                    // An unclaimed ID has never reached HTTP. Keep the order's unresolved
+                    // obligation but release this impossible partial attempt.
+                    if (attempt is not null) attempt.Status = "Failed";
+                    refund.Status = "Failed";
+                    order.LastChangedAtUtc = now.UtcDateTime > order.LastChangedAtUtc
+                        ? now.UtcDateTime : order.LastChangedAtUtc.AddTicks(1);
+                    db.AuditLogs.Add(new AuditLog { EntityType = "Payment", EntityId = paymentId,
+                        Action = "RefundPartialUnsupported", CreatedAt = now.UtcDateTime });
+                    await db.SaveChangesAsync(ct);
+                    blockedPartialRefund = true;
+                    return null;
+                }
                 var reserved = await db.Payments.Where(p => p.RefundOfPaymentId == original.PaymentId
                     && (p.Status == "Pending" || p.Status == "Succeeded")).SumAsync(p => p.Amount, ct);
                 var cancelled = order.Details.Where(d => d.Status == "Cancelled" || order.Status == "Cancelled" || order.Status == "Expired")
@@ -144,8 +157,6 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
                 }
                 else
                 {
-                    if (attempt.GatewayRefundId is not null || attempt.LastApi is not null || attempt.LastQueriedAt is not null)
-                        return null;
                     if (!attempt.MerchantRefundId.StartsWith(VietnamDate(now) + "_", StringComparison.Ordinal))
                         attempt.MerchantRefundId = NewMerchantId(now, gateway.AppId);
                     // Start the query cooldown when the dispatch is claimed, including after downtime.
@@ -183,6 +194,13 @@ public sealed class ZaloPayRefundProcessor(ApplicationDbContext db, IOrderReposi
             && attempt.ProviderAppId == work.AppId && attempt.Status == "Submitted"
             && attempt.LastApi == "Refund" && attempt.LastQueriedAt == null
             && attempt.Payment.Status == "Pending" && attempt.Payment.Amount == work.Amount, ct);
+
+    private async Task PublishOrderChangedAsync(int orderId, int customerId)
+    {
+        var message = new RealtimeEvent(Guid.NewGuid(), "OrderChanged", orderId, clock.GetUtcNow());
+        await realtime.PublishToPermissionAsync("order.view", message, CancellationToken.None);
+        await realtime.PublishToAccountAsync(RealtimeAccountType.Customer, customerId, message, CancellationToken.None);
+    }
 
     private async Task<Order?> LockAsync(int orderId, int customerId, CancellationToken ct)
     {

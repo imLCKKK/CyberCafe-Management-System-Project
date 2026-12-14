@@ -749,7 +749,26 @@ internal static class OrderZaloPayChecks
                     && (await ReadAttempt(unsupportedRefund.Id)).Status == "Failed");
             using (var response = await AdminSend(HttpMethod.Get, unsupportedPath, null, null))
                 Check("Rejected partial replacement leaves only the original failed refund",
-                    (await response.Content.ReadFromJsonAsync<RefundPageDto>())!.Items.Single().Status == "Failed");
+                    (await response.Content.ReadFromJsonAsync<RefundPageDto>())!.Items.Single() is { Status: "Failed", CanReplace: false });
+            using (var response = await AdminSend(HttpMethod.Get, $"{unsupportedPath}/{unsupportedRefund.Id}", null, null))
+                Check("Detail API does not offer replacement when ZaloPay disallows partial refund",
+                    (await response.Content.ReadFromJsonAsync<RefundDto>()) is { Status: "Failed", CanReplace: false });
+            using (var response = await AdminSend(HttpMethod.Post, $"/api/admin/orders/{unsupported.Id}/cancellations",
+                new CancelOrderRequest { ItemIds = [unsupported.Items.Single(x => x.ProductId == otherProduct).Id],
+                    Reason = "Second cancelled item", ExpectedVersion = (await Read(unsupported.Id)).Version }, "unsupported-cancel-sibling"))
+                response.EnsureSuccessStatusCode();
+            using var siblingList = await AdminSend(HttpMethod.Get, unsupportedPath, null, null);
+            var pendingSibling = (await siblingList.Content.ReadFromJsonAsync<RefundPageDto>())!.Items.Single(x => x.Status == "Pending");
+            using (var response = await AdminSend(HttpMethod.Post, $"{unsupportedPath}/{pendingSibling.Id}/approve",
+                new OrderVersionRequest(pendingSibling.OrderVersion), "unsupported-approve-sibling"))
+                response.EnsureSuccessStatusCode();
+            var previousSubmissions = refundGateway.Submissions;
+            await ProcessRefund(pendingSibling.Id);
+            using (var response = await AdminSend(HttpMethod.Get, $"{unsupportedPath}/{pendingSibling.Id}", null, null))
+                Check("A second partial refund of the same charge stays unresolved without another provider call",
+                    (await response.Content.ReadFromJsonAsync<RefundDto>()) is { Status: "Failed", CanReplace: false }
+                    && refundGateway.Submissions == previousSubmissions && (await Read(unsupported.Id)).Payment is
+                        { RefundPendingAmount: 0, RefundUnresolvedAmount: 22000, RequiresReconciliation: true });
             clock.Reset();
 
             await using (var scope = app.Services.CreateAsyncScope())

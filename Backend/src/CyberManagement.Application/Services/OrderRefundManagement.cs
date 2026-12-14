@@ -30,7 +30,8 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
         await orders.FindCustomerIdAsync(orderId, null, ct);
         var refunds = await orders.RefundsAsync(orderId, ct);
         var order = await orders.ReadAsync(orderId, null, ct);
-        var items = refunds.Select(refund => Map(refund, refunds, order.Version, actor)).ToArray();
+        var blocked = await orders.PartialRefundBlockedIdsAsync(orderId, ct);
+        var items = refunds.Select(refund => Map(refund, refunds, order.Version, blocked.Contains(refund.PaymentId))).ToArray();
         var pageItems = items.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
         return new RefundPageDto(pageItems, page, pageSize, items.Length);
     }
@@ -47,7 +48,7 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
         var refund = refunds.SingleOrDefault(row => row.PaymentId == refundId)
             ?? throw new EntityNotFoundException("Không tìm thấy khoản hoàn của đơn này.");
         var order = await orders.ReadAsync(orderId, null, ct);
-        var dto = Map(refund, refunds, order.Version, actor);
+        var dto = await MapWithRestrictionsAsync(orderId, refund, refunds, order.Version, ct);
         if (refund.Method != "ZaloPay" || refund.Status != "Pending" || refund.ApprovedAtUtc is null) return dto;
         var attempts = await orders.RefundAttemptsAsync(refundId, ct);
         if (attempts.Count != 1) return dto;
@@ -118,7 +119,8 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
             await invoices.ApplyFinancialChangeAsync(orderId, null, ct);
             var refunds = await orders.RefundsAsync(orderId, ct);
             changed = true;
-            return Map(refunds.Single(row => row.PaymentId == refundId), refunds, Convert.ToBase64String(order.Version), actor);
+            return await MapWithRestrictionsAsync(orderId, refunds.Single(row => row.PaymentId == refundId),
+                refunds, Convert.ToBase64String(order.Version), ct);
         }, ct);
         if (changed) await PublishAsync(orderId, customerId, ct);
         return result;
@@ -185,7 +187,7 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
             await orders.SaveAsync(ct);
             var refunds = await orders.RefundsAsync(orderId, ct);
             var saved = refunds.Single(row => row.PaymentId == refundId);
-            var dto = Map(saved, refunds, Convert.ToBase64String(order.Version), actor);
+            var dto = Map(saved, refunds, Convert.ToBase64String(order.Version));
             changed = true;
             return dto;
         }, ct);
@@ -241,7 +243,7 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
             var original = (await orders.PaymentsAsync(orderId, ct)).SingleOrDefault(row =>
                 row.PaymentId == failed.RefundOfPaymentId && row.Type == "Payment" && row.Status == "Succeeded" && row.Method == "ZaloPay")
                 ?? throw Conflict("RefundReplacementNotAllowed", "Không tìm thấy khoản thu gốc của đơn.");
-            if (failed.Amount < original.Amount && attempts.Any(PartialRefundUnsupported))
+            if ((await orders.PartialRefundBlockedIdsAsync(orderId, ct)).Contains(failedRefundId))
                 throw Conflict("RefundReplacementNotAllowed", "ZaloPay đã xác nhận giao dịch không hỗ trợ hoàn từng phần.");
             // Replacements must copy the immutable source. A legacy ambiguous aggregate is held for reconciliation.
             var sourceItems = RefundSources.Read(failed);
@@ -276,7 +278,7 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
             await orders.SaveAsync(ct);
             var updated = await orders.RefundsAsync(orderId, ct);
             var saved = updated.Single(row => row.PaymentId == replacement.PaymentId);
-            var dto = Map(saved, updated, Convert.ToBase64String(order.Version), actor);
+            var dto = Map(saved, updated, Convert.ToBase64String(order.Version));
             changed = true;
             return dto;
         }, ct);
@@ -286,21 +288,23 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
 
     private static RefundSourceItemDto[] SourceItemsOf(Payment refund) => RefundSources.Read(refund);
 
-    private static bool PartialRefundUnsupported(RefundAttempt attempt) => attempt is
-    {
-        Status: "Failed", LastApi: "QueryRefund", LastReturnCode: 2, LastSubReturnCode: -32
-    };
+    private async Task<RefundDto> MapWithRestrictionsAsync(int orderId, Payment refund, IReadOnlyList<Payment> all,
+        string orderVersion, CancellationToken ct) =>
+        Map(refund, all, orderVersion, refund.Status == "Failed"
+            && (await orders.PartialRefundBlockedIdsAsync(orderId, ct)).Contains(refund.PaymentId));
 
-    private RefundDto Map(Payment refund, IReadOnlyList<Payment> all, string orderVersion, OrderActor actor)
+    private static RefundDto Map(Payment refund, IReadOnlyList<Payment> all, string orderVersion, bool partialRefundBlocked = false)
     {
         var replacedBy = all.FirstOrDefault(row => row.ReplacementOfRefundId == refund.PaymentId)?.PaymentId;
         var canApprove = refund.Method == "ZaloPay" && refund.Status == "Pending" && refund.ApprovedByEmployeeId is null;
-        var canReplace = refund.Method == "ZaloPay" && refund.Status == "Failed"
+        var canReplace = refund.Method == "ZaloPay" && refund.Status == "Failed" && !partialRefundBlocked
             && refund.ReplacementOfRefundId is null && replacedBy is null && SourceItemsOf(refund).Length > 0;
+        var failureReason = partialRefundBlocked ? "ZaloPay đã xác nhận giao dịch không hỗ trợ hoàn từng phần."
+            : refund.Status == "Failed" ? "Yêu cầu hoàn thất bại, cần xử lý tiếp." : null;
         return new RefundDto(refund.PaymentId, refund.OrderId ?? 0, refund.RefundOfPaymentId ?? 0,
             refund.OrderDetailId, SourceItemsOf(refund), refund.Amount, refund.Method, refund.Status,
             refund.Reason ?? string.Empty, refund.CreatedAt, refund.ApprovedByEmployeeId, refund.ApprovedAtUtc,
-            refund.Status == "Failed" ? "Yêu cầu hoàn thất bại, cần xử lý tiếp." : null,
+            failureReason,
             refund.ReplacementOfRefundId, replacedBy, canApprove, canReplace, orderVersion);
     }
 
@@ -313,7 +317,7 @@ public sealed class OrderRefundManagement(IOrderRepository orders, IRealtimePubl
         var order = await orders.ReadAsync(existing.OrderId, null, ct);
         var saved = refunds.SingleOrDefault(row => replacement ? row.ReplacementOfRefundId == refundId : row.PaymentId == refundId)
             ?? throw Conflict("RefundReplayUnresolved", "Không tìm thấy khoản hoàn của thao tác đã lưu.");
-        return Map(saved, refunds, order.Version, actor);
+        return await MapWithRestrictionsAsync(existing.OrderId, saved, refunds, order.Version, ct);
     }
 
     private void SaveOperation(OrderActor actor, string route, string key, string hash, int orderId, DateTimeOffset now) =>

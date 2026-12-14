@@ -17,38 +17,56 @@ tích hợp với luồng hủy và duyệt hoàn của dev, rồi phục hồi 
 - Khi QueryRefund trả `NotFound`, khoản hoàn giữ hạn mức. Nhân viên cần quyền
   `order.view` và `payment.refund` cùng xác nhận khoản cũ đã đóng từ ZaloPay để ghi
   kết quả đối soát qua API. Quyết định được ghi audit. Sau đó luồng hiện có có thể
-  tạo một khoản thay thế chờ duyệt. Khi QueryRefund trả `-32`, API từ chối
-  thay thế khoản hoàn từng phần với `409 RefundReplacementNotAllowed`.
+  tạo một khoản thay thế chờ duyệt. Khi QueryRefund trả `-32`, API hiển thị
+  `canReplace=false`, trả `409 RefundReplacementNotAllowed` và worker giữ nghĩa vụ
+  đối soát cho các lượt hoàn từng phần chưa gửi của cùng khoản thu.
 - Migration `20261211190000_AddRefundSourceSnapshot` thêm cột nullable để lưu nguồn
   hoàn. Bản sửa phục hồi không thêm migration. Cập nhật database bằng EF migrations
   trên DB thử trước khi ghép. Script SQL tổng hợp cũ còn thiếu migration nền.
 
-## Chạy lại trước khi duyệt
+## Kiểm tra trên máy người review
 
-Chạy từ thư mục gốc của nhánh. Cần .NET 10 SDK, Node.js 22+ và SQL Server thử.
-Đổi `SQLEXPRESS` theo instance nếu cần. Bộ SQL tạo và dọn database riêng
-`CyberManagement_AuthChecks_<guid>`.
+Xem phần Files changed của PR #57 trên GitHub. Để chạy, checkout đúng nhánh
+SCRUM-38 thay vì dùng bản tải từ `main` hoặc `dev`:
 
 ```powershell
-dotnet build Backend/CyberManagement.slnx --artifacts-path ../a38-review
-npm.cmd --prefix frontend ci --include=dev
-npm.cmd --prefix frontend run build
-npm.cmd --prefix frontend run test:zalopay-payments
-
-$env:AUTH_CHECKS_SQL_CONNECTION = 'Server=127.0.0.1\SQLEXPRESS;Integrated Security=true;TrustServerCertificate=true;Connect Timeout=10'
-$checks = '../a38-review/bin/CyberManagement.API.Checks/debug/CyberManagement.API.Checks.dll'
-dotnet $checks --order-zalopay-only
-dotnet $checks --order-cancellations-only
-dotnet $checks --settlement-only
-dotnet $checks --zalopay-gateway-checks
-dotnet $checks
+git clone --branch SCRUM-38-Finalize-ZaloPay-Reconciliation-Handoff --single-branch https://github.com/imLCKKK/CyberCafe-Management-System-Project.git
+cd CyberCafe-Management-System-Project
+git rev-parse --short HEAD
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-scrum38.ps1
 ```
 
-Build .NET và frontend đã thành công. Đã chạy pass 98 ca checkout ZaloPay,
+Lệnh review cần .NET 10 SDK, Node.js 22+ và truy cập NuGet/npm. Lệnh này build hai
+phần, chạy fixture ZaloPay, test frontend và API InMemory. Dòng `SQL suites skipped`
+chỉ ra phần chưa chạy. Không cần account ZaloPay hay User Secrets để chạy fixture.
+
+Để kiểm thử transaction, migration và chống gửi hoàn lặp, chạy lại với kết nối SQL
+thử của máy review. Ví dụ sau dùng SQL Express và tài khoản Windows hiện tại:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-scrum38.ps1 -SqlConnection 'Server=127.0.0.1\SQLEXPRESS;Integrated Security=true;TrustServerCertificate=true;Connect Timeout=10'
+```
+
+Đổi instance và thông tin xác thực theo máy. Tài khoản SQL cần quyền tạo, áp migration
+và dọn các database thử `CyberManagement_AuthChecks_<guid>`. Có thể truyền
+`-ArtifactsPath` để chọn đường dẫn build ngắn trên Windows.
+
+### Demo Sandbox chính thức
+
+File trong `.tools`, database demo, User Secrets và tiến trình đang chạy trên máy
+người làm là dữ liệu cục bộ. Máy review cần cấu hình merchant Sandbox và chạy
+`scripts/start-zalopay-integration.ps1` bằng artifact cùng checkout. Dùng app ZaloPay
+Sandbox để quét QR mới. Luồng hoàn tiền duyệt qua API `/api/admin/orders/{id}/refunds`
+trong kịch bản chi tiết. Nút **Duyệt hủy** trên web hoàn tất yêu cầu hủy món và tạo
+nghĩa vụ hoàn. QueryRefund của worker mới xác nhận kết quả hoàn.
+
+Build .NET và frontend đã thành công trên checkout sạch. Đã chạy pass 100 ca checkout ZaloPay,
 84 ca hủy/hoàn, 391 ca settlement, 77 fixture cấu hình/chữ ký, 128 fixture
 giao thức, 1.647 ca API/SQL tổng và 12 test frontend ZaloPay. Các bộ có ca trùng.
 Build còn cảnh báo `NU1903` của `Microsoft.Bcl.Cryptography` 10.0.2 và
-`CS8604` ở test hủy đơn.
+`CS8604` ở test hủy đơn. Cảnh báo NuGet có trong nền `dev`; phần nâng phiên bản .NET
+và gói dùng chung cần được nhóm xử lý trước khi phát hành.
+[Thông báo bảo mật của Microsoft](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)
 
 ## Nghiệm thu và ghép vào main
 
