@@ -34,6 +34,11 @@ internal static class ZaloPayIntegrationDemo
     {
         var server = Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION");
         if (string.IsNullOrWhiteSpace(server)) throw new InvalidOperationException("AUTH_CHECKS_SQL_CONNECTION is required.");
+        var apiPort = ReadPort("ZALOPAY_DEMO_API_PORT", 5099);
+        var callbackPort = ReadPort("ZALOPAY_DEMO_CALLBACK_PORT", 5100);
+        if (apiPort == callbackPort) throw new InvalidOperationException("Use different API and callback ports.");
+        var apiUrl = $"http://127.0.0.1:{apiPort}";
+        var callbackUrl = $"http://127.0.0.1:{callbackPort}";
         var workspace = Path.GetFullPath(Directory.GetCurrentDirectory());
         if (!File.Exists(Path.Combine(workspace, "Backend", "CyberManagement.slnx")))
             throw new InvalidOperationException("Run the integration demo from this checkout's root.");
@@ -63,7 +68,7 @@ internal static class ZaloPayIntegrationDemo
             ["ConnectionStrings:DefaultConnection"] = connection.ConnectionString,
             ["Authentication:Jwt:SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48))
         });
-        builder.WebHost.UseUrls("http://127.0.0.1:5099", "http://127.0.0.1:5100");
+        builder.WebHost.UseUrls(apiUrl, callbackUrl);
         builder.Services.AddApplicationServices();
         builder.Services.AddApiServices(builder.Configuration);
         builder.Services.AddInfrastructureServices(builder.Configuration);
@@ -79,11 +84,11 @@ internal static class ZaloPayIntegrationDemo
         {
             context.Response.Headers.CacheControl = "no-store";
             // Only this restricted listener may be exposed through a temporary HTTPS tunnel.
-            if (context.Connection.LocalPort == 5100
+            if (context.Connection.LocalPort == callbackPort
                 && (!HttpMethods.IsPost(context.Request.Method) || context.Request.Path != ZaloPaySandboxOptions.CallbackPath))
             { context.Response.StatusCode = 404; return; }
             await next(context);
-            if (context.Connection.LocalPort == 5100 && context.Request.Path == ZaloPaySandboxOptions.CallbackPath)
+            if (context.Connection.LocalPort == callbackPort && context.Request.Path == ZaloPaySandboxOptions.CallbackPath)
                 Console.WriteLine($"CALLBACK_TRANSPORT {DateTimeOffset.UtcNow:O} HTTP {context.Response.StatusCode}; inspect verified SQL state for payment outcome.");
         });
         app.UseExceptionHandler();
@@ -96,8 +101,12 @@ internal static class ZaloPayIntegrationDemo
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var services = scope.ServiceProvider;
-            if (!services.GetRequiredService<IZaloPayGateway>().Enabled)
+            var gateway = services.GetRequiredService<IZaloPayGateway>();
+            if (!gateway.Enabled)
                 throw new InvalidOperationException("Official Sandbox must be enabled with server User Secrets. No mock fallback is used.");
+            var appId = gateway.AppId;
+            if (state.ProviderAppId is int retainedAppId && retainedAppId != appId)
+                throw new InvalidOperationException("The retained Sandbox belongs to another AppID. Restore its original configuration or use a separate checkout and database.");
             await using var master = new SqlConnection(new SqlConnectionStringBuilder(connection.ConnectionString) { InitialCatalog = "master" }.ConnectionString);
             await master.OpenAsync();
             await using var exists = master.CreateCommand();
@@ -106,8 +115,11 @@ internal static class ZaloPayIntegrationDemo
             var found = await exists.ExecuteScalarAsync() is not DBNull and not null;
             if (state.Initialized && !found) throw new InvalidOperationException("Retained database missing. Restore it; do not recreate paid intents.");
             if (!previous && found) throw new InvalidOperationException("Generated database already exists and was not adopted.");
-            await SaveState();
             var db = services.GetRequiredService<ApplicationDbContext>();
+            if (found && !await StoredMerchantMatchesAsync(db, appId))
+                throw new InvalidOperationException("The retained Sandbox contains transactions from another AppID. Restore its original configuration or use a separate checkout and database.");
+            state.ProviderAppId = appId;
+            await SaveState();
             await db.Database.MigrateAsync();
             await services.GetRequiredService<IIdentitySeeder>().SeedAsync(new IdentitySeedOptions(true,
                 RolePermissionCatalog.Roles.ToDictionary(role => role.Name, _ => (string?)"SandboxAdmin-2026!")), CancellationToken.None);
@@ -185,16 +197,36 @@ internal static class ZaloPayIntegrationDemo
         // Startup mutations are complete; a separate explicit preparation command can reuse the state.
         await startupLock.DisposeAsync();
         await app.StartAsync();
-        Console.WriteLine("SCRUM23_READY API http://127.0.0.1:5099; callback-only listener http://127.0.0.1:5100");
+        Console.WriteLine($"SCRUM23_READY API {apiUrl}; callback-only listener {callbackUrl}");
         Console.WriteLine("Customer 0900000023 / SandboxCustomer-2026!; retained private SQL; no real-money payment.");
         await app.WaitForShutdownAsync();
         Task SaveState() => File.WriteAllTextAsync(path, JsonSerializer.Serialize(state, Json));
+    }
+
+    // Older state files did not record the merchant. Check SQL before writing state or applying migrations.
+    internal static async Task<bool> StoredMerchantMatchesAsync(ApplicationDbContext db, int appId)
+    {
+        var migrations = await db.Database.GetAppliedMigrationsAsync();
+        if (migrations.Contains("20261115162202_ZaloPayGatewayIntents")
+            && await db.ZaloPayIntents.AnyAsync(intent => intent.ProviderAppId != appId)) return false;
+        return !migrations.Contains("20261107071954_IntegrateInventoryInvoiceVoucherContracts")
+            || !await db.RefundAttempts.AnyAsync(attempt => attempt.ProviderAppId != appId);
+    }
+
+    private static int ReadPort(string variable, int fallback)
+    {
+        var value = Environment.GetEnvironmentVariable(variable);
+        if (string.IsNullOrEmpty(value)) return fallback;
+        if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is >= 1024 and <= 65535)
+            return port;
+        throw new InvalidOperationException($"{variable} must be a TCP port from 1024 to 65535.");
     }
 
     private sealed class State
     {
         public string Workspace { get; set; } = "";
         public string Database { get; set; } = "";
+        public int? ProviderAppId { get; set; }
         public bool Initialized { get; set; }
         public int CustomerId { get; set; }
         public int OrderId { get; set; }

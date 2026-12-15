@@ -65,8 +65,21 @@ nên lượt này sử dụng ledger dùng chung đã tích hợp vào dev.
 
    SQL Express tích hợp Windows là mặc định. Nếu dùng máy SQL thử khác, truyền
    `-SqlConnection` vào script. Demo tạo cơ sở dữ liệu riêng và lưu đường dẫn
-   DB trong `.tools/integration-sandbox/state.json`. Khi restart, giữ nguyên
-   DB và state để đọc lại các intent cũ.
+   DB và AppID trong `.tools/integration-sandbox/state.json`. Khi restart,
+   giữ nguyên DB, state và bộ cấu hình tương ứng. Demo kiểm tra AppID đã lưu
+   và AppID của giao dịch cũ trong SQL trước khi mở listener hoặc ghi state;
+   file state từ bản cũ vẫn được kiểm qua SQL.
+
+   Nếu thử AppID mới, mở một checkout riêng để demo tạo DB mới. Giữ demo cũ
+   chạy với bộ cấu hình cũ để tiếp tục QueryRefund. Đặt cấu hình AppID và khóa
+   mới trong tiến trình gọi script của checkout mới, rồi dùng bộ cổng riêng:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-zalopay-integration.ps1 -ArtifactsPath ../a38 -ApiPort 5199 -CallbackPort 5200 -FrontendPort 5187 -CallbackUrl 'https://YOUR-TUNNEL/api/payments/zalopay/callback'
+   ```
+
+   Tunnel của lượt mới trỏ tới listener callback-only `127.0.0.1:5200`.
+   Frontend dùng `http://localhost:5187`, API 5199 nghe loopback.
 4. **TopUp:** đăng nhập tài khoản fixture theo thông tin script in ra, vào
    `http://localhost:5177/client/wallet`, tạo mã 20.000đ. Ghi snapshot trước khi
    quét và đợi API báo đã cộng ví. Kiểm tra SQL có một ledger cùng số tiền.

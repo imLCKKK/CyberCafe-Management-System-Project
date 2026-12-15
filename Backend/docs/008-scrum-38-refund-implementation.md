@@ -193,9 +193,10 @@ trạng thái Refund #6 của Order #6.
   `POST /v2/refund` với ZaloPay. Giữ nguyên khoản hoàn đang chờ cho tới khi có
   kết luận về mã hoàn đã gửi.
   [Hướng dẫn Merchant Sandbox](https://developer.zalopay.vn/start/)
-- Nếu ZaloPay yêu cầu AppID Sandbox riêng có quyền hoàn, cấu hình app đó ở phía
-  server và dùng đơn thử mới. QueryRefund của đơn cũ vẫn phải dùng AppID của
-  giao dịch gốc.
+- Nếu ZaloPay yêu cầu AppID Sandbox riêng có quyền hoàn, dùng checkout, DB và bộ
+  cổng riêng để tạo đơn thử mới. Giữ tiến trình cũ trên AppID gốc để đối soát
+  Refund #6. Demo kiểm AppID đã lưu và cả giao dịch cũ trong SQL trước khi khởi
+  động. [Cách chạy hai demo Sandbox](009-zalopay-reconciliation-handoff.md#chạy-thử-bằng-sandbox-chính-thức)
 - Khi Sandbox trả HTTP ngoài 200 cho lần gửi Refund, API ghi cảnh báo với mã
   HTTP trong log. Demo bật riêng cảnh báo của adapter này. Log không ghi nội
   dung phản hồi, chữ ký, khóa hay mã giao dịch. Khoản hoàn tiếp tục được
@@ -211,6 +212,13 @@ Kiểm tra bản bổ sung trên SQL Server thử ngày 15/12 đạt build .NET/
 checkout ZaloPay, 84 ca hủy/hoàn, 392 ca settlement và 1.648 ca API/SQL tổng.
 Các bộ có ca trùng. Ca HTTP 403 xác nhận khoản hoàn vẫn chờ và cảnh báo chỉ
 chứa mã HTTP. Các phép thử hoàn tiền dùng fixture.
+
+Lượt kiểm tra sau review `c90d7fa` xác nhận 103 ca checkout ZaloPay trên SQL thử.
+Các ca AppID kiểm dữ liệu cũ, xác nhận worker bỏ qua lượt hoàn bằng cấu hình
+khác và truy vấn lại đúng mã hoàn khi trả cấu hình gốc. Thử khởi động demo bằng
+AppID khác với state đã lưu cũng bị dừng trước khi kết nối SQL và giữ nguyên
+state. Refund #6 trên Sandbox vẫn `Pending` sau QueryRefund `-101`. Probe gửi
+Refund vẫn nhận HTTP 403, nên ca hoàn thành công trên Sandbox còn chờ.
 
 ### Kiểm tra SignalR trên một máy ngày 14/12/2026
 

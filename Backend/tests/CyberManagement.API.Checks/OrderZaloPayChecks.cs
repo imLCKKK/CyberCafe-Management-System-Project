@@ -172,6 +172,30 @@ internal static class OrderZaloPayChecks
             await ProcessRefund(refundId);
             Check("NotFound remains unresolved; no second Refund call", refundGateway.Submissions == 1
                 && (await Read(late.Id)).Payment.RefundPendingAmount == 10000);
+            var originalAppId = refundGateway.AppId;
+            var originalAttempt = await ReadAttempt(refundId);
+            clock.Now = clock.Now.AddSeconds(31);
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = Db(scope);
+                Check("Legacy Sandbox evidence binds to the merchant saved in SQL",
+                    await ZaloPayIntegrationDemo.StoredMerchantMatchesAsync(db, originalAppId)
+                    && !await ZaloPayIntegrationDemo.StoredMerchantMatchesAsync(db, originalAppId + 1));
+                refundGateway.AppId = originalAppId + 1;
+                try
+                {
+                    var processor = scope.ServiceProvider.GetRequiredService<ZaloPayRefundProcessor>();
+                    Check("Another merchant does not claim the old refund attempt",
+                        !(await processor.DueAsync(default)).Contains(refundId));
+                    await processor.ProcessAsync(refundId, default);
+                    var afterSwitch = await ReadAttempt(refundId);
+                    Check("Wrong merchant leaves the pending refund and its query state intact",
+                        afterSwitch.MerchantRefundId == originalAttempt.MerchantRefundId
+                        && afterSwitch.LastQueriedAt == originalAttempt.LastQueriedAt
+                        && afterSwitch.Status == "NotFound" && refundGateway.Submissions == 1);
+                }
+                finally { refundGateway.AppId = originalAppId; }
+            }
             refundGateway.QueryResult = new("Succeeded", "261120000000099", 1, 1);
             clock.Now = clock.Now.AddSeconds(31);
             await Task.WhenAll(ProcessRefund(refundId), ProcessRefund(refundId));
@@ -179,7 +203,8 @@ internal static class OrderZaloPayChecks
             var refunded = await Read(late.Id);
             Check("Verified Query makes refund final once without reopening order", refunded.Status == "Expired"
                 && refunded.Payment.PaymentStatus == "Refunded" && refunded.Payment.RefundedAmount == 10000
-                && refunded.Payment.RefundPendingAmount == 0 && refundGateway.Submissions == 1);
+                && refunded.Payment.RefundPendingAmount == 0 && refundGateway.Submissions == 1
+                && refundGateway.LastQueryId == originalAttempt.MerchantRefundId);
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var db = Db(scope);
@@ -901,7 +926,7 @@ internal static class OrderZaloPayChecks
         public Func<Task>? BeforeSubmission { get; set; }
         public Func<Task>? BeforeQuery { get; set; }
         public bool Enabled => true;
-        public int AppId => 2553;
+        public int AppId { get; set; } = 2553;
         public GatewayRefundResult QueryResult { get; set; } = new("NotFound", null, 2, -101);
         public async Task<GatewayRefundResult> RefundAsync(int appId, string merchantRefundId, string originalTransactionId, decimal amount, CancellationToken ct)
         {
