@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using CyberManagement.Application.DTOs.Payments;
 using CyberManagement.Infrastructure.Payments;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 internal static class ZaloPayGatewayChecks
@@ -292,6 +293,18 @@ internal static class ZaloPayGatewayChecks
             Check("Refund transport error stays unresolved", (await gateway.RefundAsync(5555, refundReference, "123", 35000, default)).State == "Unavailable");
             Check("Refund query transport error stays unresolved", (await gateway.QueryRefundAsync(5555, refundReference, default)).State == "Unavailable");
         }
+        using (var client = new HttpClient(new Handler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)
+            { Content = new StringContent(Key1 + " " + refundReference, Encoding.UTF8, "text/html") }))))
+        {
+            var logger = new GatewayLogger();
+            var gateway = new ZaloPaySandboxGateway(client, new Monitor(options), logger);
+            var result = await gateway.RefundAsync(5555, refundReference, "123", 35000, default);
+            Check("Refund HTTP 403 stays unresolved and logs only sanitized transport status",
+                result is { State: "Unavailable", GatewayRefundId: null, ReturnCode: null }
+                && logger.Warnings.SequenceEqual([
+                    "ZaloPay Sandbox Refund returned HTTP 403. Check the saved attempt through QueryRefund."
+                ]));
+        }
         return checks;
 
         void Check(string description, bool success)
@@ -339,6 +352,20 @@ internal static class ZaloPayGatewayChecks
         .ToDictionary(pair => Uri.UnescapeDataString(pair[0].Replace('+', ' ')), pair => Uri.UnescapeDataString(pair[1].Replace('+', ' ')));
 
     private static string Mac(string key, string value) => Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+
+    private sealed class GatewayLogger : ILogger<ZaloPaySandboxGateway>
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Warning;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel)) Warnings.Add(formatter(state, exception));
+        }
+    }
 
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {

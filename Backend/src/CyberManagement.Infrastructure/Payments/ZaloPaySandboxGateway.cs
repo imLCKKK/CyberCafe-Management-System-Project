@@ -3,12 +3,14 @@ using System.Net;
 using System.Text.Json;
 using CyberManagement.Application.DTOs.Payments;
 using CyberManagement.Application.Interfaces.Services;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace CyberManagement.Infrastructure.Payments;
 
 // Protocol adapter only. Receipt ownership and atomic wallet settlement belong to the service/repository.
-public sealed class ZaloPaySandboxGateway(HttpClient client, IOptionsMonitor<ZaloPaySandboxOptions> settings) : IZaloPayGateway, IZaloPayRefundGateway
+public sealed class ZaloPaySandboxGateway(HttpClient client, IOptionsMonitor<ZaloPaySandboxOptions> settings,
+    ILogger<ZaloPaySandboxGateway>? logger = null) : IZaloPayGateway, IZaloPayRefundGateway
 {
     private const int MaximumResponseBytes = 131_072;
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
@@ -238,8 +240,14 @@ public sealed class ZaloPaySandboxGateway(HttpClient client, IOptionsMonitor<Zal
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
             using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new FormUrlEncodedContent(values) };
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-            if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaximumResponseBytes)
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                if (endpoint == ZaloPaySandboxOptions.RefundEndpoint)
+                    logger?.LogWarning("ZaloPay Sandbox Refund returned HTTP {StatusCode}. Check the saved attempt through QueryRefund.",
+                        (int)response.StatusCode);
                 return null;
+            }
+            if (response.Content.Headers.ContentLength > MaximumResponseBytes) return null;
             var mediaType = response.Content.Headers.ContentType?.MediaType;
             if (mediaType is null || (!mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
                 && !mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase))) return null;

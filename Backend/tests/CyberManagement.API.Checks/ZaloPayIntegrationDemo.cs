@@ -54,6 +54,9 @@ internal static class ZaloPayIntegrationDemo
             EnvironmentName = "Development", ApplicationName = typeof(CyberManagement.API.Program).Assembly.FullName
         });
         builder.Logging.ClearProviders();
+        builder.Logging.AddSimpleConsole();
+        builder.Logging.AddFilter((category, level) =>
+            category == typeof(ZaloPaySandboxGateway).FullName && level >= LogLevel.Warning);
         builder.Configuration.AddUserSecrets(typeof(CyberManagement.API.Program).Assembly, optional: true).AddEnvironmentVariables();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
