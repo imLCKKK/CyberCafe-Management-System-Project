@@ -5,6 +5,8 @@ import { useAuth } from '../auth/AuthContext';
 import { createIdempotencyKey } from '../idempotencyKey';
 import Dialog from '../../client/shared/Dialog';
 import {
+  buildInvoiceDisplayLines,
+  buildInvoiceDisplayPayments,
   exportInvoicesCsv,
   exportInvoiceText,
   filterInvoices,
@@ -34,15 +36,18 @@ function triggerDownload(text, filename, mimeType) {
 }
 
 function Snapshot({ invoice }) {
+  const { rows: displayLines, sessionDetails } = buildInvoiceDisplayLines(invoice);
+  const { rows: displayPayments, sessionPaymentDetails } = buildInvoiceDisplayPayments(invoice);
   return <article className="invoice-snapshot" data-testid="invoice-snapshot">
     <header><strong>NEXORA CYBER</strong><h2>Hóa đơn #{invoice.id}</h2><p>{invoice.customerName} · KH{invoice.customerId}</p><p>{date(invoice.issuedAt)} · {invoice.issuedBy}</p><p>{statusLabel(invoice.status)} · {invoice.orderIds.length ? `Đơn ${invoice.orderIds.join(', ')}` : `Phiên ${invoice.gamingSessionId}`}</p></header>
-    <div className="sql-invoice-table-wrap"><table><caption className="home-sr-only">Chi tiết giá và giảm tại thời điểm phát hành</caption><thead><tr><th>Nội dung</th><th>SL</th><th>Đơn giá</th><th>Giảm</th><th>Sau giảm</th><th>Đã hủy</th></tr></thead><tbody>{invoice.lines.map(line => <tr key={line.id}><td>{line.description}{line.voucherCode && <small>Voucher {line.voucherCode}</small>}</td><td>{line.quantity}</td><td>{money(line.unitPrice)}</td><td>{money(line.discountAmount)}</td><td>{money(line.amount)}</td><td>{money(line.cancelledAmount)}</td></tr>)}</tbody></table></div>
+    <div className="sql-invoice-table-wrap"><table><caption className="home-sr-only">Chi tiết giá và giảm tại thời điểm phát hành</caption><thead><tr><th>Nội dung</th><th>SL</th><th>Đơn giá</th><th>Giảm</th><th>Sau giảm</th><th>Đã hủy</th></tr></thead><tbody>{displayLines.map(line => <tr key={line.key}><td>{line.description}{line.detail && <small>{line.detail}</small>}{line.voucherCode && <small>Voucher {line.voucherCode}</small>}</td><td>{line.quantity}</td><td>{money(line.unitPrice)}</td><td>{money(line.discountAmount)}</td><td>{money(line.amount)}</td><td>{money(line.cancelledAmount)}</td></tr>)}</tbody></table></div>
+    {sessionDetails.length > 0 && <details className="sql-invoice-details"><summary>Xem chi tiết {sessionDetails.length} đợt quyết toán định kỳ</summary><div className="sql-invoice-table-wrap"><table><thead><tr><th>Đợt quyết toán</th><th>Số tiền</th></tr></thead><tbody>{sessionDetails.map(line => <tr key={line.id}><td>{line.description}</td><td>{money(line.amount)}</td></tr>)}</tbody></table></div></details>}
     <dl className="sql-invoice-totals">{[
       ['Trước giảm', invoice.subtotal], ['Giảm giá', invoice.discount], ['Giá trị lúc phát hành', invoice.grossAmount],
       ['Giá trị đã hủy', invoice.cancelledAmount], ['Đã hoàn thành công', invoice.refundAmount],
       ['Đã thu ròng', invoice.paidAmount], ['Còn phải thu', invoice.amountDue], ['Tiền dư / cần đối soát', invoice.overpaidAmount],
     ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
-    {invoice.payments.length > 0 && <section className="invoice-money-history"><h3>Giao dịch thu / hoàn</h3><ul>{invoice.payments.map(payment => <li key={payment.id}>#{payment.id} · {payment.type === 'Refund' ? 'Hoàn' : 'Thu'} {payment.method} · {money(payment.amount)} · {invoicePaymentStatus(payment.status)}{invoicePaymentTiming(payment).map((line, index) => <div key={index}><small>{line}</small></div>)}</li>)}</ul></section>}
+    {displayPayments.length > 0 && <section className="invoice-money-history"><h3>Giao dịch thu / hoàn</h3><ul>{displayPayments.map(payment => <li key={payment.key}>{payment.summary}{payment.timingLines.map((line, index) => <div key={index}><small>{line}</small></div>)}</li>)}</ul>{sessionPaymentDetails.length > 0 && <details className="sql-invoice-details"><summary>Xem chi tiết {sessionPaymentDetails.length} giao dịch quyết toán ví</summary><ul>{sessionPaymentDetails.map(payment => <li key={payment.id}>#{payment.id} · Thu {payment.method} · {money(payment.amount)} · {invoicePaymentStatus(payment.status)}{invoicePaymentTiming(payment).map((line, index) => <div key={index}><small>{line}</small></div>)}</li>)}</ul></details>}</section>}
     <p className="sql-invoice-note">Chứng từ thanh toán nội bộ. Khoản hoàn đang chờ chưa được tính là đã hoàn. Giá và giảm được giữ theo thời điểm phát hành.</p>
   </article>;
 }

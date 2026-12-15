@@ -1,10 +1,22 @@
-﻿using CyberManagement.Domain.Entities;
+using CyberManagement.Domain.Entities;
 using System;
 using System.Collections.Generic;
 using System.Text;
 
 namespace CyberManagement.Application.Interfaces.Repositories
 {
+    // Chỉ số vận hành & kho trong cùng snapshot giao dịch đọc báo cáo.
+    public sealed record RevenueOperationalReadSet(
+        int SessionsStartedCount,
+        decimal PendingCashAmount,
+        decimal StockReceiptTotalAmount,
+        int StockReceiveUnits,
+        int StockAdjustNetUnits,
+        int StockSaleUnits,
+        int StockReturnUnits,
+        int OccupiedComputersCount,
+        int TotalComputersCount);
+
     // Dữ liệu SQL cần dùng để tính doanh thu và đối soát.
     // Đây là dữ liệu nội bộ, không trả trực tiếp ra API.
     public sealed record RevenueReadSet(
@@ -15,7 +27,8 @@ namespace CyberManagement.Application.Interfaces.Repositories
         IReadOnlyList<SessionCharge> SessionCharges,
         IReadOnlyList<InventoryTransaction> InventoryTransactions,
         IReadOnlyList<PromotionUsage> PromotionUsages,
-        IReadOnlyList<Invoice> Invoices);
+        IReadOnlyList<Invoice> Invoices,
+        RevenueOperationalReadSet? Operational = null);
 
     public interface IRevenueQueries
     {

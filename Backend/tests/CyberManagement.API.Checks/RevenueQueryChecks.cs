@@ -80,6 +80,48 @@ internal static class RevenueQueryChecks
             var data = await Read(db);
             Require(data.PromotionUsages.Single().Promotion?.Code == "SAVE10", "Load Promotion navigation on PromotionUsage");
         });
+        await Check("Single-id OrderDetail refund from OrderCancellations is loaded for order period", async db =>
+        {
+            AddOrder(db); AddInvoice(db);
+            db.WalletTransactions.Add(new WalletTransaction
+            {
+                TransactionId=105, CustomerId=1, Type="OrderRefund", Kind="Refund", SourceType="OrderDetail",
+                SourceId="111", Amount=20, CreatedAt=from.AddDays(-1).UtcDateTime
+            });
+            await db.SaveChangesAsync(); db.ChangeTracker.Clear();
+            var data = await Read(db);
+            Require(data.WalletTransactions.Any(x => x.TransactionId == 105), "Load single-id OrderDetail wallet refund");
+        });
+        await Check("Operational read set counts sessions, pending cash, stock movements and computers", async db =>
+        {
+            var room = new ComputerRoom { RoomId=1, RoomName="R1", Floor=1 };
+            var type = new ComputerType { ComputerTypeId=1, TypeName="VIP", PricePerHour=20000 };
+            var pc1 = new Computer { ComputerId=1, ComputerName="PC1", RoomId=1, ComputerTypeId=1, Status="Occupied", Room=room, ComputerType=type };
+            var pc2 = new Computer { ComputerId=2, ComputerName="PC2", RoomId=1, ComputerTypeId=1, Status="Available", Room=room, ComputerType=type };
+            db.AddRange(room, type, pc1, pc2);
+            db.GamingSessions.Add(new GamingSession { GamingSessionId=1, CustomerId=1, ComputerId=1, StartTime=from.AddHours(2).UtcDateTime, Status="Active" });
+            db.Orders.Add(new Order
+            {
+                OrderId=20, CustomerId=1, PaymentMethod="Cash", Status="Pending", OrderTime=from.AddHours(1).UtcDateTime, TotalAmount=45000,
+                Details=[
+                    new OrderDetail { OrderDetailId=201, OrderId=20, ProductId=1, Quantity=1, UnitPrice=50000, DiscountAmount=5000, ProductNameSnapshot="Combo", Status="Pending" },
+                    new OrderDetail { OrderDetailId=202, OrderId=20, ProductId=2, Quantity=1, UnitPrice=10000, DiscountAmount=0, ProductNameSnapshot="Hủy", Status="Cancelled" }
+                ]
+            });
+            db.StockReceipts.Add(new StockReceipt { ReceiptId=1, SupplierId=1, EmployeeId=1, ReceiptDate=from.AddHours(3).UtcDateTime, TotalAmount=120000 });
+            db.InventoryTransactions.AddRange(
+                new InventoryTransaction { InvTransId=1, ProductId=1, Type="Receive", Quantity=10, ReferenceType="Manual", Reason="Nhập", Before=0, After=10, CreatedAt=from.AddHours(1) },
+                new InventoryTransaction { InvTransId=2, ProductId=1, Type="Adjust", Quantity=-2, ReferenceType="Manual", Reason="Hao hụt", Before=10, After=8, CreatedAt=from.AddHours(2) },
+                new InventoryTransaction { InvTransId=3, ProductId=1, OrderId=20, OrderDetailId=201, Type="Sale", Quantity=-3, ReferenceType="Order", Reason="Bán", Before=8, After=5, CreatedAt=from.AddHours(3) },
+                new InventoryTransaction { InvTransId=4, ProductId=1, OrderId=20, OrderDetailId=202, Type="Return", Quantity=1, ReferenceType="Order", Reason="Hoàn", Before=5, After=6, CreatedAt=from.AddHours(4) });
+            await db.SaveChangesAsync(); db.ChangeTracker.Clear();
+            var data = await Read(db);
+            var op = data.Operational ?? throw new InvalidOperationException("Operational summary must be populated");
+            Require(op.SessionsStartedCount == 1 && op.PendingCashAmount == 45000 && op.StockReceiptTotalAmount == 120000
+                && op.StockReceiveUnits == 10 && op.StockAdjustNetUnits == -2 && op.StockSaleUnits == 3 && op.StockReturnUnits == 1
+                && op.OccupiedComputersCount == 1 && op.TotalComputersCount == 2,
+                "Operational counts must match SQL rows");
+        });
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IRealtimePublisher, NoOpRealtimePublisher>();
@@ -100,9 +142,9 @@ internal static class RevenueQueryChecks
             }
             else Console.WriteLine("PASS Scoped DI registration for IRevenueQueries");
         }
-        Console.WriteLine($"{7-failures.Count}/7 InMemory read-data checks passed; SQL locks/transactions not exercised.");
+        Console.WriteLine($"{9-failures.Count}/9 InMemory read-data checks passed; SQL locks/transactions not exercised.");
         if (failures.Count > 0) throw new InvalidOperationException(string.Join("; ", failures));
-        return 7;
+        return 9;
 
         async Task Check(string name, Func<ApplicationDbContext,Task> test)
         {

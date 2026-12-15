@@ -2838,12 +2838,12 @@ IF NOT EXISTS (
     WHERE [MigrationId] = N'20261114112818_CounterTopUpBonuses'
 )
 BEGIN
-    UPDATE [CounterTopUpRequests]
-    SET [BonusAmount] = CASE WHEN [Status] = N'Pending' THEN
+    EXEC(N'UPDATE [CounterTopUpRequests]
+    SET [BonusAmount] = CASE WHEN [Status] = N''Pending'' THEN
         CASE [Amount] WHEN 50000 THEN 5000 WHEN 100000 THEN 15000
             WHEN 200000 THEN 35000 WHEN 300000 THEN 50000 WHEN 500000 THEN 100000 ELSE 0 END
         ELSE 0 END;
-    UPDATE [CounterTopUpRequests] SET [TotalAmount] = [Amount] + [BonusAmount];
+    UPDATE [CounterTopUpRequests] SET [TotalAmount] = [Amount] + [BonusAmount];');
 END;
 
 IF NOT EXISTS (
@@ -4042,6 +4042,88 @@ IF NOT EXISTS (
 BEGIN
     INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
     VALUES (N'20261205105243_AddOrderCancellationRequests', N'10.0.14');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205151719_AddTournamentCancellation'
+)
+BEGIN
+    ALTER TABLE [Tournaments] ADD [FullRefundBeforeUtc] datetime2 NOT NULL DEFAULT '0001-01-01T00:00:00.0000000';
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205151719_AddTournamentCancellation'
+)
+BEGIN
+    EXEC(N'UPDATE [Tournaments] SET [FullRefundBeforeUtc] = [RegistrationEnd];');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205151719_AddTournamentCancellation'
+)
+BEGIN
+    ALTER TABLE [TournamentRegistrations] ADD [CancelReason] nvarchar(250) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205151719_AddTournamentCancellation'
+)
+BEGIN
+    ALTER TABLE [TournamentRegistrations] ADD [CancelledAtUtc] datetime2 NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205151719_AddTournamentCancellation'
+)
+BEGIN
+    ALTER TABLE [TournamentRegistrations] ADD [FeeRefunded] decimal(18,0) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205151719_AddTournamentCancellation'
+)
+BEGIN
+    ALTER TABLE [TournamentRegistrations] ADD [Version] rowversion NOT NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205151719_AddTournamentCancellation'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261205151719_AddTournamentCancellation', N'10.0.14');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205182443_AddPromotionConcurrencyVersion'
+)
+BEGIN
+    ALTER TABLE [Promotions] ADD [Version] rowversion NOT NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261205182443_AddPromotionConcurrencyVersion'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261205182443_AddPromotionConcurrencyVersion', N'10.0.14');
 END;
 
 COMMIT;

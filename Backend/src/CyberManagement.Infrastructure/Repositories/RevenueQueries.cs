@@ -41,9 +41,10 @@ public sealed class RevenueQueries(ApplicationDbContext db) : IRevenueQueries
     private async Task<RevenueReadSet> ReadDataAsync(int[] customerIds, DateTimeOffset from,
         DateTimeOffset to, CancellationToken ct)
     {
-        if (customerIds.Length == 0) return new([], [], [], [], [], [], [], []);
         var fromUtc = from.UtcDateTime;
         var toUtc = to.UtcDateTime;
+        var operational = await ReadOperationalAsync(customerIds, from, to, fromUtc, toUtc, ct);
+        if (customerIds.Length == 0) return new([], [], [], [], [], [], [], [], operational);
         var ordersQuery = db.Orders.AsNoTracking().Where(x => customerIds.Contains(x.CustomerId));
         var chargesQuery = db.SessionCharges.AsNoTracking()
             .Where(x => customerIds.Contains(x.GamingSession.CustomerId));
@@ -132,8 +133,11 @@ public sealed class RevenueQueries(ApplicationDbContext db) : IRevenueQueries
             .Select(x => x.WalletTransactionId!.Value).Concat(seedWalletIds).Distinct().ToArray();
         var orderSources = orderIds.Select(x => x.ToString(CultureInfo.InvariantCulture)).ToArray();
         var chargeSources = chargeIds.Select(x => x.ToString(CultureInfo.InvariantCulture)).ToArray();
-        var detailSources = orders.SelectMany(x => x.Details).Select(x =>
-            x.OrderId.ToString(CultureInfo.InvariantCulture) + ":" + x.OrderDetailId.ToString(CultureInfo.InvariantCulture))
+        var detailSources = orders.SelectMany(x => x.Details).SelectMany(x => new[]
+            {
+                x.OrderId.ToString(CultureInfo.InvariantCulture) + ":" + x.OrderDetailId.ToString(CultureInfo.InvariantCulture),
+                x.OrderDetailId.ToString(CultureInfo.InvariantCulture)
+            })
             .Distinct().ToArray();
         var wallets = await walletsQuery.Where(x => paymentWalletIds.Contains(x.TransactionId)
             || (x.SourceType == "Order" && orderSources.Contains(x.SourceId!))
@@ -161,7 +165,62 @@ public sealed class RevenueQueries(ApplicationDbContext db) : IRevenueQueries
 
         return new(payments.OrderBy(x => x.PaymentId).ToArray(), wallets.OrderBy(x => x.TransactionId).ToArray(),
             topUps.OrderBy(x => x.RequestId).ToArray(), orders, charges, movements, usages,
-            invoices.OrderBy(x => x.InvoiceId).ToArray());
+            invoices.OrderBy(x => x.InvoiceId).ToArray(), operational);
+    }
+
+    private async Task<RevenueOperationalReadSet> ReadOperationalAsync(int[] customerIds,
+        DateTimeOffset from, DateTimeOffset to, DateTime fromUtc, DateTime toUtc, CancellationToken ct)
+    {
+        var sessionsStarted = customerIds.Length == 0 ? 0
+            : await db.GamingSessions.AsNoTracking().CountAsync(x => customerIds.Contains(x.CustomerId)
+                && x.StartTime >= fromUtc && x.StartTime < toUtc, ct);
+
+        decimal pendingCash = 0;
+        if (customerIds.Length > 0)
+        {
+            var openCashOrders = await db.Orders.AsNoTracking()
+                .Include(x => x.Details)
+                .Where(x => customerIds.Contains(x.CustomerId) && x.PaymentMethod == "Cash"
+                    && x.Status != "Cancelled" && x.Status != "Expired")
+                .ToListAsync(ct);
+            if (openCashOrders.Count > 0)
+            {
+                var openCashIds = openCashOrders.Select(x => x.OrderId).ToArray();
+                var paidCashIds = (await db.Payments.AsNoTracking()
+                    .Where(x => x.OrderId != null && openCashIds.Contains(x.OrderId.Value)
+                        && x.Type == "Payment" && x.Status == "Succeeded")
+                    .Select(x => x.OrderId!.Value)
+                    .Distinct()
+                    .ToListAsync(ct)).ToHashSet();
+                foreach (var order in openCashOrders)
+                {
+                    if (paidCashIds.Contains(order.OrderId)) continue;
+                    var payable = order.Details.Where(d => d.Status != "Cancelled")
+                        .Sum(d => d.UnitPrice * d.Quantity - d.DiscountAmount);
+                    if (payable > 0) pendingCash += payable;
+                }
+            }
+        }
+
+        var receiptTotal = await db.StockReceipts.AsNoTracking()
+            .Where(x => x.ReceiptDate >= fromUtc && x.ReceiptDate < toUtc)
+            .Select(x => (decimal?)x.TotalAmount)
+            .SumAsync(ct) ?? 0m;
+
+        var periodMovements = await db.InventoryTransactions.AsNoTracking()
+            .Where(x => x.CreatedAt >= from && x.CreatedAt < to)
+            .Select(x => new { x.Type, x.Quantity })
+            .ToListAsync(ct);
+        var receiveUnits = periodMovements.Where(x => x.Type == "Receive").Sum(x => x.Quantity);
+        var adjustUnits = periodMovements.Where(x => x.Type == "Adjust").Sum(x => x.Quantity);
+        var saleUnits = periodMovements.Where(x => x.Type == "Sale").Sum(x => -x.Quantity);
+        var returnUnits = periodMovements.Where(x => x.Type == "Return").Sum(x => x.Quantity);
+
+        var computerStatuses = await db.Computers.AsNoTracking().Select(x => x.Status).ToListAsync(ct);
+        var occupied = computerStatuses.Count(x => x == "Occupied");
+
+        return new RevenueOperationalReadSet(sessionsStarted, pendingCash, receiptTotal,
+            receiveUnits, adjustUnits, saleUnits, returnUnits, occupied, computerStatuses.Count);
     }
 
     // Hoàn trong kỳ có thể tham chiếu khoản thu trước kỳ.

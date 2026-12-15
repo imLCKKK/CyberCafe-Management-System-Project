@@ -91,6 +91,18 @@ if (args.Contains("--invoice-only") || args.Contains("--invoice-browser-host"))
     return;
 }
 
+if (args.Contains("--database-handoff-checks"))
+{
+    await DatabaseHandoffChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"));
+    return;
+}
+
+if (args.Contains("--revenue-browser-host"))
+{
+    await RevenueBrowserHost.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"));
+    return;
+}
+
 if (args.Contains("--revenue-api-checks") || args.Contains("--revenue-api-di-checks"))
 {
     await RevenueApiChecks.RunAsync(validateOnly: args.Contains("--revenue-api-di-checks"));

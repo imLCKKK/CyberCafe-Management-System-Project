@@ -28,19 +28,102 @@ public sealed class RevenueService(IRevenueQueries queries,
             var refunded = rows.Where(x => x.Type == "Refund").Sum(x => x.Amount);
             return new RevenueSourceDto(source, collected, refunded, collected - refunded);
         }).ToArray();
+        var paymentMethods = new[] { "Wallet", "Cash", "ZaloPay" }.Select(method =>
+        {
+            var rows = entries.Where(x => x.Transaction.Method == method).Select(x => x.Transaction).ToArray();
+            var collected = rows.Where(x => x.Type == "Payment").Sum(x => x.Amount);
+            var refunded = rows.Where(x => x.Type == "Refund").Sum(x => x.Amount);
+            return new RevenuePaymentMethodDto(method, collected, refunded, collected - refunded);
+        }).ToArray();
+
+        // Xác định các đơn món hợp lệ được ghi nhận trong kỳ để tổng hợp giảm giá voucher và món bán chạy theo snapshot.
+        var firstPaymentByOrder = money.Entries
+            .Where(x => x.Source == "Food" && x.Transaction.Type == "Payment" && x.Transaction.OrderId != null && x.Transaction.PaymentTime != null)
+            .GroupBy(x => x.Transaction.OrderId!.Value)
+            .ToDictionary(g => g.Key, g => g.Min(x => x.Transaction.PaymentTime!.Value));
+        var recognizedOrders = new List<(DateOnly Date, CyberManagement.Domain.Entities.Order Order)>();
+        foreach (var order in data.Orders)
+        {
+            if (order.Status is "Cancelled" or "Expired") continue;
+            DateTimeOffset? recognizedAt = null;
+            if (firstPaymentByOrder.TryGetValue(order.OrderId, out var paidAt))
+                recognizedAt = paidAt;
+            else if (order.TotalAmount == 0 && order.Details.Count > 0)
+                recognizedAt = RevenueAccounting.Utc(order.OrderTime);
+            if (recognizedAt is not null && InPeriod(recognizedAt, from, to))
+                recognizedOrders.Add((VietnamDate(recognizedAt.Value), order));
+        }
+
+        var discountByDay = recognizedOrders
+            .GroupBy(x => x.Date)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Sum(x => x.Order.Details.Where(d => d.Status != "Cancelled").Sum(d => d.DiscountAmount)));
+        var totalDiscount = discountByDay.Values.Sum();
+
+        var topProducts = recognizedOrders
+            .SelectMany(x => x.Order.Details
+                .Where(d => d.Status != "Cancelled")
+                .Select(d => new { x.Order.OrderTime, x.Order.OrderId, Detail = d }))
+            .GroupBy(x => x.Detail.ProductId)
+            .Select(g =>
+            {
+                var latest = g.OrderByDescending(x => x.OrderTime).ThenByDescending(x => x.OrderId)
+                    .ThenByDescending(x => x.Detail.OrderDetailId).First();
+                var quantity = g.Sum(x => x.Detail.Quantity);
+                var gross = g.Sum(x => x.Detail.UnitPrice * x.Detail.Quantity);
+                var discount = g.Sum(x => x.Detail.DiscountAmount);
+                return new RevenueTopProductDto(g.Key, latest.Detail.ProductNameSnapshot, quantity, gross, discount, gross - discount);
+            })
+            .Where(x => x.Quantity > 0)
+            .OrderByDescending(x => x.Quantity)
+            .ThenByDescending(x => x.NetAmount)
+            .ThenBy(x => x.ProductId)
+            .ToArray();
+
+        var counterCashTopUp = money.TopUps.Where(x => x.Channel == "Counter").Sum(x => x.CollectedAmount);
+        var counterBonusTopUp = money.TopUps.Where(x => x.Channel == "Counter").Sum(x => x.BonusAmount);
+        var zaloPayTopUp = money.TopUps.Where(x => x.Channel == "ZaloPay").Sum(x => x.CollectedAmount);
+        var topUpBreakdown = new RevenueTopUpBreakdownDto(counterCashTopUp, counterBonusTopUp, zaloPayTopUp, counterCashTopUp + zaloPayTopUp);
+
         var daily = Enumerable.Range(0, request.To.DayNumber - request.From.DayNumber + 1).Select(offset =>
         {
             var date = request.From.AddDays(offset);
-            decimal Net(string source) => entries.Where(x => x.Source == source
-                && DateOnly.FromDateTime(x.Transaction.PaymentTime!.Value.ToOffset(VietnamOffset).DateTime) == date)
+            var dayEntries = entries.Where(x => VietnamDate(x.Transaction.PaymentTime!.Value) == date).ToArray();
+            decimal Net(string source) => dayEntries.Where(x => x.Source == source)
                 .Sum(x => x.Transaction.Type == "Payment" ? x.Transaction.Amount : -x.Transaction.Amount);
             var food = Net("Food"); var gaming = Net("Gaming");
-            return new RevenueDailyDto(date, food, gaming, food + gaming);
+            var dayCollected = dayEntries.Where(x => x.Transaction.Type == "Payment").Sum(x => x.Transaction.Amount);
+            var dayRefunded = dayEntries.Where(x => x.Transaction.Type == "Refund").Sum(x => x.Transaction.Amount);
+            var dayDiscount = discountByDay.TryGetValue(date, out var value) ? value : 0m;
+            var dayTopUp = money.TopUps.Where(x => VietnamDate(x.OccurredAt) == date).Sum(x => x.CollectedAmount);
+            return new RevenueDailyDto(date, food, gaming, food + gaming)
+            {
+                CollectedAmount = dayCollected,
+                RefundedAmount = dayRefunded,
+                DiscountAmount = dayDiscount,
+                TopUpCollectedAmount = dayTopUp
+            };
         }).ToArray();
+
         var totalCollected = sources.Sum(x => x.CollectedAmount);
         var totalRefunded = sources.Sum(x => x.RefundedAmount);
-        return new(request.From, request.To, totalCollected, totalRefunded, totalCollected - totalRefunded,
-            money.TopUpCollectedAmount, sources, daily);
+        var op = data.Operational;
+        var operations = op is null
+            ? new RevenueOperationsSummaryDto(0, 0, 0, 0, 0, 0, 0, 0, 0)
+            : new RevenueOperationsSummaryDto(op.SessionsStartedCount, op.PendingCashAmount,
+                op.StockReceiptTotalAmount, op.StockReceiveUnits, op.StockAdjustNetUnits,
+                op.StockSaleUnits, op.StockReturnUnits, op.OccupiedComputersCount, op.TotalComputersCount);
+
+        return new RevenueReportDto(request.From, request.To, totalCollected, totalRefunded, totalCollected - totalRefunded,
+            money.TopUpCollectedAmount, sources, daily)
+        {
+            DiscountAmount = totalDiscount,
+            PaymentMethods = paymentMethods,
+            TopUpBreakdown = topUpBreakdown,
+            TopProducts = topProducts,
+            Operations = operations
+        };
     }
 
     // Trả sai lệch và giao dịch liên quan; không tự sửa tiền, tồn hoặc chứng từ.
@@ -50,12 +133,15 @@ public sealed class RevenueService(IRevenueQueries queries,
         var (data, from, to) = await ReadAsync(request, employeeId, cancellationToken);
         var money = RevenueAccounting.Analyze(data, from, to);
         var confirmation = money.Entries.Select(x => x.Transaction).Where(x =>
-            x.PaymentTimeBasis == "Confirmation" && InPeriod(x.PaymentTime, from, to)).ToArray();
+            x.Method == "ZaloPay" && x.PaymentTimeBasis == "Confirmation" && InPeriod(x.PaymentTime, from, to)).ToArray();
         return new(request.From, request.To, data.Orders.Count, data.SessionCharges.Count, data.Invoices.Count,
             RevenueReconciliation.Check(data, money), money.Transactions,
             new(confirmation.Length, confirmation.Where(x => x.Type == "Payment").Sum(x => x.Amount),
                 confirmation.Where(x => x.Type == "Refund").Sum(x => x.Amount)));
     }
+
+    private static DateOnly VietnamDate(DateTimeOffset utcTime) =>
+        DateOnly.FromDateTime(utcTime.ToOffset(VietnamOffset).DateTime);
 
     private async Task<(RevenueReadSet Data, DateTimeOffset From, DateTimeOffset To)> ReadAsync(
         RevenueFilterRequest request, int employeeId, CancellationToken ct)

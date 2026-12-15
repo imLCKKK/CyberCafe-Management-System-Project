@@ -128,3 +128,52 @@ test('listInvoices forwards server-side status, hasRefund and query filters', as
     '/api/client/invoices?status=Paid&query=mi+dac+biet',
   ]);
 });
+
+test('buildInvoiceDisplayLines and Payments group periodic session charges and convert UTC to UTC+07:00', () => {
+  const sessionInvoice = {
+    ...fixture(),
+    id: 21,
+    orderIds: [],
+    gamingSessionId: 1,
+    subtotal: 75,
+    discount: 0,
+    grossAmount: 75,
+    paidAmount: 75,
+    lines: [
+      { id: 1, orderDetailId: null, sessionChargeId: 101, itemType: 'Gaming', description: 'Phí phiên #1: 2026-12-11 10:03 – 2026-12-11 10:03 UTC', quantity: 1, unitPrice: 20, subtotal: 20, discountAmount: 0, amount: 20, cancelledAmount: 0, voucherCode: null },
+      { id: 2, orderDetailId: null, sessionChargeId: 102, itemType: 'Gaming', description: 'Phí phiên #1: 2026-12-11 10:03 – 2026-12-11 10:04 UTC', quantity: 1, unitPrice: 28, subtotal: 28, discountAmount: 0, amount: 28, cancelledAmount: 0, voucherCode: null },
+      { id: 3, orderDetailId: null, sessionChargeId: 103, itemType: 'Gaming', description: 'Phí phiên #1: 2026-12-11 10:04 – 2026-12-11 10:10 UTC', quantity: 1, unitPrice: 27, subtotal: 27, discountAmount: 0, amount: 27, cancelledAmount: 0, voucherCode: null },
+    ],
+    payments: [
+      { id: 501, type: 'Payment', method: 'Wallet', status: 'Succeeded', amount: 20, walletTransactionId: 1, paymentTime: '2026-12-11T10:03:10Z', confirmedAt: '2026-12-11T10:03:10Z', providerOccurredAt: null, paymentTimeBasis: 'Source' },
+      { id: 502, type: 'Payment', method: 'Wallet', status: 'Succeeded', amount: 28, walletTransactionId: 2, paymentTime: '2026-12-11T10:03:20Z', confirmedAt: '2026-12-11T10:03:20Z', providerOccurredAt: null, paymentTimeBasis: 'Source' },
+      { id: 503, type: 'Payment', method: 'Wallet', status: 'Succeeded', amount: 27, walletTransactionId: 3, paymentTime: '2026-12-11T10:10:00Z', confirmedAt: '2026-12-11T10:10:00Z', providerOccurredAt: null, paymentTimeBasis: 'Source' },
+    ],
+  };
+
+  const { rows, sessionDetails } = invoiceApi.buildInvoiceDisplayLines(sessionInvoice);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].description, 'Tiền giờ phiên #1');
+  assert.equal(rows[0].amount, 75);
+  assert.equal(rows[0].unitPrice, 75);
+  assert.equal(rows[0].quantity, 1);
+  assert.ok(rows[0].detail.includes('17:03 – 17:10 11/12/2026 UTC+07:00'));
+  assert.ok(rows[0].detail.includes('Gộp 3 đợt quyết toán định kỳ'));
+  assert.equal(sessionDetails.length, 3);
+  assert.ok(sessionDetails[0].description.includes('UTC+07:00') && !sessionDetails[0].description.includes('10:03'));
+
+  const { rows: paymentRows, sessionPaymentDetails } = invoiceApi.buildInvoiceDisplayPayments(sessionInvoice);
+  assert.equal(paymentRows.length, 1);
+  assert.ok(paymentRows[0].summary.includes('Gộp 3 đợt quyết toán ví'));
+  assert.ok(paymentRows[0].summary.includes('75 đ'));
+  assert.equal(sessionPaymentDetails.length, 3);
+
+  // Order invoices keep individual lines and payments intact
+  const foodInvoice = { ...fixture(), payments: [confirmationRefund(), { ...confirmationRefund(), id: 92 }] };
+  const foodLines = invoiceApi.buildInvoiceDisplayLines(foodInvoice);
+  assert.equal(foodLines.rows.length, 1);
+  assert.equal(foodLines.sessionDetails.length, 0);
+  const foodPayments = invoiceApi.buildInvoiceDisplayPayments(foodInvoice);
+  assert.equal(foodPayments.rows.length, 2);
+  assert.equal(foodPayments.sessionPaymentDetails.length, 0);
+});
