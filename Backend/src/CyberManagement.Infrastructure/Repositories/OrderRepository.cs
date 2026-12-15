@@ -326,6 +326,23 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
         await db.Payments.AsNoTracking().Where(x => x.OrderId == orderId && x.Type == "Refund")
             .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.PaymentId).ToListAsync(ct);
 
+    public async Task<IReadOnlySet<int>> PartialRefundBlockedIdsAsync(int orderId, CancellationToken ct)
+    {
+        // The provider restriction belongs to the original charge, including other
+        // cancelled lines that use the same charge.
+        var blockedCharges = db.RefundAttempts.Where(attempt => attempt.Status == "Failed"
+            && attempt.LastApi == "QueryRefund" && attempt.LastReturnCode == 2 && attempt.LastSubReturnCode == -32
+            && attempt.Payment.OrderId == orderId && attempt.Payment.Type == "Refund" && attempt.Payment.Method == "ZaloPay")
+            .Select(attempt => attempt.Payment.RefundOfPaymentId);
+        var ids = await db.Payments.Where(refund => refund.OrderId == orderId && refund.Type == "Refund"
+                && refund.Method == "ZaloPay" && blockedCharges.Contains(refund.RefundOfPaymentId)
+                && db.Payments.Any(original => original.PaymentId == refund.RefundOfPaymentId
+                    && original.OrderId == orderId && original.Type == "Payment" && original.Method == "ZaloPay"
+                    && original.Amount > refund.Amount))
+            .Select(refund => refund.PaymentId).ToListAsync(ct);
+        return ids.ToHashSet();
+    }
+
     public async Task<Payment?> LockRefundAsync(int orderId, int refundId, CancellationToken ct)
     {
         var snapshot = await db.Payments.FromSqlInterpolated(
@@ -345,6 +362,39 @@ public sealed class OrderRepository(ApplicationDbContext db, TimeProvider clock)
     public async Task<IReadOnlyList<RefundAttempt>> RefundAttemptsAsync(int paymentId, CancellationToken ct) =>
         await db.Set<RefundAttempt>().AsNoTracking().Where(x => x.PaymentId == paymentId)
             .OrderBy(x => x.RefundAttemptId).ToListAsync(ct);
+
+    public Task<RefundAttempt?> LockRefundAttemptAsync(int paymentId, int attemptId, CancellationToken ct) =>
+        db.Set<RefundAttempt>().FromSqlInterpolated(
+            $"SELECT * FROM [RefundAttempts] WITH (UPDLOCK, HOLDLOCK) WHERE [PaymentId] = {paymentId} AND [RefundAttemptId] = {attemptId}")
+            .SingleOrDefaultAsync(ct);
+
+    public async Task<IAsyncDisposable?> TryAcquireRefundDispatchAsync(int paymentId, CancellationToken ct)
+    {
+        // Closing this dedicated session releases the app lock. No SQL transaction spans HTTP.
+        var settings = new SqlConnectionStringBuilder(db.Database.GetConnectionString()) { Pooling = false };
+        var connection = new SqlConnection(settings.ConnectionString);
+        try
+        {
+            await connection.OpenAsync(ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource = @key, @LockMode = 'Exclusive',
+                    @LockOwner = 'Session', @LockTimeout = 0;
+                SELECT @result;
+                """;
+            command.Parameters.Add("@key", System.Data.SqlDbType.NVarChar, 255).Value =
+                FormattableString.Invariant($"ZaloPayRefundDispatch:{paymentId}");
+            if ((int)(await command.ExecuteScalarAsync(ct))! >= 0) return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+        await connection.DisposeAsync();
+        return null;
+    }
 
     // Khoản hoàn đã duyệt mà worker chưa gửi; chỉ claim khi không còn attempt đang chạy.
     public async Task<IReadOnlyList<int>> ApprovedRefundWorkAsync(CancellationToken ct)

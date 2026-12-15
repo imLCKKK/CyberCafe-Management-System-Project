@@ -1,5 +1,9 @@
 # CyberCafe Management System
 
+**SCRUM-38 / S3-M-2** bàn giao phục hồi hoàn tiền ZaloPay sau restart, đối soát khoản
+hoàn và cách kiểm tra trước khi ghép vào nhánh phát hành. Xem
+[README bàn giao SCRUM-38](README-SCRUM-38.md).
+
 **SCRUM-21 / S2-M-1** bổ sung shared credit/debit/refund và nạp tiền mặt tại quầy; xem
 [hợp đồng ví](Backend/docs/003-customer-wallet-contract.md) để biết API, tiền tặng, migration và cách kiểm tra.
 

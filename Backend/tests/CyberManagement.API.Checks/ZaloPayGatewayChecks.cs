@@ -257,6 +257,41 @@ internal static class ZaloPayGatewayChecks
             try { await gateway.CreateAsync(source, canceled.Token); throw new InvalidOperationException("Caller cancellation was swallowed."); }
             catch (OperationCanceledException) { Check("Caller cancellation is propagated so recovery can query the saved intent", true); }
         }
+        var refundReference = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).ToString("yyMMdd", CultureInfo.InvariantCulture) + "_5555_fixture123";
+        using (var client = new HttpClient(new Handler(async (request, token) =>
+        {
+            sentUri = request.RequestUri;
+            sent = Form(await request.Content!.ReadAsStringAsync(token));
+            return Json("{\"return_code\":1,\"sub_return_code\":1,\"refund_id\":123456789}");
+        })))
+        {
+            var gateway = new ZaloPaySandboxGateway(client, new Monitor(options));
+            var submitted = await gateway.RefundAsync(5555, refundReference, "9007199254740993", 35000, default);
+            Check("Refund acknowledgement is not financial success", submitted.State == "Processing" && submitted.GatewayRefundId == "123456789");
+            Check("Refund uses Sandbox endpoint and exact signed parameters", sentUri?.AbsoluteUri == ZaloPaySandboxOptions.RefundEndpoint
+                && sent!["m_refund_id"] == refundReference && sent["amount"] == "35000"
+                && sent["zp_trans_id"] == "9007199254740993" && sent["mac"] == Mac(Key1,
+                    string.Join('|', sent["app_id"], sent["zp_trans_id"], sent["amount"], sent["description"], sent["timestamp"])));
+            var queried = await gateway.QueryRefundAsync(5555, refundReference, default);
+            Check("Final query confirms success with the same refund ID", queried.State == "Succeeded" && queried.GatewayRefundId == "123456789"
+                && sentUri?.AbsoluteUri == ZaloPaySandboxOptions.QueryRefundEndpoint && sent!["m_refund_id"] == refundReference
+                && sent["mac"] == Mac(Key1, string.Join('|', sent["app_id"], sent["m_refund_id"], sent["timestamp"])));
+        }
+        foreach (var sample in new[] { (3, 2, "Processing"), (2, -1, "Processing"), (2, -101, "NotFound"),
+            (2, -32, "Failed"), (2, -14, "Failed"), (2, -402, "Unavailable"), (2, -500, "Unavailable"), (1, 2, "Unavailable") })
+        {
+            using var client = new HttpClient(new Handler((_, _) => Task.FromResult(Json(
+                JsonSerializer.Serialize(new { return_code = sample.Item1, sub_return_code = sample.Item2 })))));
+            var gateway = new ZaloPaySandboxGateway(client, new Monitor(options));
+            Check("Refund query maps provider code conservatively: " + sample.Item2,
+                (await gateway.QueryRefundAsync(5555, refundReference, default)).State == sample.Item3);
+        }
+        using (var client = new HttpClient(new Handler((_, _) => throw new HttpRequestException("fixture timeout"))))
+        {
+            var gateway = new ZaloPaySandboxGateway(client, new Monitor(options));
+            Check("Refund transport error stays unresolved", (await gateway.RefundAsync(5555, refundReference, "123", 35000, default)).State == "Unavailable");
+            Check("Refund query transport error stays unresolved", (await gateway.QueryRefundAsync(5555, refundReference, default)).State == "Unavailable");
+        }
         return checks;
 
         void Check(string description, bool success)

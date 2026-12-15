@@ -42,7 +42,10 @@ public interface IOrderRepository
 
     // Khoản hoàn: đọc, duyệt và tạo yêu cầu thay thế.
     Task<IReadOnlyList<Payment>> RefundsAsync(int orderId, CancellationToken ct);
+    Task<IReadOnlySet<int>> PartialRefundBlockedIdsAsync(int orderId, CancellationToken ct);
     Task<Payment?> LockRefundAsync(int orderId, int refundId, CancellationToken ct);
     Task<IReadOnlyList<RefundAttempt>> RefundAttemptsAsync(int paymentId, CancellationToken ct);
+    Task<RefundAttempt?> LockRefundAttemptAsync(int paymentId, int attemptId, CancellationToken ct);
+    Task<IAsyncDisposable?> TryAcquireRefundDispatchAsync(int paymentId, CancellationToken ct);
     Task<IReadOnlyList<int>> ApprovedRefundWorkAsync(CancellationToken ct);
 }

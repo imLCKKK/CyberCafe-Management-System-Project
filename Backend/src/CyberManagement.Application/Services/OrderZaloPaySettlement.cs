@@ -83,6 +83,7 @@ public sealed class OrderZaloPaySettlement(IOrderRepository orders, IInventoryRe
                     orders.AddPayment(new Payment { OrderId = orderId, RefundOfPaymentId = payment.PaymentId,
                         Type = "Refund", Method = "ZaloPay", Status = "Pending", Amount = payment.Amount,
                         OperationKey = $"OrderLateRefund:{orderId}:{payment.PaymentId}",
+                        RefundSourceSnapshot = RefundSources.Capture(order.Details),
                         Reason = "LateVerifiedZaloPay: closed order", CreatedAt = now });
                     order.LastChangedAtUtc = now.UtcDateTime;
                     orders.AddAudit(new AuditLog { EntityType = "Payment", EntityId = payment.PaymentId,

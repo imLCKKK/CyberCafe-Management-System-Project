@@ -20,6 +20,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 
 // SQL settlement checks use the real wallet writer, repositories, Order bridge and realtime publisher.
@@ -55,13 +56,41 @@ internal static class ZaloPaySettlementChecks
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            const string receiptMigration = "20261130095249_ZaloPayReceiptSettlement";
+            const string snapshotMigration = "20261211190000_AddRefundSourceSnapshot";
+            const string snapshotPredecessor = "20261205182443_AddPromotionConcurrencyVersion";
             var migrations = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-            var refused = false;
-            try { await db.GetService<IMigrator>().MigrateAsync(migrations[^2]); }
-            catch (SqlException error) when (error.Number == 51023) { refused = true; }
-            Check("Downgrade refuses to discard applied receipts and checkout bindings", refused
+            Check("Receipt and refund source migrations are applied", migrations.Contains(receiptMigration)
+                && migrations.Contains(snapshotMigration) && migrations.Contains(snapshotPredecessor));
+            var receipts = await db.Set<ZaloPayIntent>().AsNoTracking().Where(row => row.AppliedAtUtc != null)
+                .OrderBy(row => row.IntentId).Select(row => new { row.IntentId, row.AppliedAtUtc, row.PaymentId, row.WalletTransactionId }).ToListAsync();
+            var snapshots = await db.Payments.AsNoTracking().Where(row => row.RefundSourceSnapshot != null)
+                .OrderBy(row => row.PaymentId).Select(row => new { row.PaymentId, row.RefundSourceSnapshot }).ToListAsync();
+            Check("Downgrade fixtures contain applied receipts and persisted refund sources", receipts.Count > 0 && snapshots.Count > 0);
+
+            // Test the original receipt migration's actual leading SQL guard on the populated
+            // SQL fixture. A whole-chain downgrade could stop at a newer migration instead,
+            // and must not remove unrelated schema merely to exercise this historical guard.
+            var assembly = db.GetService<IMigrationsAssembly>();
+            var receipt = assembly.CreateMigration(assembly.Migrations[receiptMigration], db.Database.ProviderName!);
+            Check("Receipt migration guards data before its destructive Down operations",
+                receipt.DownOperations.FirstOrDefault() is SqlOperation { SuppressTransaction: false });
+            var receiptRefused = false;
+            try { await db.Database.ExecuteSqlRawAsync(((SqlOperation)receipt.DownOperations[0]).Sql); }
+            catch (SqlException error) when (error.Number == 51023) { receiptRefused = true; }
+            Check("Receipt migration SQL refuses to discard applied receipts and checkout bindings", receiptRefused);
+
+            // Exercise a real downgrade through EF on this disposable database, with an
+            // explicit target rather than migrations[^2] (which changes as migrations are added).
+            var snapshotRefused = false;
+            try { await db.GetService<IMigrator>().MigrateAsync(snapshotPredecessor); }
+            catch (SqlException error) when (error.Number == 51026) { snapshotRefused = true; }
+            Check("Downgrade refuses to discard persisted refund source snapshots", snapshotRefused
                 && (await db.Database.GetAppliedMigrationsAsync()).SequenceEqual(migrations)
-                && await db.Set<ZaloPayIntent>().AnyAsync(row => row.AppliedAtUtc != null));
+                && (await db.Payments.AsNoTracking().Where(row => row.RefundSourceSnapshot != null)
+                    .OrderBy(row => row.PaymentId).Select(row => new { row.PaymentId, row.RefundSourceSnapshot }).ToListAsync()).SequenceEqual(snapshots)
+                && (await db.Set<ZaloPayIntent>().AsNoTracking().Where(row => row.AppliedAtUtc != null)
+                    .OrderBy(row => row.IntentId).Select(row => new { row.IntentId, row.AppliedAtUtc, row.PaymentId, row.WalletTransactionId }).ToListAsync()).SequenceEqual(receipts));
         }
         return checks;
 

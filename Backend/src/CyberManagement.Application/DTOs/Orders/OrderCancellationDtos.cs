@@ -38,7 +38,15 @@ public sealed record RefundDto(int Id, int OrderId, int RefundOfPaymentId, int? 
 {
     // Tương thích với tên thời gian theo contract hóa đơn.
     public DateTimeOffset CreatedAt => CreatedAtUtc;
+    public RefundReconciliationDto? Reconciliation { get; init; }
 }
+
+public sealed record RefundReconciliationDto(int AttemptId, int ProviderAppId, string MerchantRefundId,
+    DateTimeOffset? LastQueriedAtUtc, bool CanCloseAsNotExecuted);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CloseUnexecutedRefundRequest(string ExpectedVersion, int AttemptId,
+    string ProviderCaseReference, bool ProviderConfirmedNotExecuted);
 
 public sealed record RefundPageDto(IReadOnlyList<RefundDto> Items, int Page, int PageSize, int TotalCount);
 

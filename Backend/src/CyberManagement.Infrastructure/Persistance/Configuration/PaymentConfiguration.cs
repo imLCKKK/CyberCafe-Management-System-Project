@@ -30,6 +30,7 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.Property(x => x.MerchantTransactionId).HasMaxLength(40);
         builder.Property(x => x.GatewayTransactionId).HasMaxLength(50);
         builder.Property(x => x.Reason).HasMaxLength(250);
+        builder.Property(x => x.RefundSourceSnapshot).HasColumnType("nvarchar(max)");
         builder.HasIndex(x => x.OperationKey).IsUnique();
         builder.HasIndex(x => x.WalletTransactionId).IsUnique().HasFilter("[WalletTransactionId] IS NOT NULL");
         builder.HasIndex(x => x.ZaloPayIntentId).IsUnique().HasFilter("[ZaloPayIntentId] IS NOT NULL");

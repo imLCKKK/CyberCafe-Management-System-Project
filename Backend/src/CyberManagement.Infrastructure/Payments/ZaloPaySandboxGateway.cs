@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace CyberManagement.Infrastructure.Payments;
 
 // Protocol adapter only. Receipt ownership and atomic wallet settlement belong to the service/repository.
-public sealed class ZaloPaySandboxGateway(HttpClient client, IOptionsMonitor<ZaloPaySandboxOptions> settings) : IZaloPayGateway
+public sealed class ZaloPaySandboxGateway(HttpClient client, IOptionsMonitor<ZaloPaySandboxOptions> settings) : IZaloPayGateway, IZaloPayRefundGateway
 {
     private const int MaximumResponseBytes = 131_072;
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
@@ -127,6 +127,78 @@ public sealed class ZaloPaySandboxGateway(HttpClient client, IOptionsMonitor<Zal
             return new("Unavailable", null, "QueryUnavailable");
         }
         catch (ArgumentException) { return new("Unavailable", null, "QueryUnavailable"); }
+    }
+
+    public async Task<GatewayRefundResult> RefundAsync(int appId, string merchantRefundId, string originalTransactionId,
+        decimal amount, CancellationToken ct)
+    {
+        var options = settings.CurrentValue;
+        var now = DateTimeOffset.UtcNow;
+        if (!options.Enabled || appId != options.AppId || !ValidRefundId(appId, merchantRefundId)
+            || !merchantRefundId.StartsWith(now.ToOffset(VietnamOffset).ToString("yyMMdd", CultureInfo.InvariantCulture) + "_", StringComparison.Ordinal)
+            || !long.TryParse(originalTransactionId, NumberStyles.None, CultureInfo.InvariantCulture, out var original) || original <= 0
+            || amount is < 1 or > 999_999_999 || amount != decimal.Truncate(amount)) return new("Unavailable");
+        var timestamp = now.ToUnixTimeMilliseconds();
+        const string description = "CyberManagement order refund";
+        using var document = await PostAsync(ZaloPaySandboxOptions.RefundEndpoint, new()
+        {
+            ["app_id"] = appId.ToString(CultureInfo.InvariantCulture),
+            ["m_refund_id"] = merchantRefundId,
+            ["zp_trans_id"] = originalTransactionId,
+            ["amount"] = amount.ToString("0", CultureInfo.InvariantCulture),
+            ["timestamp"] = timestamp.ToString(CultureInfo.InvariantCulture),
+            ["description"] = description,
+            ["mac"] = ZaloPaySignatures.Refund(appId, originalTransactionId, decimal.ToInt64(amount), description, timestamp, options.Key1)
+        }, ct);
+        return ReadRefundResult(document, false);
+    }
+
+    public async Task<GatewayRefundResult> QueryRefundAsync(int appId, string merchantRefundId, CancellationToken ct)
+    {
+        var options = settings.CurrentValue;
+        if (!options.Enabled || appId != options.AppId || !ValidRefundId(appId, merchantRefundId)) return new("Unavailable");
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        using var document = await PostAsync(ZaloPaySandboxOptions.QueryRefundEndpoint, new()
+        {
+            ["app_id"] = appId.ToString(CultureInfo.InvariantCulture),
+            ["m_refund_id"] = merchantRefundId,
+            ["timestamp"] = timestamp.ToString(CultureInfo.InvariantCulture),
+            ["mac"] = ZaloPaySignatures.QueryRefund(appId, merchantRefundId, timestamp, options.Key1)
+        }, ct);
+        return ReadRefundResult(document, true);
+    }
+
+    private static bool ValidRefundId(int appId, string id)
+    {
+        if (id is null || id.Length is < 10 or > 45) return false;
+        var prefix = "_" + appId.ToString(CultureInfo.InvariantCulture) + "_";
+        return id.AsSpan(0, 6).ContainsAnyExceptInRange('0', '9') == false
+            && id.AsSpan(6).StartsWith(prefix, StringComparison.Ordinal)
+            && id.Length > 6 + prefix.Length && id[(6 + prefix.Length)..].All(char.IsAsciiLetterOrDigit);
+    }
+
+    private static GatewayRefundResult ReadRefundResult(JsonDocument? document, bool query)
+    {
+        if (document is null || !TryInt(document.RootElement, "return_code", out var code)) return new("Unavailable");
+        var root = document.RootElement;
+        int? sub = TryInt(root, "sub_return_code", out var detail) ? detail : null;
+        string? id = null;
+        if (root.TryGetProperty("refund_id", out var element))
+        {
+            var raw = element.ValueKind == JsonValueKind.Number ? element.GetRawText()
+                : element.ValueKind == JsonValueKind.String ? element.GetString() : null;
+            if (long.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0)
+                id = value.ToString(CultureInfo.InvariantCulture);
+            else if (raw != "0" && element.ValueKind != JsonValueKind.Null) return new("Unavailable", null, code, sub);
+        }
+        // The current provider contract says submission only acknowledges the request.
+        // A missing refund ID on Query is allowed by its response schema; keep the saved ID if any.
+        var state = !query ? (code is 1 or 3 ? "Processing" : "Unavailable")
+            : code == 1 && sub == 1 ? "Succeeded"
+            : code == 3 || (code == 2 && sub is -1 or -16) ? "Processing"
+            : code == 2 && sub == -101 ? "NotFound"
+            : code == 2 && sub is -2 or -13 or -14 or -32 ? "Failed" : "Unavailable";
+        return new(state, id, code, sub);
     }
 
     public GatewayCallback? ReadCallback(string data, string mac, int type)

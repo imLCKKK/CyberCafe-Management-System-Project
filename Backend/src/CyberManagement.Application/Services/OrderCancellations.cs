@@ -289,20 +289,31 @@ public sealed class OrderCancellations(IOrderRepository orders, IInventoryReposi
     {
         var orderId = order.OrderId;
         var payments = await orders.PaymentsAsync(orderId, ct);
-        // Phần chưa được bao phủ bởi Refund Pending/Succeeded.
-        var covered = new HashSet<int>();
-        foreach (var row in payments.Where(row => row.Type == "Refund" && row.Status is "Pending" or "Succeeded"))
-            if (row.OrderDetailId is int detailId) covered.Add(detailId);
-        var pendingLines = lines.Where(line => !covered.Contains(line.OrderDetailId)).ToArray();
-        var amount = pendingLines.Sum(line => line.UnitPrice * line.Quantity - line.DiscountAmount);
+        // Each cancellation has its own immutable source and stable key. Multiple disjoint
+        // partial cancellations must not be silently skipped because another refund is Pending.
+        var sources = lines.Where(line => line.UnitPrice * line.Quantity - line.DiscountAmount > 0)
+            .OrderBy(line => line.OrderDetailId).ToArray();
+        var amount = sources.Sum(line => line.UnitPrice * line.Quantity - line.DiscountAmount);
         if (amount <= 0) return;
-        var existing = payments.FirstOrDefault(row => row.Type == "Refund" && row.OrderDetailId is null
-            && row.Status == "Pending");
-        if (existing is not null) return;
+        var active = payments.Where(row => row.Type == "Refund" && row.Status is "Pending" or "Succeeded").ToArray();
+        var covered = new HashSet<int>();
+        foreach (var row in active)
+        {
+            var saved = RefundSources.ForValidation(order, original, row);
+            if (row.RefundOfPaymentId != original.PaymentId || row.Method != "ZaloPay"
+                || saved.Length == 0 || !RefundSources.MatchCancelled(order, row, saved)
+                || saved.Any(item => !covered.Add(item.OrderDetailId)))
+                throw Conflict("RefundSourceUnresolved", "Nguồn hoàn cũ chưa được đối soát.");
+        }
+        if (sources.Any(line => covered.Contains(line.OrderDetailId)) || active.Sum(row => row.Amount) + amount > original.Amount)
+            throw Conflict("RefundSourceConflict", "Nguồn hoàn đã được giữ hoặc vượt khoản thu gốc.");
+        var key = lines.Count == order.Details.Count
+            ? $"OrderRefund:{orderId}:All" : $"OrderRefund:{orderId}:Items:{sources[0].OrderDetailId}";
         orders.AddPayment(new Payment
         {
             OrderId = orderId, RefundOfPaymentId = original.PaymentId, Type = "Refund", Method = "ZaloPay",
-            Status = "Pending", Amount = amount, OperationKey = $"OrderRefund:{orderId}:All",
+            Status = "Pending", Amount = amount, OperationKey = key,
+            RefundSourceSnapshot = RefundSources.Capture(sources),
             Reason = reason, CreatedAt = now,
         });
     }
