@@ -164,6 +164,41 @@ Snapshot cục bộ trong `.tools/integration-sandbox/acceptance/` có tên
 `order-6-after-sync-replay.json` và `order-6-refund-status.json`.
 Callback thanh toán thật và phép đo SignalR trên hai máy LAN vẫn chờ nghiệm thu.
 
+### Đối chiếu trước khi xác nhận owner ngày 15/12/2026
+
+Đọc API đơn, hóa đơn, ví, kho, báo cáo doanh thu và báo cáo đối soát trên
+DB Sandbox giữ nguyên. Báo cáo kỳ 14–15/12 ghi thu dịch vụ 30.000đ, hoàn
+0đ, thu ròng 30.000đ và tách riêng 30.000đ tiền nạp ví trong kỳ.
+Báo cáo đối soát vẫn báo `ClosedOrderMoneyUnresolved` và `InvoiceRefundUnresolved`.
+Snapshot đã lọc nằm trong `.tools/integration-sandbox/acceptance/order-6-owner-reconciliation-dec15.json`.
+
+| Owner | Dữ liệu đã đối chiếu | Xác nhận |
+| --- | --- | --- |
+| Minh | Payment #5 thu 30.000đ. Refund #6 chờ 30.000đ, QueryRefund trả `-101`. Ví có 180.000đ và bốn dòng ledger. | Chờ kết quả Sandbox và xác nhận owner. |
+| Khang | Order #6 đã hủy. API đơn ghi thu 30.000đ, đã hoàn 0đ và còn chờ hoàn 30.000đ. | Chờ xác nhận owner. |
+| Trường | Hóa đơn #5 ghi thu 30.000đ, đã hoàn 0đ. Tồn của đơn giảm 1 và trả 1. Báo cáo giữ khoản thu đến khi khoản hoàn được xác nhận. | Chờ xác nhận owner. |
+
+Probe ngày 15/12 vẫn nhận HTTP 403 HTML từ `/v2/refund`. Checkout thử mới
+Order #7, hóa đơn #6, 30.000đ được tạo để tiếp tục kiểm tra khi Sandbox nhận
+yêu cầu hoàn. Snapshot lúc tạo ghi chờ thanh toán. Kết quả này chưa thay đổi
+trạng thái Refund #6 của Order #6.
+
+#### Bàn giao hóa đơn và bước đối soát tiếp theo
+
+- Hóa đơn #5 của Order #6 là chứng từ cần đối chiếu. Mở mục **Hóa đơn** ở trang
+  quản trị, chọn #5 và in từ dữ liệu đã lưu. Bản PDF cục bộ hiện ghi thu ròng
+  30.000đ, đã hoàn 0đ và Refund #6 đang chờ 30.000đ.
+- Intent #12 dùng AppID Sandbox dùng thử công khai `554`. Người phụ trách
+  Sandbox tra đúng giao dịch trong Merchant Portal và xác minh quyền gọi
+  `POST /v2/refund` với ZaloPay. Giữ nguyên khoản hoàn đang chờ cho tới khi có
+  kết luận về mã hoàn đã gửi.
+  [Hướng dẫn Merchant Sandbox](https://developer.zalopay.vn/start/)
+- Sau khi QueryRefund xác nhận thành công, kiểm tra Refund #6 ghi đúng 30.000đ,
+  hóa đơn #5 có đã hoàn 30.000đ và thu ròng 0đ. Báo cáo của kỳ bao trùm ngày thu
+  và ngày hoàn phải khớp khoản thu và hoàn đó. Ví giữ 180.000đ với bốn dòng
+  ledger, tồn Order #6 vẫn chỉ có một lượt trả. Ghi kết quả thực tế và ngày
+  xác nhận của từng owner vào bảng trên.
+
 ### Kiểm tra SignalR trên một máy ngày 14/12/2026
 
 Bộ `frontend/tests/run-realtime-live.mjs` chạy trên bản `d2610a2`, hai phiên
