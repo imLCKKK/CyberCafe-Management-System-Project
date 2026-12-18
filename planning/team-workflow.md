@@ -1,6 +1,6 @@
 # Quy trình làm nhóm
 
-Nền được chọn ngày 02/11/2026: React/Vite + backend CyberManagement Clean Architecture, .NET 10/EF Core/SQL Server mới 35 bảng. Đọc [PROJECT_GUIDE](../codex/PROJECT_GUIDE.md), [backlog 55 task](../codex/SPRINT_TASKS.md), [kế hoạch](team-delivery-plan.md) và [hướng dẫn backend](../Backend/README.md).
+Nền được chọn ngày 02/11/2026: React/Vite + backend CyberManagement Clean Architecture, .NET 10/EF Core/SQL Server mới 35 bảng. Đọc [PROJECT_GUIDE](../codex/PROJECT_GUIDE.md), [backlog 41 task](../codex/SPRINT_TASKS.md), [kế hoạch](team-delivery-plan.md) và [hướng dẫn backend](../Backend/README.md).
 
 ## Chạy từ repository root
 
@@ -31,7 +31,7 @@ EF design-time đọc `ConnectionStrings__DefaultConnection`; xem backend README
 
 ## Nhận task và đưa thay đổi vào dev
 
-1. Giữ Jira key, tên, owner, sprint và checklist của 55 Task hiện hữu. Ghi link contract/commit thực tế; các bước nhỏ vẫn là checklist, không tự thêm Task/Sub-task.
+1. Giữ Jira key, tên, owner, sprint và checklist của 41 Task hiện hữu; task sprint cuối tra cứu mã gốc qua dòng "Gộp từ". Ghi link contract/commit thực tế; các bước nhỏ vẫn là checklist, không tự thêm Task/Sub-task.
 2. Kiểm tra branch, status, diff; giữ thay đổi chưa commit. Sau khi Trưởng nhóm tích hợp nền mới lên `dev`, cập nhật `dev` rồi tạo nhánh từ Jira theo flow của nhóm. Nhánh đang làm cần tích hợp nền có kiểm soát.
 3. Chốt endpoint/DTO/ID, trạng thái, lỗi, event và schema với owner liên quan trước khi khác nhau. Staff dùng EmployeeId; khách dùng CustomerId, kiểu int.
 4. Mỗi PR migration/router/auth/API client chung được tích hợp theo thứ tự. Chủ module phối hợp Đại/Trường; Trưởng nhóm là người duyệt cuối.

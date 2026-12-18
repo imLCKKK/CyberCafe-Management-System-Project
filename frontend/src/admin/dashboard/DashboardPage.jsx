@@ -1,38 +1,156 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CircleDollarSign, ChartNoAxesCombined, Monitor, RefreshCw, ShoppingBag } from 'lucide-react';
-import { useComputers } from '../computers/computerStore';
-import { remainingStock } from '../../client/ordering/recommendation';
-import { orderStatus } from '../../client/shared/demoModel';
-import { useAdmin } from '../shared/AdminContext';
+import { ArrowRight, ChartNoAxesCombined, CircleDollarSign, Monitor, RefreshCw, ShoppingBag } from 'lucide-react';
+import { getComputerData } from '../computers/computerApi';
+import { getInventory } from '../inventory/inventoryApi';
 import { useAuth } from '../../shared/auth/AuthContext';
+import { fetchAdminOrders } from '../../shared/orders/orderApi';
+import { apiRequest } from '../../shared/apiClient';
+import { getSessions, sessionReconciliationReason } from '../../shared/sessionApi';
+import { getTournaments } from '../../shared/tournamentApi';
+import { useRealtimeQuery } from '../../shared/realtime/useRealtimeQuery';
 import { AdminPage, StatCard, Panel, Status } from '../shared/AdminUI';
-import { addDays, dayKey, foodComputerIds, money, reportData } from '../shared/adminModel';
+import { addDays, dayKey, money } from '../shared/adminModel';
 import { DonutChart, TrendChart } from '../shared/Charts';
 
+async function loadRevenue(signal) {
+  const to = dayKey(new Date().toISOString());
+  const from = addDays(to, -6);
+  const report = await apiRequest(`/admin/reports?from=${from}&to=${to}`, { signal });
+  if (report?.from !== from || report?.to !== to || !Array.isArray(report.daily) || report.daily.some(row => !row
+    || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !Number.isSafeInteger(row.gamingRevenue)
+    || !Number.isSafeInteger(row.foodRevenue) || !Number.isSafeInteger(row.netRevenue))) {
+    throw new Error('Dữ liệu doanh thu từ máy chủ không hợp lệ.');
+  }
+  const daily = new Map(report.daily.map(row => [row.date, row]));
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = addDays(from, index);
+    const row = daily.get(day);
+    return { day, name: day.slice(5).split('-').reverse().join('/'),
+      gaming: row?.gamingRevenue ?? 0, food: row?.foodRevenue ?? 0, total: row?.netRevenue ?? 0 };
+  });
+}
+const loadOrders = async signal => (await fetchAdminOrders({ pageSize: 8, signal })).items;
+async function loadTournaments(signal) {
+  const rows = await getTournaments('admin', signal);
+  if (!Array.isArray(rows)) throw new Error('Dữ liệu giải đấu từ máy chủ không hợp lệ.');
+  return rows;
+}
+
+function QueryContent({ query, label, children }) {
+  if (query.loading) return <p role="status">Đang tải {label}…</p>;
+  if (query.error) return <div className="cafe-error" role="alert">{query.error}{' '}
+    <button className="cafe-button" onClick={query.reload}>Thử lại</button>
+  </div>;
+  return query.data === null ? null : children;
+}
+
 export function DashboardPage() {
-  const { db, warning } = useAdmin();
   const { principal } = useAuth();
-  const computers = useComputers();
-  const [updatedAt, setUpdatedAt] = useState(null);
-  const canViewRevenue = principal?.type === 'employee' && principal.permissions.includes('report.view');
-  const today = dayKey(new Date().toISOString()), yesterday = addDays(today, -1);
-  const current = canViewRevenue ? reportData(db, { from: today, to: today }, computers) : null;
-  const previous = canViewRevenue ? reportData(db, { from: yesterday, to: yesterday }, computers) : null;
-  const trend = canViewRevenue ? reportData(db, { from: addDays(today, -6), to: today }, computers) : null;
-  const occupied = computers.filter((pc) => pc.Status === 'Occupied').length, available = computers.filter((pc) => pc.Status === 'Available').length, maintenance = computers.filter((pc) => pc.Status === 'Maintenance').length;
-  const occupancy = computers.length ? Math.round(occupied / computers.length * 100) : 0;
-  const alerts = foodComputerIds(db);
-  const pending = db.orders.filter((order) => db.order_items.some((item) => item.order_id === order.id && item.status === 'Pending')).length;
-  const recent = [...db.orders].sort((a, b) => new Date(b.placed_at) - new Date(a.placed_at)).slice(0, 8);
-  return <AdminPage title="Xin chào, Admin" description="Cùng xem hoạt động tại quán của bạn hôm nay." actions={<span className="cafe-system"><i/>Dữ liệu mẫu dùng chung</span>}>
-    {warning && <div className="cafe-error" role="alert">{warning}</div>}
-    <div className="cafe-stats">{canViewRevenue && <StatCard label="Doanh thu hôm nay" value={money(current.total)} icon={CircleDollarSign}><span className={current.total >= previous.total ? 'cafe-positive' : 'cafe-muted'}>{previous.total > 0 ? `${((current.total / previous.total - 1) * 100).toFixed(1)}% so với hôm qua` : 'Hôm qua chưa phát sinh doanh thu'}</span></StatCard>}<StatCard label="Máy đang hoạt động" value={occupied} suffix={`/${computers.length}`} icon={Monitor} progress={occupancy}/><StatCard label="Tỷ lệ sử dụng" value={`${occupancy}%`} icon={ChartNoAxesCombined} progress={occupancy}/><StatCard label="Đơn món đang chờ" value={pending} icon={ShoppingBag}><Link className="cafe-attention" to="/admin/orders">Cần xử lý</Link></StatCard></div>
-    <div className="cafe-dashboard-grid">
-      <article className="cafe-panel cafe-map-panel"><div className="cafe-panel-heading"><div><h2>Sơ đồ máy tính</h2><p>Trạng thái hiện tại · {computers.length} máy · <span aria-live="polite">{updatedAt || 'Vừa cập nhật'}</span></p></div><button className="cafe-button" onClick={() => setUpdatedAt(new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date()))}><RefreshCw size={14}/>Làm mới</button></div><div className="cafe-station-map">{computers.map((pc) => <Link key={pc.ComputerId} to={`/admin/computers?computer=${pc.ComputerId}`} className={`cafe-map-link ${pc.Status.toLowerCase()} ${alerts.has(pc.ComputerId) ? 'has-food' : ''}`} aria-label={`Xem ${pc.ComputerName}`}><span>{pc.ComputerName}</span><span className={`cafe-badge ${alerts.has(pc.ComputerId) ? 'food' : pc.Status.toLowerCase()}`}>{alerts.has(pc.ComputerId) ? 'Gọi món' : pc.Status === 'Occupied' ? 'Đang dùng' : pc.Status === 'Available' ? 'Trống' : 'Bảo trì'}</span></Link>)}</div><div className="cafe-legend"><span><i className="occupied"/>Đang dùng <b>{occupied}</b></span><span><i className="available"/>Còn trống <b>{available}</b></span><span><i className="food"/>Gọi món <b>{alerts.size}</b></span><span><i className="maintenance"/>Bảo trì <b>{maintenance}</b></span></div><div className="cafe-map-footer">Chọn một máy để xem thông tin chi tiết.<Link to="/admin/computers">Quản lý máy <ArrowRight size={14}/></Link></div></article>
-      <article className="cafe-panel cafe-orders-panel"><div className="cafe-panel-heading"><div><h2>Đơn món gần đây</h2><p>{pending} đơn đang chờ xử lý</p></div><span className="cafe-attention">{pending} đang chờ</span></div><div className="cafe-order-list">{recent.map((order) => { const items = db.order_items.filter((row) => row.order_id === order.id); const pc = db.gaming_sessions.find((row) => row.id === order.gaming_session_id)?.computer_id; return <div className="cafe-order" key={order.id}><Link to={`/admin/orders?order=${order.id}`} className="cafe-order-pc">GM{order.id}</Link><div className="cafe-order-info"><strong>{items.map((item) => db.products.find((product) => product.id === item.product_id)?.name).join(', ')}</strong><small>Máy {pc || '—'}{canViewRevenue && ` · ${money(order.total_amount)}`}</small></div><Status value={orderStatus(db, order.id)}/></div>; })}</div><Link className="cafe-text-button cafe-orders-more" to="/admin/orders">Quản lý đơn món <ArrowRight size={15}/></Link></article>
+  const can = permission => principal?.type === 'employee' && principal.permissions.includes(permission);
+  const showComputers = can('computer.view');
+  const showSessions = can('session.view');
+  const showOrders = can('order.view');
+  const showInventory = can('stockreceipt.view');
+  const showRevenue = can('report.view');
+  const showTournaments = can('tournament.view');
+  const computers = useRealtimeQuery(getComputerData, { enabled: showComputers, events: ['ComputerChanged'] });
+  const sessions = useRealtimeQuery(getSessions, { enabled: showSessions, events: ['SessionChanged'] });
+  const orders = useRealtimeQuery(loadOrders, { enabled: showOrders, events: ['OrderChanged'] });
+  const inventory = useRealtimeQuery(getInventory, { enabled: showInventory, events: ['InventoryChanged'] });
+  const revenue = useRealtimeQuery(loadRevenue, {
+    enabled: showRevenue, events: ['SessionChanged', 'OrderChanged'], pollMs: 30000,
+  });
+  const tournaments = useRealtimeQuery(loadTournaments, {
+    enabled: showTournaments, events: ['TournamentChanged', 'RegistrationChanged'],
+  });
+
+  const machines = computers.data?.computers || [];
+  const names = { Occupied: 'Đang dùng', Available: 'Còn trống', Maintenance: 'Bảo trì' };
+  const occupied = machines.filter(pc => pc.Status === 'Occupied').length;
+  const available = machines.filter(pc => pc.Status === 'Available').length;
+  const maintenance = machines.filter(pc => pc.Status === 'Maintenance').length;
+  const occupancy = machines.length ? Math.round(occupied / machines.length * 100) : 0;
+  const active = sessions.data?.filter(row => row.status === 'Active' && !sessionReconciliationReason(row)) || [];
+  const needsReconciliation = sessions.data?.filter(sessionReconciliationReason).length || 0;
+  const machineBySession = new Map(active.map(session => [session.gamingSessionId, session.computerName]));
+  const todayRevenue = revenue.data?.at(-1).total;
+  const currentTournaments = tournaments.data?.filter(row => row.status === 'RegistrationOpen') || [];
+
+  function reloadAll() {
+    [computers, sessions, orders, inventory, revenue, tournaments].forEach(query => query.reload());
+  }
+
+  return <AdminPage live title={`Xin chào, ${principal?.username || 'nhân viên'}`} description="Tổng quan hoạt động tại quán."
+    actions={<button className="cafe-button" onClick={reloadAll}><RefreshCw size={15}/>Làm mới</button>}>
+    <div className="cafe-stats">
+      {computers.data && <>
+        <StatCard label="Máy đang hoạt động" value={occupied} suffix={`/${machines.length}`} icon={Monitor} progress={occupancy}/>
+        <StatCard label="Tỷ lệ sử dụng máy" value={`${occupancy}%`} icon={ChartNoAxesCombined} progress={occupancy}/>
+      </>}
+      {sessions.data && <StatCard label="Phiên đang mở" value={active.length} icon={Monitor}/>}
+      {orders.data && <StatCard label="Đơn món gần đây" value={orders.data.length} icon={ShoppingBag}/>}
+      {revenue.data && <StatCard label="Doanh thu hôm nay" value={money(todayRevenue)} icon={CircleDollarSign}/>}
     </div>
-    <div className="admin-grid-two" style={{ marginTop: 24 }}>{canViewRevenue && <Panel title="Doanh thu 7 ngày gần nhất" description="Tổng từ giao dịch thực tế trong dữ liệu mẫu, đã trừ hoàn tiền." actions={<Link className="cafe-button" to="/admin/reports">Xem báo cáo</Link>}><TrendChart data={trend.timeline} series={[{ key: 'gaming', name: 'Tiền máy' }, { key: 'food', name: 'Đơn món' }]}/></Panel>}<Panel title="Công suất máy" description="Ảnh chụp trạng thái hiện tại."><DonutChart label="máy tính" data={[{ name: 'Đang dùng', value: occupied }, { name: 'Còn trống', value: available }, { name: 'Bảo trì', value: maintenance }]}/></Panel></div>
-    <div className="admin-note-box">Có <strong>{db.products.filter((product) => product.is_active !== false && remainingStock(db, product) <= product.min_stock).length}</strong> mặt hàng cần kiểm tra tồn kho{canViewRevenue && <> và <strong>{money(current.cashDue)}</strong> tiền mặt đơn món chờ thu (tất cả phiên)</>}. <Link className="admin-link" to="/admin/inventory">Mở kho</Link>{canViewRevenue && <> · <Link className="admin-link" to="/admin/invoices">Đối chiếu thanh toán</Link></>}</div>
+    <div className="cafe-dashboard-grid">
+      {showComputers && <Panel title="Sơ đồ máy tính" actions={<Link className="cafe-text-button" to="/admin/computers">Quản lý máy <ArrowRight size={14}/></Link>}>
+        <QueryContent query={computers} label="máy tính">
+          {machines.length === 0 ? <p>Chưa có máy tính.</p> : <>
+            <div className="cafe-station-map">{machines.map(pc =>
+              <Link key={pc.ComputerId} to={`/admin/computers?computer=${pc.ComputerId}`}
+                className={`cafe-map-link ${pc.Status.toLowerCase()}`} aria-label={`Xem ${pc.ComputerName}`}>
+                <span>{pc.ComputerName}</span><Status value={pc.Status}>{names[pc.Status]}</Status>
+              </Link>)}</div>
+            <div className="cafe-legend"><span><i className="occupied"/>Đang dùng <b>{occupied}</b></span>
+              <span><i className="available"/>Còn trống <b>{available}</b></span>
+              <span><i className="maintenance"/>Bảo trì <b>{maintenance}</b></span></div>
+          </>}
+        </QueryContent>
+      </Panel>}
+      {showOrders && <Panel title="Đơn món gần đây" actions={<Link className="cafe-text-button" to="/admin/orders">Quản lý đơn món <ArrowRight size={14}/></Link>}>
+        <QueryContent query={orders} label="đơn món">
+          {orders.data?.length === 0 && <p>Chưa có đơn món.</p>}
+          <div className="cafe-order-list">{orders.data?.map(order => <div className="cafe-order" key={order.id}>
+            <span className="cafe-order-pc">GM{order.id}</span>
+            <div className="cafe-order-info"><strong>{order.items.map(item => item.productNameSnapshot).join(', ') || 'Đơn món'}</strong>
+              <small>{[machineBySession.get(order.gamingSessionId) || (order.gamingSessionId && `Phiên #${order.gamingSessionId}`),
+                `${order.items.reduce((sum, item) => sum + item.quantity, 0)} phần`,
+                showRevenue && money(order.payableAmount)].filter(Boolean).join(' · ')}</small></div>
+            <Status value={order.status}/>
+          </div>)}</div>
+        </QueryContent>
+      </Panel>}
+    </div>
+    <div className="admin-grid-two" style={{ marginTop: 24 }}>
+      {showSessions && <Panel title="Phiên đang mở">
+        <QueryContent query={sessions} label="phiên">
+          {needsReconciliation > 0 && <p role="status">Có {needsReconciliation} phiên cần đối soát.</p>}
+          {active.length === 0 && <p>Chưa có phiên đang mở.</p>}
+          <div className="cafe-order-list">{active.map(session => <div className="cafe-order" key={session.gamingSessionId}>
+            <div className="cafe-order-info"><strong>{session.computerName}</strong><small>Phiên #{session.gamingSessionId}</small></div>
+            <span>{money(session.totalCost)} đã thu</span>
+          </div>)}</div>
+        </QueryContent>
+      </Panel>}
+      {computers.data && machines.length > 0 && <Panel title="Công suất máy"><DonutChart label="máy tính"
+        data={Object.entries({ Occupied: occupied, Available: available, Maintenance: maintenance }).map(([status, value]) => ({ name: names[status], value }))}/></Panel>}
+      {showRevenue && <Panel title="Doanh thu 7 ngày gần nhất" description="Khoản thu dịch vụ sau hoàn tiền.">
+        <QueryContent query={revenue} label="doanh thu">
+          {revenue.data?.some(row => row.gaming || row.food) ? <TrendChart data={revenue.data}
+            series={[{ key: 'gaming', name: 'Tiền máy' }, { key: 'food', name: 'Đơn món' }]}/>
+            : <p>Chưa có doanh thu dịch vụ trong 7 ngày qua.</p>}
+        </QueryContent>
+      </Panel>}
+      {showTournaments && <Panel title="Giải đang mở đăng ký" actions={<Link className="cafe-button" to="/admin/tournaments">Xem giải đấu</Link>}>
+        <QueryContent query={tournaments} label="giải đấu">
+          {currentTournaments.length > 0 ? <ul>{currentTournaments.map(row =>
+            <li key={row.id}>{row.name} · {row.registeredCount} người đăng ký</li>)}</ul> : <p>Chưa có giải đang mở đăng ký.</p>}
+        </QueryContent>
+      </Panel>}
+    </div>
+    {showInventory && <div className="admin-note-box"><QueryContent query={inventory} label="tồn kho">
+      Có <strong>{inventory.data?.filter(row => row.isActive && row.stockQuantity === 0).length}</strong> mặt hàng đang bán đã hết tồn.
+      {' '}<Link className="admin-link" to="/admin/inventory">Mở kho</Link>
+    </QueryContent></div>}
   </AdminPage>;
 }

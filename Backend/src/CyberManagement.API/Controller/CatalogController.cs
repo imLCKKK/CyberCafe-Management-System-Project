@@ -1,14 +1,17 @@
 using CyberManagement.Application.DTOs.Catalog;
+using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using CyberManagement.API.Security;
 
 namespace CyberManagement.API.Controller;
 
 [ApiController]
 [Route("api/admin")]
+[Authorize(Policy = ApiPolicies.ActiveAccount)]
 [Authorize(Roles = "Admin,Manager,Cashier,Waiter,Technician")]
-public sealed class CatalogController(CatalogService catalog) : ControllerBase
+public sealed class CatalogController(CatalogService catalog, IRealtimePublisher realtime) : ControllerBase
 {
     [HttpGet("categories")]
     [Authorize(Policy = "permission:product.view")]
@@ -28,14 +31,19 @@ public sealed class CatalogController(CatalogService catalog) : ControllerBase
 
     [HttpPut("categories/{id:int}")]
     [Authorize(Policy = "permission:product.manage")]
-    public async Task<IActionResult> UpdateCategory(int id, SaveCategoryCommand command, CancellationToken ct) =>
-        Ok(await catalog.SaveCategoryAsync(id, command, ct));
+    public async Task<IActionResult> UpdateCategory(int id, SaveCategoryCommand command, CancellationToken ct)
+    {
+        var category = await catalog.SaveCategoryAsync(id, command, ct);
+        await realtime.PublishMenuChangedAsync(CancellationToken.None);
+        return Ok(category);
+    }
 
     [HttpDelete("categories/{id:int}")]
     [Authorize(Policy = "permission:product.manage")]
     public async Task<IActionResult> DeleteCategory(int id, CancellationToken ct)
     {
         await catalog.DisableCategoryAsync(id, ct);
+        await realtime.PublishMenuChangedAsync(CancellationToken.None);
         return NoContent();
     }
 
@@ -49,14 +57,19 @@ public sealed class CatalogController(CatalogService catalog) : ControllerBase
 
     [HttpPut("products/{id:int}")]
     [Authorize(Policy = "permission:product.manage")]
-    public async Task<IActionResult> UpdateProduct(int id, SaveProductCommand command, CancellationToken ct) =>
-        Ok(await catalog.SaveProductAsync(id, command, ct));
+    public async Task<IActionResult> UpdateProduct(int id, SaveProductCommand command, CancellationToken ct)
+    {
+        var product = await catalog.SaveProductAsync(id, command, ct);
+        await realtime.PublishMenuChangedAsync(CancellationToken.None);
+        return Ok(product);
+    }
 
     [HttpDelete("products/{id:int}")]
     [Authorize(Policy = "permission:product.manage")]
     public async Task<IActionResult> DeleteProduct(int id, CancellationToken ct)
     {
         await catalog.DisableProductAsync(id, ct);
+        await realtime.PublishMenuChangedAsync(CancellationToken.None);
         return NoContent();
     }
 }

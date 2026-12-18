@@ -6,8 +6,11 @@ Table dbo.AuditLogs {
   EmployeeId int [null]
   EntityId int [not null]
   EntityType nvarchar(50) [not null]
+  RequestFingerprint varchar(64) [null]
+  RequestKey nvarchar(100) [null]
+  ResponseJson nvarchar(max) [null]
   indexes {
-    (EmployeeId) [name: 'IX_AuditLogs_EmployeeId']
+    (EmployeeId, RequestKey) [name: 'IX_AuditLogs_EmployeeId_RequestKey', unique]
   }
 }
 Table dbo.Categories {
@@ -26,7 +29,7 @@ Table dbo.ComputerMaintenance {
   StartTime datetime2 [not null]
   Status nvarchar(50) [not null]
   indexes {
-    (ComputerId) [name: 'IX_ComputerMaintenance_ComputerId']
+    (ComputerId) [name: 'IX_ComputerMaintenance_ComputerId', unique]
     (EmployeeId) [name: 'IX_ComputerMaintenance_EmployeeId']
   }
 }
@@ -60,6 +63,26 @@ Table dbo.ComputerTypes {
   indexes {
   }
 }
+Table dbo.CounterTopUpRequests {
+  RequestId int [not null, pk, increment]
+  Amount decimal(18,0) [not null]
+  ApprovedAt datetime2 [null]
+  ApprovedByEmployeeId int [null]
+  BonusAmount decimal(18,0) [not null]
+  CashAmountReceived decimal(18,0) [null]
+  CreatedAt datetime2 [not null]
+  CustomerId int [not null]
+  RequestKey uniqueidentifier [not null]
+  Status nvarchar(20) [not null]
+  TotalAmount decimal(18,0) [not null]
+  WalletTransactionId int [null]
+  indexes {
+    (ApprovedByEmployeeId) [name: 'IX_CounterTopUpRequests_ApprovedByEmployeeId']
+    (CustomerId, RequestKey) [name: 'IX_CounterTopUpRequests_CustomerId_RequestKey', unique]
+    (WalletTransactionId) [name: 'IX_CounterTopUpRequests_WalletTransactionId', unique]
+    (CustomerId) [name: 'UX_CounterTopUpRequests_PendingCustomer', unique]
+  }
+}
 Table dbo.Customers {
   CustomerId int [not null, pk, increment]
   CreatedAt datetime2 [not null]
@@ -88,6 +111,8 @@ Table dbo.CustomerStatusHistory {
 }
 Table dbo.Employees {
   EmployeeId int [not null, pk, increment]
+  CreateRequestFingerprint varchar(64) [null]
+  CreateRequestKey nvarchar(100) [null]
   CreatedAt datetime2 [not null]
   FullName nvarchar(150) [not null]
   IsActive bit [not null]
@@ -95,7 +120,9 @@ Table dbo.Employees {
   Phone nvarchar(20) [null]
   RoleId int [not null]
   Username nvarchar(50) [not null]
+  Version rowversion [not null]
   indexes {
+    (CreateRequestKey) [name: 'IX_Employees_CreateRequestKey', unique]
     (RoleId) [name: 'IX_Employees_RoleId']
     (Username) [name: 'IX_Employees_Username', unique]
   }
@@ -119,16 +146,30 @@ Table dbo.Games {
 }
 Table dbo.GamingSessions {
   GamingSessionId int [not null, pk, increment]
+  CloseOperationKey nvarchar(100) [null]
+  CloseReason nvarchar(250) [null]
+  ClosedByActorType nvarchar(20) [null]
+  ClosedByEmployeeId int [null]
+  ClosingInvoiceId int [null]
   ComputerId int [not null]
   CustomerId int [not null]
   EndTime datetime2 [null]
+  HourlyRateSnapshot decimal(18,0) [null]
   LastChargedAt datetime2 [null]
+  OpenOperationKey nvarchar(100) [null]
+  OpenSessionSlot int [not null, note: 'Computed: CASE WHEN [Status] = N\'Active\' OR [EndTime] IS NULL THEN 0 ELSE [GamingSessionId] END; PERSISTED']
+  OpenedByEmployeeId int [null]
+  PricePerHourSnapshot decimal(18,0) [null]
   StartTime datetime2 [not null]
   Status nvarchar(50) [not null]
   TotalCost decimal(18,0) [not null]
   indexes {
-    (ComputerId) [name: 'IX_GamingSessions_ComputerId']
-    (CustomerId) [name: 'IX_GamingSessions_CustomerId']
+    (ClosedByEmployeeId) [name: 'IX_GamingSessions_ClosedByEmployeeId']
+    (CloseOperationKey) [name: 'IX_GamingSessions_CloseOperationKey', unique]
+    (OpenedByEmployeeId) [name: 'IX_GamingSessions_OpenedByEmployeeId']
+    (OpenOperationKey) [name: 'IX_GamingSessions_OpenOperationKey', unique]
+    (ComputerId, OpenSessionSlot) [name: 'UX_GamingSessions_OpenComputer', unique]
+    (CustomerId, OpenSessionSlot) [name: 'UX_GamingSessions_OpenCustomer', unique]
   }
 }
 Table dbo.InventoryTransactions {
@@ -137,6 +178,7 @@ Table dbo.InventoryTransactions {
   Before int [not null]
   CreatedAt datetimeoffset [not null]
   EmployeeId int [null]
+  OperationKey nvarchar(200) [null]
   OrderDetailId int [null]
   OrderId int [null]
   ProductId int [not null]
@@ -147,6 +189,7 @@ Table dbo.InventoryTransactions {
   Type nvarchar(50) [not null]
   indexes {
     (EmployeeId) [name: 'IX_InventoryTransactions_EmployeeId']
+    (OperationKey) [name: 'IX_InventoryTransactions_OperationKey', unique]
     (OrderDetailId, Type) [name: 'IX_InventoryTransactions_OrderDetailId_Type', unique]
     (OrderId) [name: 'IX_InventoryTransactions_OrderId']
     (ProductId) [name: 'IX_InventoryTransactions_ProductId']
@@ -156,6 +199,7 @@ Table dbo.InventoryTransactions {
 Table dbo.InvoiceDetails {
   InvoiceDetailId int [not null, pk, increment]
   Amount decimal(18,0) [not null]
+  CancelledAmount decimal(18,0) [not null, default: `0`]
   Description nvarchar(255) [not null]
   InvoiceId int [not null]
   ItemType nvarchar(50) [not null]
@@ -163,6 +207,9 @@ Table dbo.InvoiceDetails {
   Quantity int [not null]
   SessionChargeId int [null]
   UnitPrice decimal(18,0) [not null]
+  VoucherCodeSnapshot nvarchar(50) [null]
+  VoucherDiscountTypeSnapshot nvarchar(10) [null]
+  VoucherDiscountValueSnapshot decimal(18,2) [null]
   indexes {
     (InvoiceId) [name: 'IX_InvoiceDetails_InvoiceId']
     (OrderDetailId) [name: 'IX_InvoiceDetails_OrderDetailId', unique]
@@ -187,9 +234,10 @@ Table dbo.InvoiceOrders {
 }
 Table dbo.Invoices {
   InvoiceId int [not null, pk, increment]
+  ActorType nvarchar(10) [not null, default: `Staff`]
   CustomerId int [not null]
   Discount decimal(18,0) [not null]
-  EmployeeId int [not null]
+  EmployeeId int [null]
   GamingSessionId int [null]
   InvoiceDate datetime2 [not null]
   PromotionId int [null]
@@ -203,28 +251,78 @@ Table dbo.Invoices {
     (PromotionId) [name: 'IX_Invoices_PromotionId']
   }
 }
+Table dbo.OrderCancellationRequestItems {
+  CancellationRequestItemId int [not null, pk, increment]
+  CancellationRequestId int [not null]
+  OrderDetailId int [not null]
+  indexes {
+    (CancellationRequestId, OrderDetailId) [name: 'IX_OrderCancellationRequestItems_CancellationRequestId_OrderDetailId', unique]
+    (OrderDetailId) [name: 'IX_OrderCancellationRequestItems_OrderDetailId']
+  }
+}
+Table dbo.OrderCancellationRequests {
+  CancellationRequestId int [not null, pk, increment]
+  ActorId int [not null]
+  ActorType nvarchar(10) [not null]
+  OrderId int [not null]
+  Reason nvarchar(250) [not null]
+  RequestedAtUtc datetimeoffset [not null]
+  ResolutionReason nvarchar(250) [null]
+  ResolvedAtUtc datetimeoffset [null]
+  ResolvedByEmployeeId int [null]
+  Status nvarchar(10) [not null, default: `Pending`]
+  indexes {
+    (OrderId, Status) [name: 'IX_OrderCancellationRequests_OrderId_Status']
+    (ResolvedByEmployeeId) [name: 'IX_OrderCancellationRequests_ResolvedByEmployeeId']
+  }
+}
 Table dbo.OrderDetails {
   OrderDetailId int [not null, pk, increment]
+  CancelReason nvarchar(250) [null]
+  ConfirmedAtUtc datetime2 [null]
+  ConfirmedByEmployeeId int [null]
   DiscountAmount decimal(18,0) [not null]
+  LineNumber int [not null]
   OrderId int [not null]
   ProductId int [not null]
   ProductNameSnapshot nvarchar(150) [not null]
   Quantity int [not null]
+  Status nvarchar(30) [not null, default: `Pending`]
   UnitPrice decimal(18,0) [not null]
   indexes {
+    (ConfirmedByEmployeeId) [name: 'IX_OrderDetails_ConfirmedByEmployeeId']
     (OrderId) [name: 'IX_OrderDetails_OrderId']
     (ProductId) [name: 'IX_OrderDetails_ProductId']
   }
 }
+Table dbo.OrderOperations {
+  Id int [not null, pk, increment]
+  ActorId int [not null]
+  ActorType nvarchar(10) [not null]
+  CreatedAtUtc datetime2 [not null]
+  Key nvarchar(100) [not null]
+  OrderId int [not null]
+  RequestHash nchar(64) [not null]
+  Route nvarchar(100) [not null]
+  indexes {
+    (ActorType, ActorId, Route, Key) [name: 'IX_OrderOperations_ActorType_ActorId_Route_Key', unique]
+    (OrderId) [name: 'IX_OrderOperations_OrderId']
+  }
+}
 Table dbo.Orders {
   OrderId int [not null, pk, increment]
+  ActorType nvarchar(10) [not null]
   CustomerId int [not null]
   DiscountAmount decimal(18,0) [not null]
-  EmployeeId int [not null]
+  EmployeeId int [null]
   GamingSessionId int [null]
+  LastChangedAtUtc datetime2 [not null]
   OrderTime datetime2 [not null]
+  PaymentMethod nvarchar(10) [null]
+  ReservedUntilUtc datetimeoffset [null]
   Status nvarchar(50) [not null]
   TotalAmount decimal(18,0) [not null]
+  Version rowversion [not null]
   VoucherCodeSnapshot nvarchar(50) [null]
   VoucherDiscountTypeSnapshot nvarchar(10) [null]
   VoucherDiscountValueSnapshot decimal(18,2) [null]
@@ -232,25 +330,33 @@ Table dbo.Orders {
     (CustomerId) [name: 'IX_Orders_CustomerId']
     (EmployeeId) [name: 'IX_Orders_EmployeeId']
     (GamingSessionId) [name: 'IX_Orders_GamingSessionId']
+    (Status, ReservedUntilUtc) [name: 'IX_Orders_Status_ReservedUntilUtc']
   }
 }
 Table dbo.OrderStatusHistory {
   HistoryId int [not null, pk, increment]
+  ActorType nvarchar(10) [not null]
   ChangedAt datetime2 [not null]
-  ChangedBy int [not null]
+  ChangedBy int [null]
   NewStatus nvarchar(50) [not null]
   OldStatus nvarchar(50) [null]
+  OrderDetailId int [null]
   OrderId int [not null]
+  Reason nvarchar(250) [null]
   indexes {
     (ChangedBy) [name: 'IX_OrderStatusHistory_ChangedBy']
+    (OrderDetailId) [name: 'IX_OrderStatusHistory_OrderDetailId']
     (OrderId) [name: 'IX_OrderStatusHistory_OrderId']
   }
 }
 Table dbo.Payments {
   PaymentId int [not null, pk, increment]
   Amount decimal(18,0) [not null]
+  ApprovedAtUtc datetimeoffset [null]
+  ApprovedByEmployeeId int [null]
   ConfirmedAt datetimeoffset [null]
   CreatedAt datetimeoffset [not null]
+  GatewayReservationExpiresAtUtc datetimeoffset [null]
   GatewayTransactionId nvarchar(50) [null]
   InvoiceId int [null]
   MerchantTransactionId nvarchar(40) [null]
@@ -263,11 +369,14 @@ Table dbo.Payments {
   ProviderOccurredAt datetimeoffset [null]
   Reason nvarchar(250) [null]
   RefundOfPaymentId int [null]
+  ReplacementOfRefundId int [null]
   SessionChargeId int [null]
   Status nvarchar(10) [not null]
   Type nvarchar(10) [not null]
   WalletTransactionId int [null]
+  ZaloPayIntentId int [null]
   indexes {
+    (ApprovedByEmployeeId) [name: 'IX_Payments_ApprovedByEmployeeId']
     (InvoiceId) [name: 'IX_Payments_InvoiceId']
     (Method, GatewayTransactionId) [name: 'IX_Payments_Method_GatewayTransactionId', unique]
     (Method, MerchantTransactionId) [name: 'IX_Payments_Method_MerchantTransactionId', unique]
@@ -275,8 +384,10 @@ Table dbo.Payments {
     (OrderDetailId) [name: 'IX_Payments_OrderDetailId']
     (OrderId) [name: 'IX_Payments_OrderId']
     (RefundOfPaymentId, Status) [name: 'IX_Payments_RefundOfPaymentId_Status']
+    (ReplacementOfRefundId) [name: 'IX_Payments_ReplacementOfRefundId', unique]
     (SessionChargeId) [name: 'IX_Payments_SessionChargeId']
     (WalletTransactionId) [name: 'IX_Payments_WalletTransactionId', unique]
+    (ZaloPayIntentId) [name: 'IX_Payments_ZaloPayIntentId', unique]
   }
 }
 Table dbo.Permissions {
@@ -290,6 +401,7 @@ Table dbo.Permissions {
 Table dbo.Products {
   ProductId int [not null, pk, increment]
   CategoryId int [not null]
+  ImageUrl nvarchar(500) [null]
   IsActive bit [not null]
   Price decimal(18,0) [not null]
   ProductName nvarchar(150) [not null]
@@ -311,6 +423,7 @@ Table dbo.Promotions {
   PromoName nvarchar(150) [not null]
   StartDate datetimeoffset [not null]
   TotalUsageLimit int [null]
+  Version rowversion [not null]
   indexes {
     (Code) [name: 'IX_Promotions_Code', unique]
   }
@@ -346,6 +459,16 @@ Table dbo.RefundAttempts {
     (ProviderAppId, MerchantRefundId) [name: 'IX_RefundAttempts_ProviderAppId_MerchantRefundId', unique]
   }
 }
+Table dbo.RegistrationStatsSnapshots {
+  SnapshotId uniqueidentifier [not null, pk]
+  CanonicalJson nvarchar(max) [not null]
+  FetchedAt datetimeoffset [not null]
+  RegistrationId int [not null]
+  RiotId nvarchar(128) [not null]
+  indexes {
+    (RegistrationId, RiotId, FetchedAt) [name: 'IX_RegistrationStatsSnapshots_RegistrationId_RiotId_FetchedAt', unique]
+  }
+}
 Table dbo.RolePermissions {
   RoleId int [not null]
   PermissionId int [not null]
@@ -367,9 +490,13 @@ Table dbo.SessionCharges {
   Amount decimal(18,0) [not null]
   EndTime datetime2 [not null]
   GamingSessionId int [not null]
+  OperationKey nvarchar(100) [null]
   StartTime datetime2 [not null]
+  WalletTransactionId int [null]
   indexes {
-    (GamingSessionId) [name: 'IX_SessionCharges_GamingSessionId']
+    (GamingSessionId, EndTime) [name: 'IX_SessionCharges_GamingSessionId_EndTime', unique]
+    (OperationKey) [name: 'IX_SessionCharges_OperationKey', unique]
+    (WalletTransactionId) [name: 'IX_SessionCharges_WalletTransactionId', unique]
   }
 }
 Table dbo.Shifts {
@@ -432,16 +559,24 @@ Table dbo.Teams {
 }
 Table dbo.TournamentRegistrations {
   RegistrationId int [not null, pk, increment]
+  CancelReason nvarchar(250) [null]
+  CancelledAtUtc datetime2 [null]
+  ChargeTransactionId int [null]
   CustomerId int [not null]
+  FeeCharged decimal(18,0) [null]
+  FeeRefunded decimal(18,0) [null]
   HoursPlayed int [not null]
   PreferredRole nvarchar(50) [null]
   RankId int [not null]
   RegisteredAt datetime2 [not null]
+  RiotId nvarchar(128) [null]
   SkillScore decimal(6,2) [null]
   Status nvarchar(50) [not null]
   TournamentId int [not null]
+  Version rowversion [not null]
   WinRate decimal(5,2) [not null]
   indexes {
+    (ChargeTransactionId) [name: 'IX_TournamentRegistrations_ChargeTransactionId', unique]
     (CustomerId) [name: 'IX_TournamentRegistrations_CustomerId']
     (RankId) [name: 'IX_TournamentRegistrations_RankId']
     (TournamentId, CustomerId) [name: 'IX_TournamentRegistrations_TournamentId_CustomerId', unique]
@@ -449,29 +584,97 @@ Table dbo.TournamentRegistrations {
 }
 Table dbo.Tournaments {
   TournamentId int [not null, pk, increment]
+  CreateRequestFingerprint varchar(64) [null]
+  CreateRequestKey nvarchar(100) [null]
   CreatedBy int [not null]
   EntryFee decimal(12,2) [not null]
+  FullRefundBeforeUtc datetime2 [not null]
   GameId int [not null]
+  PlanSnapshot nvarchar(max) [null]
   RegistrationEnd datetime2 [not null]
   RegistrationStart datetime2 [not null]
   StartTime datetime2 [not null]
   Status nvarchar(50) [not null]
   TournamentName nvarchar(150) [not null]
+  Version rowversion [not null]
   indexes {
-    (CreatedBy) [name: 'IX_Tournaments_CreatedBy']
+    (CreatedBy, CreateRequestKey) [name: 'IX_Tournaments_CreatedBy_CreateRequestKey', unique]
     (GameId) [name: 'IX_Tournaments_GameId']
+  }
+}
+Table dbo.TournamentTransitions {
+  TournamentTransitionId int [not null, pk, increment]
+  EmployeeId int [not null]
+  ExpectedVersion nvarchar(12) [not null]
+  RequestKey nvarchar(100) [not null]
+  ResponseJson nvarchar(max) [not null]
+  ToStatus nvarchar(50) [not null]
+  TournamentId int [not null]
+  indexes {
+    (EmployeeId) [name: 'IX_TournamentTransitions_EmployeeId']
+    (TournamentId, EmployeeId, RequestKey) [name: 'IX_TournamentTransitions_TournamentId_EmployeeId_RequestKey', unique]
   }
 }
 Table dbo.WalletTransactions {
   TransactionId int [not null, pk, increment]
+  ActorEmployeeId int [null]
+  ActorType nvarchar(10) [null]
   Amount decimal(18,0) [not null]
   BalanceAfter decimal(18,0) [not null]
   CreatedAt datetime2 [not null]
   CustomerId int [not null]
   Description nvarchar(255) [null]
+  Kind nvarchar(10) [null]
+  OperationKey nvarchar(100) [null]
+  OriginalDebitId int [null]
+  SourceId nvarchar(100) [null]
+  SourceType nvarchar(50) [null]
   Type nvarchar(50) [not null]
   indexes {
+    (ActorEmployeeId) [name: 'IX_WalletTransactions_ActorEmployeeId']
     (CustomerId) [name: 'IX_WalletTransactions_CustomerId']
+    (OperationKey) [name: 'IX_WalletTransactions_OperationKey', unique]
+    (OriginalDebitId) [name: 'IX_WalletTransactions_OriginalDebitId']
+    (SourceType, SourceId, Type) [name: 'IX_WalletTransactions_SourceType_SourceId_Type', unique]
+  }
+}
+Table dbo.ZaloPayIntents {
+  IntentId int [not null, pk, increment]
+  AppliedAtUtc datetimeoffset [null]
+  CreatedAtUtc datetimeoffset [not null]
+  CustomerId int [not null]
+  ExpectedAmountVnd decimal(18,0) [not null]
+  ExpiresAtUtc datetimeoffset [not null]
+  FailureReason nvarchar(80) [null]
+  LastQueryAtUtc datetimeoffset [null]
+  MerchantTransactionId nvarchar(40) [not null]
+  NextQueryAtUtc datetimeoffset [null]
+  OperationKey nvarchar(100) [not null]
+  OrderId int [null]
+  PaymentId int [null]
+  PaymentUrl nvarchar(2048) [null]
+  ProviderAmountVnd decimal(18,0) [null]
+  ProviderAppId int [not null]
+  ProviderOccurredAtUtc datetimeoffset [null]
+  ProviderTransactionId nvarchar(19) [null]
+  Purpose nvarchar(10) [not null]
+  QueryLeaseToken uniqueidentifier [null]
+  QueryLeaseUntilUtc datetimeoffset [null]
+  RequiresReconciliation bit [not null]
+  SettlementFailureReason nvarchar(80) [null]
+  Status nvarchar(10) [not null]
+  VerifiedAtUtc datetimeoffset [null]
+  WalletTransactionId int [null]
+  indexes {
+    (CustomerId) [name: 'IX_ZaloPayIntents_CustomerId']
+    (MerchantTransactionId) [name: 'IX_ZaloPayIntents_MerchantTransactionId', unique]
+    (OperationKey) [name: 'IX_ZaloPayIntents_OperationKey', unique]
+    (OrderId) [name: 'IX_ZaloPayIntents_OrderId', unique]
+    (PaymentId) [name: 'IX_ZaloPayIntents_PaymentId', unique]
+    (ProviderAppId, ProviderTransactionId) [name: 'IX_ZaloPayIntents_ProviderAppId_ProviderTransactionId', unique]
+    (Status, AppliedAtUtc) [name: 'IX_ZaloPayIntents_Status_AppliedAtUtc']
+    (Status, NextQueryAtUtc) [name: 'IX_ZaloPayIntents_Status_NextQueryAtUtc']
+    (WalletTransactionId) [name: 'IX_ZaloPayIntents_WalletTransactionId', unique]
   }
 }
 Ref: dbo.AuditLogs.(EmployeeId) > dbo.Employees.(EmployeeId)
@@ -479,12 +682,17 @@ Ref: dbo.ComputerMaintenance.(ComputerId) > dbo.Computers.(ComputerId)
 Ref: dbo.ComputerMaintenance.(EmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.Computers.(RoomId) > dbo.ComputerRooms.(RoomId)
 Ref: dbo.Computers.(ComputerTypeId) > dbo.ComputerTypes.(ComputerTypeId)
+Ref: dbo.CounterTopUpRequests.(CustomerId) > dbo.Customers.(CustomerId)
+Ref: dbo.CounterTopUpRequests.(ApprovedByEmployeeId) > dbo.Employees.(EmployeeId)
+Ref: dbo.CounterTopUpRequests.(WalletTransactionId) > dbo.WalletTransactions.(TransactionId)
 Ref: dbo.CustomerStatusHistory.(CustomerId) > dbo.Customers.(CustomerId)
 Ref: dbo.CustomerStatusHistory.(ChangedBy) > dbo.Employees.(EmployeeId)
 Ref: dbo.Employees.(RoleId) > dbo.Roles.(RoleId)
 Ref: dbo.GameRanks.(GameId) > dbo.Games.(GameId)
 Ref: dbo.GamingSessions.(ComputerId) > dbo.Computers.(ComputerId)
 Ref: dbo.GamingSessions.(CustomerId) > dbo.Customers.(CustomerId)
+Ref: dbo.GamingSessions.(ClosedByEmployeeId) > dbo.Employees.(EmployeeId)
+Ref: dbo.GamingSessions.(OpenedByEmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.InventoryTransactions.(EmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.InventoryTransactions.(OrderDetailId) > dbo.OrderDetails.(OrderDetailId)
 Ref: dbo.InventoryTransactions.(OrderId) > dbo.Orders.(OrderId)
@@ -500,27 +708,39 @@ Ref: dbo.Invoices.(CustomerId) > dbo.Customers.(CustomerId)
 Ref: dbo.Invoices.(EmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.Invoices.(GamingSessionId) > dbo.GamingSessions.(GamingSessionId)
 Ref: dbo.Invoices.(PromotionId) > dbo.Promotions.(PromotionId)
+Ref: dbo.OrderCancellationRequestItems.(CancellationRequestId) > dbo.OrderCancellationRequests.(CancellationRequestId)
+Ref: dbo.OrderCancellationRequestItems.(OrderDetailId) > dbo.OrderDetails.(OrderDetailId)
+Ref: dbo.OrderCancellationRequests.(ResolvedByEmployeeId) > dbo.Employees.(EmployeeId)
+Ref: dbo.OrderCancellationRequests.(OrderId) > dbo.Orders.(OrderId)
+Ref: dbo.OrderDetails.(ConfirmedByEmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.OrderDetails.(OrderId) > dbo.Orders.(OrderId)
 Ref: dbo.OrderDetails.(ProductId) > dbo.Products.(ProductId)
+Ref: dbo.OrderOperations.(OrderId) > dbo.Orders.(OrderId)
 Ref: dbo.Orders.(CustomerId) > dbo.Customers.(CustomerId)
 Ref: dbo.Orders.(EmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.Orders.(GamingSessionId) > dbo.GamingSessions.(GamingSessionId)
 Ref: dbo.OrderStatusHistory.(ChangedBy) > dbo.Employees.(EmployeeId)
+Ref: dbo.OrderStatusHistory.(OrderDetailId) > dbo.OrderDetails.(OrderDetailId)
 Ref: dbo.OrderStatusHistory.(OrderId) > dbo.Orders.(OrderId)
+Ref: dbo.Payments.(ApprovedByEmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.Payments.(InvoiceId) > dbo.Invoices.(InvoiceId)
 Ref: dbo.Payments.(OrderDetailId) > dbo.OrderDetails.(OrderDetailId)
 Ref: dbo.Payments.(OrderId) > dbo.Orders.(OrderId)
 Ref: dbo.Payments.(RefundOfPaymentId) > dbo.Payments.(PaymentId)
+Ref: dbo.Payments.(ReplacementOfRefundId) > dbo.Payments.(PaymentId)
 Ref: dbo.Payments.(SessionChargeId) > dbo.SessionCharges.(ChargeId)
 Ref: dbo.Payments.(WalletTransactionId) > dbo.WalletTransactions.(TransactionId)
+Ref: dbo.Payments.(ZaloPayIntentId) > dbo.ZaloPayIntents.(IntentId)
 Ref: dbo.Products.(CategoryId) > dbo.Categories.(CategoryId)
 Ref: dbo.PromotionUsages.(CustomerId) > dbo.Customers.(CustomerId)
 Ref: dbo.PromotionUsages.(OrderId) > dbo.Orders.(OrderId)
 Ref: dbo.PromotionUsages.(PromotionId) > dbo.Promotions.(PromotionId)
 Ref: dbo.RefundAttempts.(PaymentId) > dbo.Payments.(PaymentId)
+Ref: dbo.RegistrationStatsSnapshots.(RegistrationId) > dbo.TournamentRegistrations.(RegistrationId)
 Ref: dbo.RolePermissions.(PermissionId) > dbo.Permissions.(PermissionId)
 Ref: dbo.RolePermissions.(RoleId) > dbo.Roles.(RoleId)
 Ref: dbo.SessionCharges.(GamingSessionId) > dbo.GamingSessions.(GamingSessionId)
+Ref: dbo.SessionCharges.(WalletTransactionId) > dbo.WalletTransactions.(TransactionId)
 Ref: dbo.Shifts.(EmployeeId) > dbo.Employees.(EmployeeId)
 Ref: dbo.StockReceiptDetails.(ProductId) > dbo.Products.(ProductId)
 Ref: dbo.StockReceiptDetails.(ReceiptId) > dbo.StockReceipts.(ReceiptId)
@@ -532,6 +752,15 @@ Ref: dbo.Teams.(TournamentId) > dbo.Tournaments.(TournamentId)
 Ref: dbo.TournamentRegistrations.(CustomerId) > dbo.Customers.(CustomerId)
 Ref: dbo.TournamentRegistrations.(RankId) > dbo.GameRanks.(RankId)
 Ref: dbo.TournamentRegistrations.(TournamentId) > dbo.Tournaments.(TournamentId)
+Ref: dbo.TournamentRegistrations.(ChargeTransactionId) > dbo.WalletTransactions.(TransactionId)
 Ref: dbo.Tournaments.(CreatedBy) > dbo.Employees.(EmployeeId)
 Ref: dbo.Tournaments.(GameId) > dbo.Games.(GameId)
+Ref: dbo.TournamentTransitions.(EmployeeId) > dbo.Employees.(EmployeeId)
+Ref: dbo.TournamentTransitions.(TournamentId) > dbo.Tournaments.(TournamentId)
 Ref: dbo.WalletTransactions.(CustomerId) > dbo.Customers.(CustomerId)
+Ref: dbo.WalletTransactions.(ActorEmployeeId) > dbo.Employees.(EmployeeId)
+Ref: dbo.WalletTransactions.(OriginalDebitId) > dbo.WalletTransactions.(TransactionId)
+Ref: dbo.ZaloPayIntents.(CustomerId) > dbo.Customers.(CustomerId)
+Ref: dbo.ZaloPayIntents.(OrderId) > dbo.Orders.(OrderId)
+Ref: dbo.ZaloPayIntents.(PaymentId) > dbo.Payments.(PaymentId)
+Ref: dbo.ZaloPayIntents.(WalletTransactionId) > dbo.WalletTransactions.(TransactionId)

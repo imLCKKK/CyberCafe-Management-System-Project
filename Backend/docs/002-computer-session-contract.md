@@ -2,6 +2,8 @@
 
 Ngày soạn: 03/11/2026. Task tham chiếu: `S1-P-1 — Implement-Computer-Queries-Session-Rules` trong [backlog](../../codex/SPRINT_TASKS.md). Nền đối chiếu: nhánh `dev`, commit `a975f8d`, CyberManagement/SQL Server 35 bảng.
 
+**Triển khai SCRUM-24 — 18/11/2026:** CRUD/bảo trì, Home API, mở/đóng và quyết toán ví–SessionCharge–ledger–Payment–hóa đơn đã có code. Worker tự đóng với System, lưu người mở và kết quả chống lặp; event sau commit cả khi quyết toán từ debit khác. API và cách kiểm tra hiện hành ở [Backend README](../README.md#scrum-24-máy-bảo-trì-phiên-và-tiền-giờ). Các ghi nhận SCRUM-7 phía dưới là lịch sử baseline, không phải giới hạn triển khai mới. Chưa có bằng chứng hai máy LAN thật cho riêng luồng phiên SCRUM-24.
+
 **Quyết định Trưởng nhóm ngày 14/11/2026.** Hệ thống tự quyết toán, đóng phiên và phát hành hóa đơn khi hết tiền, ghi actor `System` và giữ riêng người mở phiên. Trưởng nhóm trực tiếp hoàn thiện các phần contract dang dở của Sprint 1 tại S1-P-1/S1-M-1/S1-T-1. Phúc triển khai phiên/worker S2-P-1, Minh triển khai ví S2-M-1 và Trường triển khai chứng từ S2-T-2. Phân công và thiết kế hiện hành được ghi tại mục 5.1.
 
 **Trạng thái cập nhật 06/11/2026:** login `S1-D-2` đã tích hợp ở `903e055`. Đã kiểm chứng Chrome → API thật → SQL Server: login, đọc máy/phòng/loại, đổi trạng thái, reload giữ dữ liệu; tài khoản chỉ xem gọi PATCH trả 403 và truy vấn SQL độc lập xác nhận bản ghi không đổi. Bộ hồi quy có 138 checks SQL đạt. Trưởng nhóm điều phối và chốt phương án tiền giờ/chứng từ; không chờ từng owner xác nhận mới bàn giao code SCRUM-7. Các điểm giao nhau cụ thể được ghi ở mục 5; chưa coi phương án S2 là đã triển khai hoặc nghiệm thu. Không đổi schema/thu tiền; test chỉ áp 4 migration hiện có lên DB thử ngẫu nhiên gồm 35 bảng nghiệp vụ và tự dọn đúng DB đó.
@@ -87,7 +89,7 @@ Ví dụ `P = 10.000`: tổng phí tại 0/60/120/180 giây là 0/167/334/500 đ
 
 Khi đóng có thu bổ sung, khoản thu cuối, kết thúc phiên, trạng thái máy và hóa đơn/payment phải cùng transaction. Nếu tất cả phí đã thu trước đó, transaction đóng chỉ lập chứng từ/thay trạng thái. Quyết định 14/11/2026 chọn actor `System` cho tự đóng, còn người mở phiên được lưu riêng. Migration bổ sung cho `Invoice.EmployeeId` nullable cùng `ActorType` và ràng buộc tại mục 5.1 cho phép phát hành đúng nguồn thực hiện.
 
-Các thiếu hụt schema hiện đã xác minh gồm snapshot giá/người mở/lý do đóng trên GamingSession, liên kết ledger và khóa chống lặp cho SessionCharge/WalletTransaction, ràng buộc phiên chưa đóng theo máy/khách và nguồn hóa đơn. Dữ liệu actor được chốt tại mục 5.1 ngày 14/11/2026 làm đầu vào triển khai Sprint 2. Phúc/Minh/Trường thực hiện migration và kiểm thử phần module mình, dựa trên entity/config và lịch sử migration thực tế.
+Các thiếu hụt schema đã xác minh gồm snapshot giá/người mở/lý do đóng trên GamingSession, liên kết ledger và khóa chống lặp cho SessionCharge/WalletTransaction, ràng buộc phiên chưa đóng theo máy/khách và nguồn hóa đơn. Ngày 15/11, migration phí giải thêm `PricePerHourSnapshot` nullable; hàng lịch sử không tự suy giá, còn module mở phiên phải lưu snapshot thật. Những phần còn lại và worker đóng phiên vẫn do Phúc/Minh/Trường phối hợp triển khai và kiểm thử theo entity/config và lịch sử migration thực tế.
 
 ### Đối chiếu SCRUM-12 ngày 06/11/2026
 

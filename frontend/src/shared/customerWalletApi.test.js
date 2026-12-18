@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { clearStoredSession, markSessionVerified, storeSession } from './auth/api.js';
-import { createCustomer, customerDate, getCustomerProfile, getCustomerWallet, getCustomers, walletMoney, walletTypeLabel } from './customerWalletApi.js';
+import { createCustomer, customerDate, getCustomerProfile, getCustomerWallet, getCustomers, updateOwnCustomerProfile, walletMoney, walletTypeLabel } from './customerWalletApi.js';
 
 const original = { fetch: globalThis.fetch, storage: globalThis.localStorage, window: globalThis.window };
 const profile = { customerId: 7, fullName: 'SQL Customer', phone: '0900000007', email: null, status: 'Active', createdAtUtc: '2026-11-08T00:00:00Z' };
@@ -43,6 +43,24 @@ test('create whitelists fields, trims identity and never sends a starting wallet
   assert.equal(requests[0].url, '/api/admin/customers');
   assert.equal(requests[0].options.method, 'POST');
   assert.deepEqual(JSON.parse(requests[0].options.body), { fullName: 'SQL Customer', phone: '0900000007', email: null, password: 'Test-password-2026!' });
+});
+
+test('profile edit changes only the authenticated name and email', async () => {
+  respond(profile);
+  await updateOwnCustomerProfile(7, { fullName: ' SQL Customer ', email: ' ', customerId: 99, walletBalance: 5000 });
+  assert.equal(requests[0].url, '/api/customers/me');
+  assert.equal(requests[0].options.method, 'PUT');
+  assert.deepEqual(JSON.parse(requests[0].options.body), { fullName: 'SQL Customer', email: null });
+  await assert.rejects(updateOwnCustomerProfile(99, { fullName: 'SQL Customer', email: '' }), /không hợp lệ/);
+});
+
+test('customer and wallet filters reach the API along with pagination', async () => {
+  respond({ items: [profile], page: 1, pageSize: 20, totalCount: 1 });
+  await getCustomers({ search: ' user@example.test ', status: 'Active' });
+  assert.equal(requests[0].url, '/api/admin/customers?page=1&pageSize=20&search=user%40example.test&status=Active');
+  respond(wallet);
+  await getCustomerWallet({ type: 'OrderPayment' });
+  assert.equal(requests[1].url, '/api/customers/me/wallet?page=1&pageSize=20&type=OrderPayment');
 });
 
 test('an admin customer response for another ID is rejected', async () => {

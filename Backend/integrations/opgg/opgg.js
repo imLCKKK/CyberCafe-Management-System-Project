@@ -1,8 +1,26 @@
 import { opggUrl, parseRiotId } from './shared.js';
 
 export class StatsError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, retryAt = null) {
+    super(message);
+    this.status = status;
+    this.retryAt = retryAt;
+  }
 }
+const errorTtl = 30000;
+const cacheLimit = 200;
+const maxHttpDate = Date.UTC(9999, 11, 31, 23, 59, 59);
+
+function retryDeadline(header, now) {
+  if (!header) return null;
+  const value = header.trim();
+  if (/^\d+$/.test(value)) return Math.min(now + Number(value) * 1000, maxHttpDate);
+  const withGmt = /^[A-Za-z]{3,9}, .+ \d{2}:\d{2}:\d{2} GMT$/.test(value);
+  const asctime = /^[A-Za-z]{3} [A-Za-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/.test(value);
+  const date = withGmt || asctime ? Date.parse(asctime ? value + ' GMT' : value) : NaN;
+  return Number.isFinite(date) && date <= maxHttpDate ? date : null;
+}
+
 const changed = () => new StatsError(502, 'Cấu trúc dữ liệu OP.GG đã thay đổi hoặc chưa có thống kê. Vui lòng mở hồ sơ OP.GG để kiểm tra.');
 const sameId = (a, b) => a.toLocaleLowerCase('en') === b.toLocaleLowerCase('en');
 
@@ -125,19 +143,28 @@ async function readLimited(response, maxBytes) {
 export function createOpggService({ fetcher = fetch, clock = () => Date.now() } = {}) {
   const cache = new Map(), pending = new Map();
   let actionCache = null, attempts = [], active = 0;
-  async function request(url, options = {}) {
-    const response = await fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(10000), ...(options.signal ? [options.signal] : [])]) });
+  async function request(url, options = {}, retryProfile = false) {
+    const fetchOnce = () => fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(10000), ...(options.signal ? [options.signal] : [])]) });
+    let response = await fetchOnce();
+    if (retryProfile && [502, 503, 504].includes(response.status) && !response.headers.has('Retry-After') && !options.signal.aborted) {
+      await response.body?.cancel();
+      response = await fetchOnce();
+    }
     if (!response.ok) {
+      await response.body?.cancel();
       const status = [403, 404, 429].includes(response.status) ? response.status : 502;
       const messages = { 403: 'OP.GG từ chối truy cập hồ sơ. Hãy mở hồ sơ để kiểm tra.', 404: 'Không tìm thấy hồ sơ trên OP.GG.', 429: 'OP.GG đang giới hạn truy vấn. Vui lòng thử lại sau.' };
-      throw new StatsError(status, messages[status] || 'OP.GG tạm thời không phản hồi. Vui lòng thử lại.');
+      const now = clock();
+      const deadline = retryDeadline(response.headers.get('Retry-After'), now);
+      const retryAt = deadline !== null ? Math.max(deadline, now + errorTtl) : status === 429 ? now + 60000 : null;
+      throw new StatsError(status, messages[status] || 'OP.GG tạm thời không phản hồi. Vui lòng thử lại.', retryAt);
     }
     return readLimited(response, 4 * 1024 * 1024);
   }
   async function load(riotId) {
     const signal = AbortSignal.timeout(25000);
     const url = opggUrl(riotId);
-    const html = await request(url, { signal, headers: { Accept: 'text/html', 'Accept-Language': 'en' } });
+    const html = await request(url, { signal, headers: { Accept: 'text/html', 'Accept-Language': 'en' } }, true);
     const context = parseProfile(html, riotId);
     const version = context.scripts.join('|');
     let action = actionCache?.version === version ? actionCache.id : null;
@@ -159,30 +186,46 @@ export function createOpggService({ fetcher = fetch, clock = () => Date.now() } 
     async get(value) {
       let riotId;
       try { riotId = parseRiotId(value).riotId; } catch (error) { throw new StatsError(400, error.message); }
-      const hit = cache.get(riotId);
-      if (hit && hit.until > clock()) {
+      const key = riotId.toLocaleLowerCase('en');
+      // Preserve the request spelling in the public response while sharing one lookup.
+      const present = data => data.riotId === riotId ? data : { ...data, riotId };
+      const hit = cache.get(key);
+      const now = clock();
+      if (hit && hit.until > now) {
         if (hit.error) throw hit.error;
-        return hit.data;
+        return present(hit.data);
       }
-      if (pending.has(riotId)) return pending.get(riotId);
-      attempts = attempts.filter((time) => time > clock() - 60000);
+      if (pending.has(key)) return present(await pending.get(key));
+      cache.delete(key);
+      attempts = attempts.filter((time) => time > now - 60000);
       if (active >= 2 || attempts.length >= 30) throw new StatsError(429, 'Đang có nhiều yêu cầu đồng bộ. Vui lòng thử lại sau.');
-      attempts.push(clock()); active++;
+      if (cache.size + active >= cacheLimit) {
+        let firstRetryAt = Infinity;
+        for (const [cachedId, entry] of cache) {
+          if (!entry.error?.retryAt || entry.until <= now) {
+            cache.delete(cachedId);
+            break;
+          }
+          firstRetryAt = Math.min(firstRetryAt, entry.until);
+        }
+        if (cache.size + active >= cacheLimit)
+          throw new StatsError(429, 'OP.GG đang giới hạn truy vấn. Vui lòng thử lại sau.', firstRetryAt);
+      }
+      attempts.push(now); active++;
       const task = (async () => {
         try {
           const data = await load(riotId);
-          cache.set(riotId, { data, until: clock() + 10 * 60000 });
+          cache.set(key, { data, until: clock() + 10 * 60000 });
           return data;
         } catch (error) {
           const safe = error instanceof StatsError ? error : new StatsError(502, 'Không kết nối được OP.GG hoặc truy vấn quá thời gian chờ. Vui lòng thử lại.');
-          cache.set(riotId, { error: safe, until: clock() + 30000 });
+          cache.set(key, { error: safe, until: safe.retryAt ?? clock() + errorTtl });
           throw safe;
         } finally {
-          active--; pending.delete(riotId);
-          while (cache.size > 200) cache.delete(cache.keys().next().value);
+          active--; pending.delete(key);
         }
       })();
-      pending.set(riotId, task);
+      pending.set(key, task);
       return task;
     },
   };

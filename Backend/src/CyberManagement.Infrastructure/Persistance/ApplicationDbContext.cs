@@ -23,6 +23,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<CustomerStatusHistory> CustomerStatusHistories => Set<CustomerStatusHistory>();
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
+    public DbSet<ZaloPayIntent> ZaloPayIntents => Set<ZaloPayIntent>();
+    public DbSet<CounterTopUpRequest> CounterTopUpRequests => Set<CounterTopUpRequest>();
 
     // Computers
     public DbSet<ComputerRoom> ComputerRooms => Set<ComputerRoom>();
@@ -48,6 +50,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderDetail> OrderDetails => Set<OrderDetail>();
     public DbSet<OrderStatusHistory> OrderStatusHistories => Set<OrderStatusHistory>();
+    public DbSet<OrderCancellationRequest> OrderCancellationRequests => Set<OrderCancellationRequest>();
+    public DbSet<OrderCancellationRequestItem> OrderCancellationRequestItems => Set<OrderCancellationRequestItem>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceOrder> InvoiceOrders => Set<InvoiceOrder>();
     public DbSet<InvoiceDetail> InvoiceDetails => Set<InvoiceDetail>();
@@ -57,6 +61,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<Game> Games => Set<Game>();
     public DbSet<GameRank> GameRanks => Set<GameRank>();
     public DbSet<Tournament> Tournaments => Set<Tournament>();
+    public DbSet<TournamentTransition> TournamentTransitions => Set<TournamentTransition>();
     public DbSet<TournamentRegistration> TournamentRegistrations => Set<TournamentRegistration>();
     public DbSet<Team> Teams => Set<Team>();
     public DbSet<TeamMember> TeamMembers => Set<TeamMember>();

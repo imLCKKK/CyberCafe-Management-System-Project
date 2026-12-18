@@ -128,7 +128,20 @@ try
             await Send(failedClient, await Login(failedClient, "admin")));
         await failed.StopAsync();
         if (fixture.IsSql)
+        {
             await SchemaContractChecks.RunUpgradeGuardsAsync(Environment.GetEnvironmentVariable("INVENTORY_CHECKS_SQL_CONNECTION")!, Check);
+            await using var movementHost = CreateApp(false);
+            await InventoryMovementChecks.RunAsync(movementHost.Services, Check);
+            await movementHost.StartAsync();
+            using var movementClient = movementHost.GetTestClient();
+            await InventoryRegressionChecks.RunAsync(movementHost.Services, movementClient, Check);
+            await movementHost.StopAsync();
+            await using var replayHost = CreateApp(false);
+            await replayHost.StartAsync();
+            using var replayClient = replayHost.GetTestClient();
+            await InventoryRegressionChecks.CheckReplayAfterRestartAsync(replayHost.Services, replayClient, Check);
+            await replayHost.StopAsync();
+        }
         Console.WriteLine($"{checks} inventory checks passed ({(fixture.IsSql ? "SQL Server" : "InMemory; not migration evidence")}).");
     }
 }
@@ -165,11 +178,50 @@ WebApplication CreateApp(bool realHttp, bool failQuery = false)
     app.UseAuthentication();
     app.UseAuthorization();
     app.MapControllers();
-    if (realHttp) app.MapPost("/__checks/stop", () =>
+    if (realHttp)
     {
-        app.Lifetime.StopApplication();
-        return Microsoft.AspNetCore.Http.Results.NoContent();
-    }).RequireAuthorization("permission:role.manage");
+        app.MapPost("/__checks/stop", () =>
+        {
+            app.Lifetime.StopApplication();
+            return Microsoft.AspNetCore.Http.Results.NoContent();
+        }).RequireAuthorization("permission:role.manage");
+
+        app.MapPost("/__checks/seed-order-trace", async (
+            ApplicationDbContext db,
+            IInventoryUnitOfWork uow,
+            IInventoryService inventory) =>
+        {
+            var product = await db.Products.OrderBy(x => x.ProductId).FirstAsync();
+            var customerId = await db.Customers.Where(x => x.Phone == "0900000013").Select(x => x.CustomerId).SingleAsync();
+            var employeeId = await db.Employees.Where(x => x.Username == "admin").Select(x => x.EmployeeId).SingleAsync();
+            var order = new Order
+            {
+                CustomerId = customerId,
+                EmployeeId = employeeId,
+                TotalAmount = product.Price * 2
+            };
+            order.Details.Add(new OrderDetail
+            {
+                ProductId = product.ProductId,
+                ProductNameSnapshot = product.ProductName,
+                UnitPrice = product.Price,
+                Quantity = 2
+            });
+            db.Orders.Add(order);
+            await db.SaveChangesAsync();
+            var detailId = order.Details.Single().OrderDetailId;
+            await uow.ExecuteAsync(async () =>
+            {
+                _ = await db.Orders.FromSqlInterpolated(
+                    $"SELECT * FROM [dbo].[Orders] WITH (UPDLOCK, HOLDLOCK) WHERE [OrderId] = {order.OrderId}")
+                    .SingleAsync();
+                await inventory.ApplySaleAsync(detailId, product.ProductId, 2, null, $"LiveTraceSale:{detailId}");
+                await inventory.ApplyReturnAsync(detailId, product.ProductId, 2, null, $"LiveTraceReturn:{detailId}");
+                return true;
+            });
+            return Microsoft.AspNetCore.Http.Results.Ok(new { orderId = order.OrderId, orderItemId = detailId, productId = product.ProductId });
+        }).RequireAuthorization("permission:role.manage");
+    }
     return app;
 }
 

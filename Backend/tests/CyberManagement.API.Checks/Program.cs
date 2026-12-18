@@ -6,13 +6,17 @@ using CyberManagement.API.Controller;
 using CyberManagement.API.Realtime;
 using CyberManagement.Application;
 using CyberManagement.Application.DTOs.Identity;
+using CyberManagement.Application.Services;
 using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.Security;
 using CyberManagement.Domain.Entities;
 using CyberManagement.Infrastructure.Repositories;
+using CyberManagement.Application.Wallets;
+using CyberManagement.Infrastructure.Wallets;
 using CyberManagement.Infrastructure.Security;
 using CyberManagement.Infrastructure.Persistance;
+using CyberManagement.Infrastructure.Payments;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -20,6 +24,122 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
+
+if (args.Contains("--zalopay-integration-host") || args.Contains("--zalopay-integration-prepare-order"))
+{
+    await ZaloPayIntegrationDemo.RunAsync(args.Contains("--zalopay-integration-prepare-order"), args.Contains("--new-order-fixture"));
+    return;
+}
+
+if (args.Contains("--order-zalopay-only"))
+{
+    Console.WriteLine($"{await OrderZaloPayChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} order ZaloPay SQL/API checks passed (fixture gateway; no provider call).");
+    return;
+}
+
+if (args.Contains("--orders-only"))
+{
+    Console.WriteLine($"{await OrderChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} order SQL/API checks passed.");
+    return;
+}
+
+if (args.Contains("--order-cancellations-only"))
+{
+    Console.WriteLine($"{await OrderCancellationChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} order cancellation/refund SQL/API checks passed.");
+    return;
+}
+
+if (args.Contains("--sessions-only"))
+{
+    Console.WriteLine($"{await SessionBillingChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} session SQL/API checks passed.");
+    return;
+}
+
+if (args.Contains("--session-schema"))
+{
+    SessionSchemaChecks.RunModel();
+    return;
+}
+
+if (args.Contains("--menu-seed-only"))
+{
+    await NexoraMenuSeedChecks.RunAsync();
+    return;
+}
+
+if (args.Contains("--zalopay-live-checks"))
+{
+    await ZaloPayLiveChecks.RunAsync();
+    return;
+}
+
+if (args.Contains("--zalopay-gateway-checks"))
+{
+    Console.WriteLine($"{ZaloPayContractChecks.Run()} configuration/signature fixtures and {await ZaloPayGatewayChecks.RunAsync()} gateway protocol fixtures passed (no provider call).");
+    return;
+}
+
+if (args.Contains("--voucher-only"))
+{
+    Console.WriteLine($"{await VoucherChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"))} voucher SQL/API checks passed.");
+    return;
+}
+
+if (args.Contains("--invoice-only") || args.Contains("--invoice-browser-host"))
+{
+    Console.WriteLine($"{await InvoiceChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"), args.Contains("--invoice-browser-host"))} invoice SQL/API checks passed.");
+    return;
+}
+
+if (args.Contains("--database-handoff-checks"))
+{
+    await DatabaseHandoffChecks.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"));
+    return;
+}
+
+if (args.Contains("--revenue-browser-host"))
+{
+    await RevenueBrowserHost.RunAsync(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"));
+    return;
+}
+
+if (args.Contains("--revenue-api-checks") || args.Contains("--revenue-api-di-checks"))
+{
+    await RevenueApiChecks.RunAsync(validateOnly: args.Contains("--revenue-api-di-checks"));
+    return;
+}
+
+if (args.Contains("--revenue-sql-checks"))
+{
+    await RevenueSqlChecks.RunAsync();
+    return;
+}
+
+if (args.Contains("--revenue-service-checks"))
+{
+    await RevenueServiceChecks.RunAsync();
+    return;
+}
+
+if (args.Contains("--revenue-query-checks"))
+{
+    await RevenueQueryChecks.RunAsync();
+    return;
+}
+
+if (args.Contains("--counter-demo-seed"))
+{
+    await CounterDemoSeed.RunAsync();
+    return;
+}
+
+if (args.Contains("--wallet-migration-checks"))
+{
+    var connection = Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION");
+    if (string.IsNullOrWhiteSpace(connection)) throw new ArgumentException("AUTH_CHECKS_SQL_CONNECTION is required.");
+    Console.WriteLine($"{await CounterTopUpMigrationChecks.RunAsync(connection)} counter top-up migration SQL checks passed.");
+    return;
+}
 
 if (args.Contains("--zalopay-checks"))
 {
@@ -33,9 +153,9 @@ if (args.Contains("--zalopay-probe-host"))
     return;
 }
 
-if (args.Contains("--realtime-host", StringComparer.Ordinal))
+if (args.Contains("--realtime-host", StringComparer.Ordinal) || args.Contains("--team-demo-host", StringComparer.Ordinal))
 {
-    await RealtimeIntegrationHost.RunAsync();
+    await RealtimeIntegrationHost.RunAsync(args.Contains("--team-demo-host", StringComparer.Ordinal));
     return;
 }
 
@@ -57,10 +177,23 @@ if (args.Contains("--catalog-browser-host"))
     return;
 }
 
+if (args.Contains("--orders-browser-host"))
+{
+    await OrdersBrowserHost.RunAsync();
+    return;
+}
+
 var catalogOnly = args.Contains("--catalog-only");
 var customerOnly = args.Contains("--customer-only");
-if (catalogOnly && customerOnly)
-    throw new ArgumentException("Select either --catalog-only or --customer-only, not both.");
+var walletOnly = args.Contains("--wallet-only");
+var employeesOnly = args.Contains("--employees-only");
+var gatewayOnly = args.Contains("--gateway-only");
+var settlementOnly = args.Contains("--settlement-only");
+var tournamentsOnly = args.Contains("--tournaments-only");
+if (new[] { catalogOnly, customerOnly, walletOnly, employeesOnly, gatewayOnly, settlementOnly, tournamentsOnly }.Count(value => value) > 1)
+    throw new ArgumentException("Select one focused check mode at a time.");
+if ((walletOnly || gatewayOnly || settlementOnly) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION")))
+    throw new ArgumentException("Wallet/gateway persistence checks require AUTH_CHECKS_SQL_CONNECTION.");
 
 var databaseFixture = new AuthCheckDatabase(Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION"));
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -79,29 +212,73 @@ builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     ["SeedAccounts:Waiter:Password"] = "Waiter-check-password-2026!",
     ["SeedAccounts:Technician:Password"] = "Technician-check-password-2026!"
 });
+var opggLive = args.Contains("--opgg-live");
+var opggChecks = opggLive || args.Contains("--opgg-checks");
+if (opggLive && databaseFixture.Provider != "SQL Server")
+    throw new ArgumentException("--opgg-live requires AUTH_CHECKS_SQL_CONNECTION for an isolated SQL database.");
 var realtimeSaveFailure = new RealtimeSaveFailure();
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
+var employeeAuditSaveFailure = new EmployeeAuditSaveFailure();
+var adminInvariantLockBarrier = new AdminInvariantLockBarrier();
+var employeeMutationReadBarrier = new EmployeeMutationReadBarrier();
+builder.Services.AddSingleton(adminInvariantLockBarrier);
+builder.Services.AddScoped<SessionCommitEvents>();
+builder.Services.AddScoped<ISessionRepository, SessionRepository>();
+builder.Services.AddDbContext<ApplicationDbContext>((provider, options) =>
 {
     databaseFixture.Configure(options);
-    options.AddInterceptors(realtimeSaveFailure);
+    options.AddInterceptors(realtimeSaveFailure, employeeAuditSaveFailure, adminInvariantLockBarrier,
+        employeeMutationReadBarrier);
+    options.AddInterceptors(provider.GetRequiredService<SessionCommitEvents>());
 });
 builder.Services.AddApplicationServices();
 builder.Services.AddApiServices(builder.Configuration);
+var opggTransport = new OpggCheckTransport();
+if (opggChecks)
+    builder.Services.AddHttpClient<IOpggCollector, OpggCollector>().AddHttpMessageHandler(() => opggTransport);
 builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();
 builder.Services.AddScoped<ICustomerIdentityRepository, CustomerIdentityRepository>();
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
+builder.Services.AddScoped<ITournamentRepository, TournamentRepository>();
+builder.Services.AddScoped<ITeamPreviewRosterReader, CyberManagement.Infrastructure.TeamBalancing.TeamPreviewRosterReader>();
+if (args.Contains("--team-preview-checks") || args.Contains("--team-preview-ml-checks"))
+{
+    builder.Services.AddSingleton<PreviewReadInterleaving>();
+    builder.Services.AddScoped<CyberManagement.Infrastructure.TeamBalancing.TeamPreviewRosterReader>();
+    builder.Services.AddScoped<ITeamPreviewRosterReader, PreviewInterleavedReader>();
+}
+if (args.Contains("--team-preview-ml-checks"))
+    builder.Services.AddSingleton<ITeamBalanceScorer, PreviewFixtureScorer>();
+builder.Services.AddScoped<ICounterTopUpRepository, CounterTopUpRepository>();
+builder.Services.AddScoped<IWalletLedgerWriter, WalletLedgerWriter>();
+builder.Services.AddScoped<ISessionSettlement, SessionSettlement>();
 builder.Services.AddScoped<IComputerRepository, ComputerRepository>();
 builder.Services.AddScoped<ICatalogRepository, CatalogRepository>();
+builder.Services.AddScoped<IRevenueQueries, RevenueQueries>();
+builder.Services.AddScoped<IOrderRepository, OrderRepository>();
 builder.Services.AddScoped<IInventoryQueries, InventoryQueries>();
+builder.Services.AddScoped<IVoucherRepository, VoucherRepository>();
+builder.Services.AddScoped<IPromotionUsageRepository, PromotionUsageRepository>();
+builder.Services.AddScoped<IVoucherUnitOfWork, VoucherUnitOfWork>();
+builder.Services.AddScoped<IInvoiceRepository, InvoiceRepository>();
+builder.Services.AddScoped<IInvoiceUnitOfWork, InvoiceUnitOfWork>();
+builder.Services.AddScoped<IInventoryRepository, InventoryRepository>();
+builder.Services.AddScoped<IInventoryMovementRepository, InventoryMovementRepository>();
+builder.Services.AddScoped<IInventoryUnitOfWork, InventoryUnitOfWork>();
 builder.Services.AddScoped<IEmployeePasswordHasher, EmployeePasswordHasher>();
 builder.Services.AddScoped<ICustomerPasswordHasher, CustomerPasswordHasher>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<GatewayChecksGateway>();
+builder.Services.AddSingleton<IZaloPayGateway>(provider => provider.GetRequiredService<GatewayChecksGateway>());
+builder.Services.AddScoped<IZaloPayIntentRepository, ZaloPayIntentRepository>();
+builder.Services.AddScoped<IZaloPayPaymentService, ZaloPayPaymentService>();
+builder.Services.AddZaloPaySettlements();
 builder.Services
     .AddControllers()
     .AddApplicationPart(typeof(AuthController).Assembly);
 
 await using var app = builder.Build();
 HttpClient client = null!;
-var checks = ZaloPayContractChecks.Run();
+var checks = ZaloPayContractChecks.Run() + await ZaloPayGatewayChecks.RunAsync();
 var started = false;
 try
 {
@@ -239,15 +416,56 @@ try
             await SendWithToken(HttpMethod.Get, "/api/admin/roles", login.AccessToken));
     }
 
-    if (!catalogOnly && !customerOnly)
+    if (opggChecks)
+    {
+        await OpggChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken, opggTransport, opggLive);
+        return;
+    }
+
+    if (tournamentsOnly)
+    {
+        checks += await TournamentChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
+        Console.WriteLine($"{checks} tournament checks passed ({databaseFixture.Provider}).");
+        return;
+    }
+
+    if (args.Contains("--team-preview-checks") || args.Contains("--team-preview-ml-checks"))
+    {
+        await TeamPreviewChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken,
+            args.Contains("--team-preview-ml-checks"), databaseFixture.Provider);
+        return;
+    }
+
+    if (employeesOnly || (!catalogOnly && !customerOnly && !walletOnly && !gatewayOnly && !settlementOnly))
+    {
+        checks += await EmployeeAccessChecks.RunAsync(
+            app.Services, client, staffTokens, customer.AccessToken, adminInvariantLockBarrier);
+        checks += await EmployeeAuditChecks.RunAsync(app.Services, client, staffTokens, employeeAuditSaveFailure,
+            employeeMutationReadBarrier);
+    }
+    if (!catalogOnly && !customerOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
     {
         checks += await ComputerChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
         checks += await RealtimeChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
+        checks += await ComputerManagementChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
+        checks += SessionSchemaChecks.RunModel();
+        await using var sessionSchemaScope = app.Services.CreateAsyncScope();
+        checks += await SessionSchemaChecks.RunSqlAsync(sessionSchemaScope.ServiceProvider.GetRequiredService<ApplicationDbContext>());
+        checks += await TournamentChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
     }
-    if (!customerOnly)
-        checks += await CatalogChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
-    if (!catalogOnly)
+    if (!customerOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
+        checks += await CatalogChecks.RunAsync(app.Services, app.GetTestServer(), client, staffTokens, customer.AccessToken);
+    if (!catalogOnly && !walletOnly && !employeesOnly && !gatewayOnly && !settlementOnly)
         checks += await CustomerChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken);
+    if (!catalogOnly && !customerOnly && !employeesOnly && !gatewayOnly && !settlementOnly && databaseFixture.Provider == "SQL Server")
+    {
+        checks += await CounterTopUpChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
+        checks += await WalletLedgerChecks.RunAsync(app.Services);
+    }
+    if (!catalogOnly && !customerOnly && !walletOnly && !employeesOnly && !settlementOnly && databaseFixture.Provider == "SQL Server")
+        checks += await ZaloPayPaymentChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
+    if (!catalogOnly && !customerOnly && !walletOnly && !employeesOnly && !gatewayOnly && databaseFixture.Provider == "SQL Server")
+        checks += await ZaloPaySettlementChecks.RunAsync(app, client, staffTokens, customer.AccessToken, realtimeSaveFailure);
 
     await CheckStatus("Expired token is rejected", HttpStatusCode.Unauthorized,
         await SendWithToken(HttpMethod.Get, "/api/auth/me",

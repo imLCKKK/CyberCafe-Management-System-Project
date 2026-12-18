@@ -1,10 +1,12 @@
 # Tài liệu hệ thống
 
+- [Hướng dẫn cài đặt, cấu hình, rà soát secret và diễn tập bàn giao (SCRUM-36)](setup-and-final-demo-guide.md): bảng cấu hình đầy đủ, kết quả rà soát secret, cách cài/chạy frontend/API/SQL/OP.GG/ML/LAN/ZaloPay, kịch bản diễn tập toàn hệ thống, giới hạn thật và danh sách đạt/chưa đạt.
+- [Kịch bản test & demo toàn bộ chức năng (32 test cases)](test-scenarios-final-demo.md): bảng test chi tiết `TC-01` → `TC-32` cho diễn tập nhóm và báo cáo giảng viên.
 - [Kiến trúc và luồng dữ liệu](architecture.md): nền CyberManagement/SQL Server mới 35 bảng, frontend demo và OP.GG.
 - [Hướng dẫn backend](../Backend/README.md): build, config secrets, SQL/EF và kiểm tra auth.
 - [Định danh và ma trận quyền](../Backend/docs/001-monorepo.md).
 - [Entity](../Backend/src/CyberManagement.Domain/Entities/) và [cấu hình EF](../Backend/src/CyberManagement.Infrastructure/Persistance/Configuration/) mô tả schema hiện tại; [migrations](../Backend/src/CyberManagement.Infrastructure/Migrations/) là lịch sử chính.
-- [Kế hoạch nhóm](../planning/team-delivery-plan.md), [quy trình](../planning/team-workflow.md), [55 Task](../codex/SPRINT_TASKS.md).
+- [Kế hoạch nhóm](../planning/team-delivery-plan.md), [quy trình](../planning/team-workflow.md), [41 Task](../codex/SPRINT_TASKS.md).
 - [Hướng dẫn AI](../codex/PROJECT_GUIDE.md), [review](../codex/REVIEW_GUIDE.md).
 
 ## Báo cáo lịch sử

@@ -1,8 +1,13 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.ComponentModel.DataAnnotations;
 using CyberManagement.Application.DTOs.Authentication;
+using CyberManagement.Application.DTOs.Employees;
 using CyberManagement.Application.Interfaces.Services;
+using CyberManagement.Application.Services;
+using CyberManagement.API.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
@@ -14,6 +19,7 @@ namespace CyberManagement.API.Controller;
 public sealed class AuthController(
     IIdentityService identityService,
     ICustomerIdentityService customerIdentityService,
+    EmployeesService employeesService,
     IConfiguration configuration) : ControllerBase
 {
     [AllowAnonymous]
@@ -87,16 +93,50 @@ public sealed class AuthController(
     [HttpPost("logout")]
     public IActionResult Logout() => NoContent();
 
+    [HttpPost("change-password")]
+    [EndpointSummary("Change the authenticated employee's password")]
+    [Authorize(Policy = ApiPolicies.ActiveAccount)]
+    [Authorize(Roles = "Admin,Manager,Cashier,Waiter,Technician")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ChangePassword(
+        [FromBody] ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        if (!int.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var employeeId))
+            return Unauthorized();
+
+        var raw = Request.Headers["Idempotency-Key"];
+        var key = raw.Count == 1 ? raw[0] : null;
+        if (key is null || !Regex.IsMatch(key, @"\A[A-Za-z0-9._:-]{8,100}\z"))
+            throw new ValidationException("Idempotency-Key phải có 8–100 ký tự chữ, số, '.', '_', ':', '-'.");
+
+        var replayed = await employeesService.ChangePasswordWithIdempotencyAsync(
+            employeeId, request, key, employeeId, cancellationToken);
+        if (replayed)
+            Response.Headers["Idempotency-Replayed"] = "true";
+        return NoContent();
+    }
+
+    [Authorize(Policy = ApiPolicies.ActiveAccount)]
     [Authorize(Roles = "Admin,Manager,Cashier,Waiter,Technician")]
     [HttpGet("me")]
-    public IActionResult GetCurrentUser()
+    public async Task<IActionResult> GetCurrentUser(CancellationToken cancellationToken)
     {
-        var employeeId = User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        if (!int.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var employeeId))
+            return Unauthorized();
+
+        var employee = await employeesService.GetEmployeeByIdAsync(employeeId, cancellationToken);
+        if (employee is null || !employee.IsActive)
+            return Forbid();
+
         return Ok(new
         {
             EmployeeId = employeeId,
-            Username = User.FindFirstValue("name"),
-            Role = User.FindFirstValue("role"),
+            Username = employee.Username,
+            Role = employee.RoleName,
             Permissions = User.FindAll("permission").Select(claim => claim.Value).Order(StringComparer.Ordinal)
         });
     }

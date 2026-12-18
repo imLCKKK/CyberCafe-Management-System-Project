@@ -1,6 +1,6 @@
 # Bản đồ hệ thống
 
-Cập nhật quyết định 02/11/2026: **CyberManagement + database SQL Server mới 35 bảng** là nền chung. Giữ frontend demo, OP.GG và 55 Task; phần sửa hiện dừng trước commit, không mặc định đã có trên `dev`.
+Cập nhật quyết định 02/11/2026: **CyberManagement + database SQL Server mới 35 bảng** là nền chung. Giữ frontend demo, OP.GG và 41 Task (Sprint 3+4 đã gộp ngày 01/12/2026); phần sửa hiện dừng trước commit, không mặc định đã có trên `dev`.
 
 ## Luồng hiện tại
 

@@ -6,7 +6,11 @@ public sealed record WalletTransactionDto(
     decimal BalanceAfter,
     string Type,
     string? Description,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    string? Kind = null,
+    string? SourceType = null,
+    string? SourceId = null,
+    int? OriginalDebitId = null);
 
 public sealed record CustomerWalletDto(
     int CustomerId,

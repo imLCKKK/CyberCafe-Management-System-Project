@@ -14,11 +14,20 @@ public class Tournament
 
     public DateTime RegistrationEnd { get; set; }
 
+    public DateTime FullRefundBeforeUtc { get; set; }
+
     public DateTime StartTime { get; set; }
 
     public decimal EntryFee { get; set; }
 
     public string Status { get; set; } = "Draft";
+
+    public byte[] Version { get; set; } = new byte[8];
+
+    public string? CreateRequestKey { get; set; }
+
+    public string? CreateRequestFingerprint { get; set; }
+    public string? PlanSnapshot { get; set; }
 
     public Game Game { get; set; } = null!;
 

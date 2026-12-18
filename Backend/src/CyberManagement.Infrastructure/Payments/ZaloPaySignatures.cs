@@ -19,7 +19,7 @@ public static class ZaloPaySignatures
         if (amount is <= 0 or > 999_999_999)
             throw new ArgumentOutOfRangeException(nameof(amount), "Amount must be positive and within the application's VND limit.");
         if (appTime <= 0) throw new ArgumentOutOfRangeException(nameof(appTime), "Creation time must be positive Unix milliseconds.");
-        // Conservative application bound for embed_data; the current Create HTML does not specify a maximum.
+        // Keep the application's conservative 1024-character bound (provider documentation allows 2048).
         ValidateText(embedData, 1024, nameof(embedData));
         ValidateText(item, 2048, nameof(item));
         ValidateKey(key1);
@@ -33,6 +33,25 @@ public static class ZaloPaySignatures
         ValidateIdentity(appId, appTransId);
         ValidateKey(key1);
         return Sign(string.Join('|', appId.ToString(CultureInfo.InvariantCulture), appTransId, key1), key1);
+    }
+
+    public static string Refund(int appId, string transactionId, long amount, string description, long timestamp, string key1)
+    {
+        ValidateIdentity(appId, transactionId);
+        ValidateText(description, 100, nameof(description));
+        ValidateKey(key1);
+        if (amount is <= 0 or > 999_999_999 || timestamp <= 0 || description.Contains('|'))
+            throw new ArgumentException("Invalid refund parameters.");
+        return Sign(FormattableString.Invariant($"{appId}|{transactionId}|{amount}|{description}|{timestamp}"), key1);
+    }
+
+    public static string QueryRefund(int appId, string merchantRefundId, long timestamp, string key1)
+    {
+        if (appId <= 0 || timestamp <= 0) throw new ArgumentException("Invalid refund query parameters.");
+        ValidateText(merchantRefundId, 45, nameof(merchantRefundId));
+        if (merchantRefundId.Contains('|')) throw new ArgumentException("Invalid refund reference.");
+        ValidateKey(key1);
+        return Sign(FormattableString.Invariant($"{appId}|{merchantRefundId}|{timestamp}"), key1);
     }
 
     public static bool VerifyCallback(string data, string mac, string key2)
