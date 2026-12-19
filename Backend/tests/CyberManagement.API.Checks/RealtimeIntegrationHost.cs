@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Text.Json;
 using System.Threading.Channels;
 using CyberManagement.API;
@@ -29,14 +30,19 @@ using Microsoft.Extensions.Logging;
 // Test assembly only: real Kestrel/SQL/Hub, isolated database, no production test endpoints.
 internal static class RealtimeIntegrationHost
 {
-    public static async Task RunAsync(bool teamDemo = false)
+    public static async Task RunAsync(bool teamDemo = false, bool mlDemo = false)
     {
         var serverConnection = Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION");
         if (string.IsNullOrWhiteSpace(serverConnection))
             throw new InvalidOperationException("AUTH_CHECKS_SQL_CONNECTION is required for the isolated realtime SQL host.");
         var fixture = new AuthCheckDatabase(serverConnection);
         var commands = Channel.CreateUnbounded<string>();
-        var listenUrl = Environment.GetEnvironmentVariable("REALTIME_CHECKS_URL") ?? "http://127.0.0.1:0";
+        var listenUrl = Environment.GetEnvironmentVariable("REALTIME_CHECKS_URL")
+            ?? (mlDemo ? "http://127.0.0.1:5098" : "http://127.0.0.1:0");
+        if (mlDemo && (!Uri.TryCreate(listenUrl, UriKind.Absolute, out var address)
+            || address.Scheme != Uri.UriSchemeHttp || !IPAddress.TryParse(address.Host, out var ip)
+            || !IPAddress.IsLoopback(ip)))
+            throw new InvalidOperationException("The fixture ML demo only accepts a loopback HTTP address.");
         WebApplication? app = null;
         var firstStart = true;
         ConsoleCancelEventHandler cancel = (_, args) => { args.Cancel = true; commands.Writer.TryWrite("stop"); };
@@ -45,7 +51,7 @@ internal static class RealtimeIntegrationHost
         {
             while (await Console.In.ReadLineAsync() is { } command)
                 commands.Writer.TryWrite(command.Trim());
-            commands.Writer.TryWrite("stop");
+            if (!mlDemo) commands.Writer.TryWrite("stop");
         });
         try
         {
@@ -70,6 +76,7 @@ internal static class RealtimeIntegrationHost
                 });
                 builder.Services.AddApplicationServices();
                 builder.Services.AddApiServices(builder.Configuration);
+                if (mlDemo) builder.Services.AddSingleton<ITeamBalanceScorer, PreviewFixtureScorer>();
                 var hubConnections = new HubConnections();
                 builder.Services.AddSignalR(options => options.AddFilter(hubConnections));
                 builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();
@@ -108,7 +115,13 @@ internal static class RealtimeIntegrationHost
                         role => (string?)$"{role.Name}-check-password-2026!");
                     await scope.ServiceProvider.GetRequiredService<IIdentitySeeder>()
                         .SeedAsync(new IdentitySeedOptions(true, passwords), CancellationToken.None);
-                    if (teamDemo) await TeamPreviewChecks.SeedAsync(database);
+                    if (mlDemo)
+                    {
+                        var (tournament, _) = await TeamPreviewChecks.SeedAsync(database);
+                        tournament.TournamentName = "DEMO ML - SYNTHETIC DATA ONLY";
+                        await database.SaveChangesAsync();
+                    }
+                    else if (teamDemo) await TeamPreviewChecks.SeedAsync(database);
                     else
                     {
                         GameRank? rank = null;

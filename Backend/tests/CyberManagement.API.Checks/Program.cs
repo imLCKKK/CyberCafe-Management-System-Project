@@ -133,6 +133,12 @@ if (args.Contains("--counter-demo-seed"))
     return;
 }
 
+if (args.Contains("--counter-synthetic-ml-host"))
+{
+    await CounterSyntheticMlHost.RunAsync();
+    return;
+}
+
 if (args.Contains("--wallet-migration-checks"))
 {
     var connection = Environment.GetEnvironmentVariable("AUTH_CHECKS_SQL_CONNECTION");
@@ -153,9 +159,11 @@ if (args.Contains("--zalopay-probe-host"))
     return;
 }
 
-if (args.Contains("--realtime-host", StringComparer.Ordinal) || args.Contains("--team-demo-host", StringComparer.Ordinal))
+if (args.Contains("--realtime-host", StringComparer.Ordinal) || args.Contains("--team-demo-host", StringComparer.Ordinal)
+    || args.Contains("--team-demo-ml-host", StringComparer.Ordinal))
 {
-    await RealtimeIntegrationHost.RunAsync(args.Contains("--team-demo-host", StringComparer.Ordinal));
+    await RealtimeIntegrationHost.RunAsync(args.Contains("--team-demo-host", StringComparer.Ordinal),
+        args.Contains("--team-demo-ml-host", StringComparer.Ordinal));
     return;
 }
 
@@ -236,11 +244,12 @@ var opggTransport = new OpggCheckTransport();
 if (opggChecks)
     builder.Services.AddHttpClient<IOpggCollector, OpggCollector>().AddHttpMessageHandler(() => opggTransport);
 builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();
+builder.Services.AddScoped<IRoleAdministrationService, RoleAdministrationService>();
 builder.Services.AddScoped<ICustomerIdentityRepository, CustomerIdentityRepository>();
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
 builder.Services.AddScoped<ITournamentRepository, TournamentRepository>();
 builder.Services.AddScoped<ITeamPreviewRosterReader, CyberManagement.Infrastructure.TeamBalancing.TeamPreviewRosterReader>();
-if (args.Contains("--team-preview-checks") || args.Contains("--team-preview-ml-checks"))
+if (args.Contains("--team-preview-checks") || args.Contains("--team-preview-ml-checks") || args.Contains("--team-preview-synthetic-checks"))
 {
     builder.Services.AddSingleton<PreviewReadInterleaving>();
     builder.Services.AddScoped<CyberManagement.Infrastructure.TeamBalancing.TeamPreviewRosterReader>();
@@ -248,6 +257,8 @@ if (args.Contains("--team-preview-checks") || args.Contains("--team-preview-ml-c
 }
 if (args.Contains("--team-preview-ml-checks"))
     builder.Services.AddSingleton<ITeamBalanceScorer, PreviewFixtureScorer>();
+if (args.Contains("--team-preview-synthetic-checks"))
+    builder.Services.AddSingleton<ITeamBalancingService, SyntheticTeamBalancingService>();
 builder.Services.AddScoped<ICounterTopUpRepository, CounterTopUpRepository>();
 builder.Services.AddScoped<IWalletLedgerWriter, WalletLedgerWriter>();
 builder.Services.AddScoped<ISessionSettlement, SessionSettlement>();
@@ -416,6 +427,14 @@ try
             await SendWithToken(HttpMethod.Get, "/api/admin/roles", login.AccessToken));
     }
 
+    if (args.Contains("--roles-only"))
+    {
+        checks += await RoleAdministrationChecks.RunAsync(app.Services, client, admin.AccessToken,
+            staffTokens["Waiter"], customer.AccessToken);
+        Console.WriteLine($"{checks} role administration checks passed ({databaseFixture.Provider}).");
+        return;
+    }
+
     if (opggChecks)
     {
         await OpggChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken, opggTransport, opggLive);
@@ -429,10 +448,11 @@ try
         return;
     }
 
-    if (args.Contains("--team-preview-checks") || args.Contains("--team-preview-ml-checks"))
+    if (args.Contains("--team-preview-checks") || args.Contains("--team-preview-ml-checks") || args.Contains("--team-preview-synthetic-checks"))
     {
         await TeamPreviewChecks.RunAsync(app.Services, client, staffTokens, customer.AccessToken,
-            args.Contains("--team-preview-ml-checks"), databaseFixture.Provider);
+            args.Contains("--team-preview-ml-checks") || args.Contains("--team-preview-synthetic-checks"), databaseFixture.Provider,
+            args.Contains("--team-preview-synthetic-checks"));
         return;
     }
 

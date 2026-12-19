@@ -36,6 +36,7 @@ public static class DependencyInjection
                 b.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName))
                 .AddInterceptors(provider.GetRequiredService<SessionCommitEvents>()));
         services.AddScoped<IIdentityRepository, IdentityRepository>();
+        services.AddScoped<IRoleAdministrationService, RoleAdministrationService>();
         services.AddScoped<IInventoryQueries, InventoryQueries>();
         services.AddScoped<IRevenueQueries, RevenueQueries>();
         services.AddScoped<IInventoryRepository, InventoryRepository>();

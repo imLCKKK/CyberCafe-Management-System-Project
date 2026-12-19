@@ -16,4 +16,6 @@ public static class ApiPolicies
     public const string WalletTopUp = "permission:wallet.topup";
     public const string RealtimeConnect = "realtime.connect";
     public const string ActiveAccount = "account.status.active";
+    public const string EmployeeAccount = "account.employee";
+    public const string CurrentAdmin = "account.admin.current";
 }

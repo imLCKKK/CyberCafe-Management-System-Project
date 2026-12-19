@@ -17,6 +17,7 @@ const employee = {
     'tournament.view',
     'employee.view',
     'employee.manage',
+    'role.manage',
     'report.view',
     'promotion.view',
     'promotion.manage',

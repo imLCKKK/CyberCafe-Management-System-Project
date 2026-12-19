@@ -10,7 +10,7 @@ namespace CyberManagement.API.Controller;
 [ApiController]
 [Route("api/admin")]
 [Authorize(Policy = ApiPolicies.ActiveAccount)]
-[Authorize(Roles = "Admin,Manager,Cashier,Waiter,Technician")]
+[Authorize(Policy = ApiPolicies.EmployeeAccount)]
 public sealed class CatalogController(CatalogService catalog, IRealtimePublisher realtime) : ControllerBase
 {
     [HttpGet("categories")]

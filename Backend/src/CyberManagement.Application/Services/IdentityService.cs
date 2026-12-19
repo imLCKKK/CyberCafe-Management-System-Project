@@ -3,6 +3,7 @@ using CyberManagement.Application.DTOs.Identity;
 using CyberManagement.Application.Interfaces.Repositories;
 using CyberManagement.Application.Interfaces.Services;
 using CyberManagement.Application.Interfaces.Validation;
+using CyberManagement.Application.Security;
 
 namespace CyberManagement.Application.Services;
 
@@ -59,14 +60,7 @@ public sealed class IdentityService(
         var roles = await repository.GetRolesWithPermissionsAsync(cancellationToken);
         return roles
             .OrderBy(role => role.RoleName, StringComparer.Ordinal)
-            .Select(role => new RoleSummaryDto(
-                role.RoleId,
-                role.RoleName,
-                role.Description,
-                role.RolePermissions
-                    .Select(item => item.Permission.PermissionName)
-                    .Order(StringComparer.Ordinal)
-                    .ToArray()))
+            .Select(RoleSummary.FromRole)
             .ToArray();
     }
 }

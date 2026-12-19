@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { DetailDialog, FormDialog } from './AdminUI';
 import { employeesApi, newEmployeeCreateKey } from './employeesApi';
+import { useAuth } from '../../shared/auth/AuthContext';
 
 export default function PersonForm({ account, kind, onClose, onSaved, onReload }) {
+  const { principal } = useAuth();
   const [roles, setRoles] = useState(null);
   const [rolesError, setRolesError] = useState('');
   const [conflict, setConflict] = useState(false);
@@ -27,6 +29,7 @@ export default function PersonForm({ account, kind, onClose, onSaved, onReload }
   }
 
   const currentRole = roles.find((role) => role.roleName === account?.role);
+  const assignableRoles = principal?.role === 'Admin' ? roles : roles.filter((role) => role.roleName === (account?.role || principal?.role));
   const fields = [
     {
       name: 'username',
@@ -42,7 +45,8 @@ export default function PersonForm({ account, kind, onClose, onSaved, onReload }
 
   if (kind === 'staff') {
     fields.push(
-      { name: 'role', label: 'Phân quyền', options: [['', 'Chọn vai trò'], ...roles.map((role) => [String(role.roleId), role.roleName])] }
+      { name: 'role', label: 'Phân quyền', options: [['', 'Chọn vai trò'], ...assignableRoles.map((role) => [String(role.roleId), role.roleName])],
+        help: principal?.role === 'Admin' ? undefined : 'Chỉ Admin được gán hoặc thay đổi nhóm quyền khác.' }
     );
   }
 

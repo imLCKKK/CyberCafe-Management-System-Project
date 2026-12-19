@@ -83,6 +83,12 @@ public sealed class EmployeesService(
         var role = roles.FirstOrDefault(r => r.RoleId == request.RoleId);
         if (role is null)
             throw new InvalidOperationException("Vai trò không tồn tại.");
+        if (string.Equals(role.RoleName, "Customer", StringComparison.OrdinalIgnoreCase))
+            throw new ValidationException("Không thể gán vai trò khách hàng cho nhân viên.");
+
+        var actor = await GetManagingActorAsync(currentEmployeeId, cancellationToken);
+        if (actor.Role.RoleName != "Admin" && actor.RoleId != role.RoleId)
+            throw new UnauthorizedAccessException("Chỉ Admin được tạo nhân viên thuộc nhóm quyền khác.");
 
         var employee = new Employee
         {
@@ -152,6 +158,11 @@ public sealed class EmployeesService(
         var employee = await repository.GetEmployeeByIdAsync(employeeId, cancellationToken)
             ?? throw new InvalidOperationException("Nhân viên không tồn tại.");
 
+        var actor = await GetManagingActorAsync(currentEmployeeId, cancellationToken);
+        EnsureCanManageEmployee(actor, employee);
+        if (actor.Role.RoleName != "Admin" && request.RoleId.HasValue && request.RoleId != employee.RoleId)
+            throw new UnauthorizedAccessException("Chỉ Admin được thay đổi nhóm quyền của nhân viên.");
+
         var preserveAnotherActiveAdmin = false;
         
         if (request.FullName is not null)
@@ -182,6 +193,8 @@ public sealed class EmployeesService(
             var role = roles.FirstOrDefault(r => r.RoleId == request.RoleId);
             if (role is null)
                 throw new InvalidOperationException("Vai trò không tồn tại.");
+            if (string.Equals(role.RoleName, "Customer", StringComparison.OrdinalIgnoreCase))
+                throw new ValidationException("Không thể gán vai trò khách hàng cho nhân viên.");
 
             var targetRoleName = role.RoleName;
             var currentRoleName = employee.Role?.RoleName;
@@ -235,6 +248,8 @@ public sealed class EmployeesService(
         var employee = await repository.GetEmployeeByIdAsync(employeeId, cancellationToken)
             ?? throw new InvalidOperationException("Nhân viên không tồn tại.");
 
+        EnsureCanManageEmployee(await GetManagingActorAsync(currentEmployeeId, cancellationToken), employee);
+
         if (!employee.IsActive)
             throw new InvalidOperationException("Nhân viên đã bị khóa.");
 
@@ -279,6 +294,8 @@ public sealed class EmployeesService(
     {
         var employee = await repository.GetEmployeeByIdAsync(employeeId, cancellationToken)
             ?? throw new InvalidOperationException("Nhân viên không tồn tại.");
+
+        EnsureCanManageEmployee(await GetManagingActorAsync(currentEmployeeId, cancellationToken), employee);
 
         if (employee.IsActive)
             throw new InvalidOperationException("Nhân viên không bị khóa.");
@@ -351,6 +368,20 @@ public sealed class EmployeesService(
             cancellationToken,
             mutation: mutation,
             mutationResponse: _ => "{}");
+    }
+
+    private async Task<Employee> GetManagingActorAsync(int actorId, CancellationToken ct)
+    {
+        var actor = await repository.GetEmployeeByIdAsync(actorId, ct);
+        if (actor is null || !actor.IsActive)
+            throw new UnauthorizedAccessException("Tài khoản quản lý không còn hoạt động.");
+        return actor;
+    }
+
+    private static void EnsureCanManageEmployee(Employee actor, Employee target)
+    {
+        if (actor.Role.RoleName != "Admin" && actor.RoleId != target.RoleId)
+            throw new UnauthorizedAccessException("Chỉ Admin được quản lý nhân viên thuộc nhóm quyền khác.");
     }
 
     private Task SaveWithAuditAsync(

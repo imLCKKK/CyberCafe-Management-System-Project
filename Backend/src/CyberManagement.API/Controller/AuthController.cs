@@ -89,14 +89,14 @@ public sealed class AuthController(
             customer));
     }
 
-    [Authorize(Roles = "Admin,Manager,Cashier,Waiter,Technician")]
+    [Authorize(Policy = ApiPolicies.EmployeeAccount)]
     [HttpPost("logout")]
     public IActionResult Logout() => NoContent();
 
     [HttpPost("change-password")]
     [EndpointSummary("Change the authenticated employee's password")]
     [Authorize(Policy = ApiPolicies.ActiveAccount)]
-    [Authorize(Roles = "Admin,Manager,Cashier,Waiter,Technician")]
+    [Authorize(Policy = ApiPolicies.EmployeeAccount)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -121,7 +121,7 @@ public sealed class AuthController(
     }
 
     [Authorize(Policy = ApiPolicies.ActiveAccount)]
-    [Authorize(Roles = "Admin,Manager,Cashier,Waiter,Technician")]
+    [Authorize(Policy = ApiPolicies.EmployeeAccount)]
     [HttpGet("me")]
     public async Task<IActionResult> GetCurrentUser(CancellationToken cancellationToken)
     {

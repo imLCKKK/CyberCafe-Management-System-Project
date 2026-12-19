@@ -13,7 +13,7 @@ Luồng Identity tuân theo Clean Architecture: API nhận request, phát JWT v�
 
 | Đối tượng | Bảng | Khóa | Đăng nhập hệ thống? |
 |---|---|---|---|
-| Staff | `Employees` | `EmployeeId` (int) | **Có** (Admin/Manager/Cashier/Waiter/Technician) |
+| Staff | `Employees` | `EmployeeId` (int) | **Có** (vai trò mặc định hoặc nhóm quyền tùy chỉnh) |
 | Customer | `Customers` | `CustomerId` (int) | **Có** – đăng nhập bằng `Phone` và mật khẩu |
 
 Quyết định:
@@ -45,6 +45,25 @@ Customer lưu `PasswordHash` trong `Customers`; không lưu mật khẩu rõ. Cu
 | `Cashier` | Thu ngân/quầy: khách, nạp ví, mở/đóng máy, đơn hàng, hóa đơn, thanh toán |
 | `Waiter` | Phục vụ: nhận order đồ ăn/nước, mang đến máy cho khách, cập nhật trạng thái đơn; không đụng đến tiền |
 | `Technician` | Kỹ thuật: xem máy, cập nhật trạng thái máy, bảo trì |
+
+Admin có thể tạo nhóm tùy chỉnh và chọn permission có sẵn tại màn hình **Nhóm quyền**;
+gán nhóm đó cho nhân viên tại màn hình **Nhân viên**. Chỉ Admin đang hoạt động được
+tạo/sửa nhóm; năm nhóm mặc định không chỉnh sửa được, `Customer` là tên dành riêng
+và không thể cấp `role.manage` cho nhóm tùy chỉnh. Tên nhóm đã tạo không đổi.
+Nhân viên có `employee.manage` nhưng không thuộc Admin chỉ được tạo và quản lý nhân viên
+cùng nhóm; chỉ Admin được đổi nhóm quyền. Một số permission trong catalog dành cho
+chức năng chưa triển khai và chưa tạo ra tính năng mới. Một số màn hình cần quyền xem
+kèm quyền thao tác.
+
+API: `GET /api/admin/roles`, `GET /api/admin/roles/permissions`,
+`GET /api/admin/roles/{id}`, `POST /api/admin/roles`, `PUT /api/admin/roles/{id}`;
+`GET /api/admin/roles/options` dành cho người có `employee.manage`. Khi PUT, gửi
+`expectedVersion` từ GET để tránh ghi đè thay đổi đồng thời. Thao tác tạo/sửa được ghi
+vào `AuditLogs`; seed lặp chỉ khôi phục quyền nhóm mặc định và giữ nhóm tùy chỉnh.
+
+JWT giữ snapshot quyền đến lúc hết hạn hoặc đăng nhập lại. Nhân viên cần đăng nhập lại
+để nhận quyền mới; một số nghiệp vụ nhạy cảm kiểm tra quyền trực tiếp trong cơ sở dữ liệu
+nên có thể từ chối ngay khi quyền bị thu hồi. Không dùng logout để coi token cũ đã bị thu hồi.
 
 ## 3. Ma trận quyền (`Permissions` × `Roles`)
 

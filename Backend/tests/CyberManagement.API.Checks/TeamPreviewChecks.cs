@@ -69,7 +69,7 @@ internal static class TeamPreviewChecks
     }
 
     public static async Task RunAsync(IServiceProvider services, HttpClient client, Dictionary<string,string> staff,
-        string customerToken, bool hasModel, string provider)
+        string customerToken, bool hasModel, string provider, bool synthetic = false)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -112,8 +112,24 @@ internal static class TeamPreviewChecks
         var output = hasModel ? await Post(strategy, 200) : first;
         if (hasModel)
         {
-            Check(output.GetProperty("modelVersion").GetString() == "preview-test-only", "model metadata");
-            Check(((PreviewFixtureScorer)scope.ServiceProvider.GetRequiredService<ITeamBalanceScorer>()).LastBatchSize == 126, "all 126 partitions in one batch");
+            Check(output.GetProperty("modelVersion").GetString() == (synthetic ? CounterSyntheticScorer.Version : "preview-test-only"), "model metadata");
+            if (synthetic)
+            {
+                Check(output.GetProperty("warnings").EnumerateArray().Any(w => w.GetString() == "SYNTHETIC_TRAINING_DATA"), "synthetic warning in preview");
+                const string valid = @"Server=.\SQLEXPRESS01;Database=CyberManagement_CounterDemo_0123456789abcdef0123456789abcdef;Integrated Security=true;TrustServerCertificate=true";
+                CounterSyntheticMlHost.ValidateEnvironment(valid, "Development");
+                foreach (var (connection, environment) in new[] {
+                    (valid, "Production"), (valid.Replace("CounterDemo_", "Other_"), "Development"),
+                    (valid.Replace(@".\SQLEXPRESS01", "remote-server"), "Development"),
+                    (valid.Replace("Integrated Security=true", "User ID=sa;Password=fixture"), "Development") })
+                {
+                    var rejected = false;
+                    try { CounterSyntheticMlHost.ValidateEnvironment(connection, environment); }
+                    catch (InvalidOperationException) { rejected = true; }
+                    Check(rejected, "unsafe demo configuration rejected");
+                }
+            }
+            else Check(((PreviewFixtureScorer)scope.ServiceProvider.GetRequiredService<ITeamBalanceScorer>()).LastBatchSize == 126, "all 126 partitions in one batch");
             Check(output.GetProperty("quality").GetProperty("predictedImbalance").GetDouble() < .1, "balanced ML output");
             var input = plans.Find(output.GetProperty("planToken").GetGuid(), admin.EmployeeId, t.TournamentId)!.Input;
             var solver = scope.ServiceProvider.GetRequiredService<ITeamBalancingService>();
@@ -232,9 +248,12 @@ internal static class TeamPreviewChecks
         using var snapshot = JsonDocument.Parse(stored.PlanSnapshot!);
         var source = snapshot.RootElement.GetProperty("sourceProposal");
         Check(stored.Status == "TeamsAssigned" && source.GetProperty("input").GetProperty("participants").GetArrayLength() == 10
-            && source.GetProperty("proposal").GetProperty("modelVersion").GetString() == (hasModel ? "preview-test-only" : null)
+            && source.GetProperty("proposal").GetProperty("modelVersion").GetString() == (hasModel ? synthetic ? CounterSyntheticScorer.Version : "preview-test-only" : null)
             && await db.TeamMembers.CountAsync(x => x.Team.TournamentId == t.TournamentId) == 10
             && await db.AuditLogs.CountAsync(x => x.RequestKey == key) == 1, "SQL snapshot pins the ten inputs and source with one audit receipt");
+        if (synthetic)
+            Check(source.GetProperty("proposal").GetProperty("warnings").EnumerateArray()
+               .Any(w => w.GetString() == "SYNTHETIC_TRAINING_DATA"), "synthetic warning persisted");
         async Task<(int Status, JsonElement Body)> Transition(string target, string expectedVersion, int? tournamentId = null)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/admin/tournaments/{tournamentId ?? t.TournamentId}/transitions")

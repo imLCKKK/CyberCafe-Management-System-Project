@@ -16,6 +16,7 @@ import {
   Banknote,
   KeyRound,
   Ticket,
+  ShieldCheck,
 } from 'lucide-react';
 import './layout.css';
 import { AdminProvider } from '../admin/shared/AdminContext';
@@ -36,6 +37,7 @@ const menu = [
   ['/admin/invoices', 'Hóa đơn & thanh toán', Receipt],
   ['/admin/tournaments', 'Giải đấu', Trophy],
   ['/admin/staff', 'Nhân viên', UserCog],
+  ['/admin/roles', 'Nhóm quyền', ShieldCheck],
   ['/admin/reports', 'Báo cáo', BarChart3]
 ];
 
@@ -58,9 +60,11 @@ function AdminShell() {
         '/admin/promotions': ['promotion.view'],
         '/admin/invoices': ['invoice.view'], '/admin/tournaments': ['tournament.view'], '/admin/staff': ['employee.view'],
         '/admin/reports': ['report.view'],
+        '/admin/roles': ['role.manage'],
         '/admin/topups': ['wallet.topup'],
       }[path];
-      return !permissions || permissions.some((permission) => principal.permissions.includes(permission));
+      return (path !== '/admin/roles' || principal.role === 'Admin')
+        && (!permissions || permissions.some((permission) => principal.permissions.includes(permission)));
     })
     : menu;
   const displayName = principal?.type === 'employee' ? principal.username : 'Bản demo';

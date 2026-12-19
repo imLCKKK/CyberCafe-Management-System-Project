@@ -4,3 +4,36 @@ GET {{CyberManagement.API_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###
+
+# Paste an Admin access token into the variable before calling these endpoints.
+@adminToken = replace-with-admin-token
+
+### List roles
+GET {{CyberManagement.API_HostAddress}}/api/admin/roles
+Authorization: Bearer {{adminToken}}
+
+### List assignable permissions
+GET {{CyberManagement.API_HostAddress}}/api/admin/roles/permissions
+Authorization: Bearer {{adminToken}}
+
+### Create a role
+POST {{CyberManagement.API_HostAddress}}/api/admin/roles
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"roleName":"Nhân viên quầy","description":"Xem khách hàng","permissions":["customer.view"]}
+
+### Read a role; replace 1 with the created role ID
+GET {{CyberManagement.API_HostAddress}}/api/admin/roles/1
+Authorization: Bearer {{adminToken}}
+
+### Update a custom role; use the ID and version returned by GET
+PUT {{CyberManagement.API_HostAddress}}/api/admin/roles/1
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"description":"Xem khách và máy","permissions":["customer.view","computer.view"],"expectedVersion":"replace-with-version"}
+
+### Role options for an employee manager
+GET {{CyberManagement.API_HostAddress}}/api/admin/roles/options
+Authorization: Bearer {{adminToken}}

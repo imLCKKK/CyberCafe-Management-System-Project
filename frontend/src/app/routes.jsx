@@ -23,6 +23,7 @@ import { StaffPage } from '../admin/staff/StaffPage';
 import { ReportsPage } from '../admin/reports/ReportsPage';
 import { TopUpsPage } from '../admin/topups/TopUpsPage';
 import { PromotionsPage } from '../admin/promotions/PromotionsPage';
+import { RolesPage } from '../admin/roles/RolesPage';
 
 const admin={
   dashboard:['Tổng quan','C'],computers:['Máy','C'],customers:['Khách hàng','B'],topups:['Nạp tại quầy','M'],orders:['Order','D'],products:['Sản phẩm','D'],inventory:['Kho','E'],invoices:['Hóa đơn & thanh toán','E'],tournaments:['Giải đấu','B'],staff:['Nhân viên','A'],reports:['Báo cáo','E']
@@ -58,6 +59,7 @@ function PermissionRoute({ permission, children }) {
   if (loading) return <div className="auth-loading" aria-label="Đang kiểm tra phiên"/>;
   if (principal?.type === 'employee' && permission) {
     const required = Array.isArray(permission) ? permission : [permission];
+    if (permission === 'role.manage' && principal.role !== 'Admin') return <Navigate to={getPrincipalDestination(principal)} replace/>;
     if (!required.some((item) => principal.permissions.includes(item))) return <Navigate to={getPrincipalDestination(principal)} replace/>;
   }
   return children;
@@ -72,6 +74,7 @@ function RouteTree() {
       <Route index element={<Navigate to="dashboard" replace/>}/>
       {Object.keys(admin).map((path) => { const Page = adminComponents[path]; return <Route key={path} path={path} element={<PermissionRoute permission={adminPermissions[path]}><Page/></PermissionRoute>}/>; })}
       <Route path="promotions" element={<PermissionRoute permission="promotion.view"><PromotionsPage/></PermissionRoute>}/>
+      <Route path="roles" element={<PermissionRoute permission="role.manage"><RolesPage/></PermissionRoute>}/>
     </Route>
     <Route path="/client" element={<AuthArea accountType="customer"><ClientLayout/></AuthArea>}>
       <Route index element={<Navigate to="home" replace/>}/>

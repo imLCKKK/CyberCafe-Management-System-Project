@@ -5,7 +5,7 @@ export { newEmployeeCreateKey };
 
 export const employeesApi = {
   async getRoles() {
-    return await apiRequest('/admin/roles', { method: 'GET' });
+    return await apiRequest('/admin/roles/options', { method: 'GET' });
   },
 
   async getAll({ signal } = {}) {

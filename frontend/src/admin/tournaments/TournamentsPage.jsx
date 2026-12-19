@@ -37,6 +37,7 @@ export function TournamentsPage() {
   const [previewRefreshVersion, setPreviewRefreshVersion] = useState(0);
   const teamPreviewRequest = useRef(0);
   const selected = tournaments.find((row) => row.id === selectedId);
+  const previewWarnings = (teamPreview?.warnings ?? []).filter((warning) => warning !== 'SYNTHETIC_TRAINING_DATA');
 
   const reload = useCallback((entityId) => {
     setRefreshVersion((version) => version + 1);
@@ -299,7 +300,7 @@ export function TournamentsPage() {
             ? 'Chưa có' : `${(teamPreview.quality.predictedWinProbabilityA * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`}</strong></span>
           <span>Chênh lệch dự đoán: <strong>{teamPreview.quality.predictedImbalance == null
             ? 'Chưa có' : teamPreview.quality.predictedImbalance.toLocaleString('vi-VN', { maximumFractionDigits: 4 })}</strong></span>
-          {teamPreview.warnings?.length > 0 && <span>Cảnh báo: <strong>{teamPreview.warnings.join(', ')}</strong></span>}
+          {previewWarnings.length > 0 && <span>Cảnh báo: <strong>{previewWarnings.join(', ')}</strong></span>}
         </div>
         <div className="admin-team-preview-grid">
           {teamPreview.teams.map((team) => <article className="admin-team-card" key={team.teamName}>

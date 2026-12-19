@@ -170,7 +170,7 @@ public sealed class EmployeesController(
     }
 
     [HttpPost("{employeeId:int}/change-password")]
-    [Authorize(Roles = "Admin,Manager,Cashier,Waiter,Technician")]
+    [Authorize(Policy = ApiPolicies.EmployeeAccount)]
     public async Task<IActionResult> ChangePassword(
         int employeeId,
         [FromBody] ChangePasswordRequest request,

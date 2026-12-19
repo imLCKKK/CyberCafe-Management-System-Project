@@ -41,7 +41,8 @@ public static class RealtimeGroups
             && customerId == id)
             return ForAccount(RealtimeAccountType.Customer, id);
 
-        return accountType is null && role is ("Admin" or "Manager" or "Cashier" or "Waiter" or "Technician")
+        return accountType is null && !string.IsNullOrWhiteSpace(role)
+            && !string.Equals(role, "Customer", StringComparison.OrdinalIgnoreCase)
             ? ForAccount(RealtimeAccountType.Staff, id)
             : null;
     }

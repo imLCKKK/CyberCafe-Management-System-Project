@@ -243,6 +243,40 @@ sau khi load model với roster sinh và ghi các mẫu thời gian riêng với
 
 ## Demo luồng xác nhận và xem lại
 
+### Demo ML riêng bằng fixture
+
+Chế độ này chỉ có trong project kiểm thử, dùng SQL thử riêng và model ML.NET
+huấn luyện từ dữ liệu sinh. Tên giải là `DEMO ML - SYNTHETIC DATA ONLY`, model
+`preview-test-only`, dataset `generated-fixture`. Snapshot cũng là fixture,
+không phải dữ liệu OP.GG thật; kết quả không có giá trị đánh giá model.
+Không sử dụng model này với API thông thường hoặc dữ liệu nghiệp vụ thật.
+
+Host kiểm thử `--counter-synthetic-ml-host` cho phép thử riêng model giả với DB
+`CyberManagement_CounterDemo_<32 ký tự hex>` trên SQL Server local, chỉ ở
+Development và chỉ nghe `127.0.0.1:5094`. Host không migrate hay seed, không có
+endpoint `__checks`; API bình thường vẫn giữ nguyên gate artifact. Bản xem trước
+và đội được chốt ghi `synthetic-demo-ml-v1`; xác suất và phân đội không có giá
+trị dự đoán thật. Snapshot OP.GG vẫn phải hợp lệ và không bị thay bằng fixture.
+
+Trong một PowerShell tại gốc repository, dùng SQL Server local có quyền tạo DB thử:
+
+```powershell
+$env:AUTH_CHECKS_SQL_CONNECTION = 'Server=.\SQLEXPRESS;Integrated Security=True;TrustServerCertificate=True'
+.\scripts\dotnet-local.cmd run --project Backend\tests\CyberManagement.API.Checks -- --team-demo-ml-host
+```
+
+Trong một PowerShell khác:
+
+```powershell
+$env:VITE_API_PROXY_TARGET = 'http://127.0.0.1:5098'
+.\scripts\npm-local.cmd --prefix frontend run dev -- --host 127.0.0.1 --port 5178 --strictPort
+```
+
+Mở `http://127.0.0.1:5178/admin/auth`, đăng nhập `admin` /
+`Admin-check-password-2026!`, chọn giải demo và xem trước bằng ML.
+Frontend và API chỉ nghe loopback. DB thử được tạo mới và xóa khi host dừng
+bình thường; việc dừng đột ngột có thể để lại DB thử.
+
 Với `AUTH_CHECKS_SQL_CONNECTION` trỏ tới SQL Server có quyền tạo cơ sở dữ liệu thử,
 chạy `node frontend/tests/run-tournament-teams-sql.mjs` tại gốc repo. Runner mở
 hai trình duyệt với tài khoản Admin và Manager, dùng chung API/SQL thử. Admin đi qua

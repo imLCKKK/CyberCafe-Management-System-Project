@@ -102,6 +102,15 @@ public static class DependencyInjection
             options.AddPolicy(ApiPolicies.ActiveAccount, policy => policy
                 .RequireAuthenticatedUser()
                 .AddRequirements(new AccountStatusRequirement()));
+            options.AddPolicy(ApiPolicies.EmployeeAccount, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => !context.User.HasClaim(claim => claim.Type == "account_type")
+                    && context.User.HasClaim(claim => claim.Type == "role"
+                        && !string.IsNullOrWhiteSpace(claim.Value)
+                        && !string.Equals(claim.Value, "Customer", StringComparison.OrdinalIgnoreCase))));
+            options.AddPolicy(ApiPolicies.CurrentAdmin, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(new CurrentAdminRequirement()));
             options.FallbackPolicy = new AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
                 .Build();
@@ -109,6 +118,7 @@ public static class DependencyInjection
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, AccountStatusAuthorizationHandler>();
+        services.AddScoped<IAuthorizationHandler, CurrentAdminAuthorizationHandler>();
 
         return services;
     }
